@@ -8,24 +8,22 @@ import (
 	"testing"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/configscope"
-	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
 )
 
-// The CONFIG-ONLY commands — `fab agent`, `fab resolve-agent`, `fab config show`
+// The CONFIG-ONLY commands — `fab dispatch resolve`, `fab config show`
 // — resolve a profile or read the cascade; none of them touches change state. Run
 // outside any fab/ project they therefore degrade to the project-free cascade
 // (env > system > built-in defaults) instead of failing closed with
 // "fab/ directory not found".
 //
-// This is what makes `fab agent` usable as a plain session launcher from any
-// directory, and it keeps ~/.fab-kit/config.yaml authoritative outside a project.
+// This keeps ~/.config/fab-kit/config.yaml authoritative outside a project.
 // The PROJECT-STATE commands must keep failing closed — a missing fab/ is a real
 // error for anything reading or writing change state — which is pinned at the
 // bottom of this file. cmd/fab/skill.md states the rule these tests enforce.
 
 // noProjectDir chdirs into a directory with NO fab/ anywhere up the tree, with an
-// isolated HOME (so the developer's own ~/.fab-kit/config.yaml cannot leak in) and
+// isolated HOME (so the developer's own ~/.config/fab-kit/config.yaml cannot leak in) and
 // every FAB_* override cleared. Returns the isolated HOME for writeSystemConfig.
 //
 // t.TempDir() on macOS lives under /var/folders/... and on Linux under /tmp — no
@@ -38,7 +36,6 @@ func noProjectDir(t *testing.T) string {
 	for _, key := range configscope.DottedKeys() {
 		env["FAB_"+strings.ToUpper(strings.ReplaceAll(key, ".", "_"))] = ""
 	}
-	env["FAB_PROVIDERS"] = "" // deprecated alias of FAB_CLIS
 	chdirTestEnv(t, dir, env)
 	return home
 }
@@ -51,72 +48,62 @@ func noProjectGig(t *testing.T) (home string, fake *gigtest.Fake) {
 	for _, role := range []string{"session", "worker", "review", "quick"} {
 		fake.Who(t, role, gigtest.ClaudeAnswer(role))
 	}
-	fake.CLIShow(t, "claude", gig.CLIDef{Name: "claude", Start: []string{"claude"}, Run: []string{"claude", "-p"}, Prompt: "stdin"})
 	return noProjectDir(t), fake
 }
 
-// TestAgentPrint_NoProjectResolvesThroughGig: with no fab/, `fab agent --print`
-// asks gig for the session role rather than erroring.
-func TestAgentPrint_NoProjectResolvesThroughGig(t *testing.T) {
+// TestDispatchResolve_NoProjectResolvesThroughGig: with no fab/, `fab dispatch
+// resolve` asks gig for the mapped role rather than erroring.
+func TestDispatchResolve_NoProjectResolvesThroughGig(t *testing.T) {
 	_, fake := noProjectGig(t)
 
-	out, err := runAgentPrint(t)
-	if err != nil {
-		t.Fatalf("agent --print with no fab/ project: %v — a config-only command must not fail closed", err)
+	stdout, stderr, code := runFabCLI(t, "dispatch", "resolve", "intake", "-o", "yaml")
+	if code != 0 {
+		t.Fatalf("dispatch resolve with no fab/ project: exit %d: %s — a config-only command must not fail closed", code, stderr)
 	}
-	if want := "claude --permission-mode bypassPermissions -n proj --model opus --effort high\n"; out != want {
-		t.Errorf("output = %q, want gig's session start line %q", out, want)
+	result, _ := yamlKeys(t, stdout)["result"].(map[string]any)
+	if result["cli"] != "claude" {
+		t.Errorf("result = %v, want gig's claude answer", result)
 	}
 	if roles := whoRoles(t, fake); len(roles) != 1 || roles[0] != "session" {
 		t.Errorf("gig asked for %v, want [session]", roles)
 	}
 }
 
-// TestAgentPrint_NoProjectIgnoresSystemAgentKeys: the system file's agent.*
+// TestDispatchResolve_NoProjectIgnoresSystemAgentKeys: the machine file's agent.*
 // keys no longer choose agents — gig does — and a notice says so.
-func TestAgentPrint_NoProjectIgnoresSystemAgentKeys(t *testing.T) {
+func TestDispatchResolve_NoProjectIgnoresSystemAgentKeys(t *testing.T) {
 	home, _ := noProjectGig(t)
 	writeSystemConfig(t, home, "agent:\n  session: codex\n")
+	resetNotices(t)
 
-	out, stderr, err := runAgentCapture(t, "--print")
-	if err != nil {
-		t.Fatalf("agent --print: %v", err)
+	stdout, stderr, code := runFabCLI(t, "dispatch", "resolve", "intake", "-o", "yaml")
+	if code != 0 {
+		t.Fatalf("dispatch resolve: exit %d: %s", code, stderr)
 	}
-	if !strings.HasPrefix(out, "claude ") {
-		t.Errorf("output = %q, want gig's claude, not the system layer's codex", out)
+	result, _ := yamlKeys(t, stdout)["result"].(map[string]any)
+	if result["cli"] != "claude" {
+		t.Errorf("result = %v, want gig's claude, not the machine layer's codex", result)
 	}
-	if !strings.Contains(stderr, "~/.fab-kit/config.yaml") || !strings.Contains(stderr, "are ignored") {
-		t.Errorf("stderr = %q, want the legacy-key notice naming the system config", stderr)
+	if !strings.Contains(stderr, "~/.config/fab-kit/config.yaml") || !strings.Contains(stderr, "are ignored") {
+		t.Errorf("stderr = %q, want the legacy-key notice naming the machine config", stderr)
 	}
 }
 
-// TestAgentYAML_NoProjectHonorsSystemDispatchMode: the system layer still
+// TestDispatchResolve_NoProjectHonorsSystemDispatchMode: the machine layer still
 // supplies dispatch.mode outside a project — the tier degradation the
 // config-only commands rely on.
-func TestAgentYAML_NoProjectHonorsSystemDispatchMode(t *testing.T) {
-	home, _ := noProjectGig(t)
+func TestDispatchResolve_NoProjectHonorsSystemDispatchMode(t *testing.T) {
+	home, fake := noProjectGig(t)
+	fake.Who(t, "worker", gigtest.CodexAnswer("worker"))
 	writeSystemConfig(t, home, "dispatch:\n  mode: headless\n")
 
-	out, _, err := runAgentCapture(t, "-o", "yaml")
-	if err != nil {
-		t.Fatalf("agent -o yaml: %v", err)
+	stdout, stderr, code := runFabCLI(t, "dispatch", "resolve", "apply", "-o", "yaml")
+	if code != 0 {
+		t.Fatalf("dispatch resolve: exit %d: %s", code, stderr)
 	}
-	d, ok := yamlKeys(t, out)["dispatch"].(map[string]any)
+	d, ok := yamlKeys(t, stdout)["dispatch"].(map[string]any)
 	if !ok || d["rung"] != "headless" {
-		t.Errorf("dispatch = %v, want the system layer's headless rung; doc:\n%s", yamlKeys(t, out)["dispatch"], out)
-	}
-}
-
-// TestResolveAgent_NoProjectResolves: `fab resolve-agent` is config-only too.
-func TestResolveAgent_NoProjectResolves(t *testing.T) {
-	noProjectGig(t)
-
-	out, err := runResolveAgentCmd(t, "apply")
-	if err != nil {
-		t.Fatalf("resolve-agent apply with no fab/ project: %v", err)
-	}
-	if !strings.Contains(out, "provider=claude") {
-		t.Errorf("output = %q, want provider=claude from gig outside a project", out)
+		t.Errorf("dispatch = %v, want the machine layer's headless rung; doc:\n%s", yamlKeys(t, stdout)["dispatch"], stdout)
 	}
 }
 
@@ -150,7 +137,7 @@ func TestConfigUpgradeSystem_NoProject(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("config upgrade --system with no fab/ project: %v", err)
 	}
-	path := filepath.Join(home, ".fab-kit", "config.yaml")
+	path := filepath.Join(home, ".config", "fab-kit", "config.yaml")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("system upgrade did not create %s: %v", path, err)

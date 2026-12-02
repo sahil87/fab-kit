@@ -24,7 +24,6 @@ func isolateSystemConfig(t *testing.T) string {
 	for _, key := range configscope.DottedKeys() {
 		t.Setenv(envNameForKey(key), "")
 	}
-	t.Setenv("FAB_PROVIDERS", "") // the deprecated alias of FAB_CLIS
 	return home
 }
 
@@ -122,9 +121,8 @@ func TestLoad_WidenedKeys(t *testing.T) {
 	dir := t.TempDir()
 	fabRoot := filepath.Join(dir, "fab")
 	os.MkdirAll(filepath.Join(fabRoot, "project"), 0o755)
-	content := `clis:
-  claude:
-    interactive_command: "claude --effort high"
+	content := `dispatch:
+  mode: pane
 project:
   name: test
   linear_workspace: acme
@@ -141,12 +139,8 @@ project:
 	if got := cfg.GetFabVersion(); got != "1.2.3" {
 		t.Errorf("GetFabVersion = %q, want %q", got, "1.2.3")
 	}
-	prov, ok := cfg.GetCLI("claude")
-	if !ok {
-		t.Fatal("expected a 'claude' CLI entry")
-	}
-	if prov.InteractiveCommand != "claude --effort high" {
-		t.Errorf("claude.interactive_command = %q, want %q", prov.InteractiveCommand, "claude --effort high")
+	if got := cfg.GetDispatchMode(); got != "pane" {
+		t.Errorf("GetDispatchMode = %q, want pane", got)
 	}
 	if got := cfg.GetLinearWorkspace(); got != "acme" {
 		t.Errorf("GetLinearWorkspace = %q, want %q", got, "acme")
@@ -197,379 +191,13 @@ func TestLoad_FabVersionConfigKeyIgnored(t *testing.T) {
 	}
 }
 
-// TestLoad_WithCLIs: the top-level CLIs table round-trips both command
-// fields and the native capability independently. The accessor is a pure
-// pass-through; the built-in merge is internal/agent's job.
-func TestLoad_WithCLIs(t *testing.T) {
-	isolateSystemConfig(t)
-	dir := t.TempDir()
-	projectDir := filepath.Join(dir, "project")
-	os.MkdirAll(projectDir, 0o755)
-
-	configYAML := `
-clis:
-  claude:
-    native: true
-    interactive_command: 'claude --dangerously-skip-permissions'
-  codex:
-    interactive_command: 'codex -m {model} -c model_reasoning_effort={effort}'
-    headless_command: 'codex exec -m {model} -c model_reasoning_effort={effort}'
-`
-	os.WriteFile(filepath.Join(projectDir, "config.yaml"), []byte(configYAML), 0o644)
-
-	cfg, err := Load(dir)
-	if err != nil {
-		t.Fatalf("Load failed: %v", err)
-	}
-
-	claude, ok := cfg.GetCLI("claude")
-	if !ok {
-		t.Fatal("expected a 'claude' CLI")
-	}
-	if claude.InteractiveCommand != "claude --dangerously-skip-permissions" {
-		t.Errorf("claude.InteractiveCommand = %q", claude.InteractiveCommand)
-	}
-	if claude.HeadlessCommand != "" {
-		t.Errorf("claude.HeadlessCommand = %q, want empty (not configured in this fixture)", claude.HeadlessCommand)
-	}
-	if !claude.Native {
-		t.Error("claude.Native = false, want true")
-	}
-
-	codex, ok := cfg.GetCLI("codex")
-	if !ok {
-		t.Fatal("expected a 'codex' CLI")
-	}
-	if codex.InteractiveCommand != "codex -m {model} -c model_reasoning_effort={effort}" {
-		t.Errorf("codex.InteractiveCommand = %q", codex.InteractiveCommand)
-	}
-	if codex.HeadlessCommand != "codex exec -m {model} -c model_reasoning_effort={effort}" {
-		t.Errorf("codex.HeadlessCommand = %q", codex.HeadlessCommand)
-	}
-	if codex.Native {
-		t.Error("codex.Native = true, want false when omitted")
-	}
-
-	// An unconfigured CLI reports no entry — including a BUILT-IN name, since
-	// this layer parses the file and knows nothing of the built-in table (merging
-	// that in is internal/agent.ResolveCLI's job).
-	if _, ok := cfg.GetCLI("agy"); ok {
-		t.Error("expected no entry for the unconfigured 'agy' CLI")
-	}
-}
-
-// TestLoad_WithCLIFill (260805-j3cm): the per-CLI default-fill fields
-// `model`/`effort` parse off a CLI entry, independently of the command fields
-// (a CLI entry MAY carry fill only — the commands then inherit the built-in in
-// internal/agent's merge).
-func TestLoad_WithCLIFill(t *testing.T) {
-	isolateSystemConfig(t)
-	dir := t.TempDir()
-	projectDir := filepath.Join(dir, "project")
-	os.MkdirAll(projectDir, 0o755)
-
-	configYAML := `
-clis:
-  codex:
-    model: gpt-5.3-codex
-    effort: high
-  agy:
-    model: gemini-3.1-pro-low
-`
-	os.WriteFile(filepath.Join(projectDir, "config.yaml"), []byte(configYAML), 0o644)
-
-	cfg, err := Load(dir)
-	if err != nil {
-		t.Fatalf("Load failed: %v", err)
-	}
-
-	codex, ok := cfg.GetCLI("codex")
-	if !ok {
-		t.Fatal("expected a 'codex' CLI entry (fill-only is a valid entry)")
-	}
-	if codex.Model != "gpt-5.3-codex" || codex.Effort != "high" {
-		t.Errorf("codex fill = {%q, %q}, want {gpt-5.3-codex, high}", codex.Model, codex.Effort)
-	}
-	if codex.InteractiveCommand != "" || codex.HeadlessCommand != "" {
-		t.Errorf("codex commands = {%q, %q}, want empty here (the built-in merge is internal/agent's job)", codex.InteractiveCommand, codex.HeadlessCommand)
-	}
-
-	// Effort may be omitted independently (agy's model IDs embed the reasoning
-	// level, so its fills carry no effort of their own).
-	agy, ok := cfg.GetCLI("agy")
-	if !ok {
-		t.Fatal("expected an 'agy' CLI entry")
-	}
-	if agy.Model != "gemini-3.1-pro-low" || agy.Effort != "" {
-		t.Errorf("agy fill = {%q, %q}, want {gemini-3.1-pro-low, \"\"}", agy.Model, agy.Effort)
-	}
-}
-
-// TestCascade_CLIFillFromSystemLayer (260805-j3cm): `clis` is scope
-// `both`, so a machine-wide fill set once in ~/.fab-kit/config.yaml reaches every
-// repo — and a project entry per-key deep-merges over it (the fill value survives a
-// project entry that only sets a command).
-func TestCascade_CLIFillFromSystemLayer(t *testing.T) {
-	home := isolateSystemConfig(t)
-	writeSystemConfig(t, home, `
-clis:
-  codex:
-    model: gpt-5.3-codex
-    effort: high
-`)
-	fabRoot := writeProjectConfig(t, `
-clis:
-  codex:
-    headless_command: 'codex exec --json'
-`)
-	cfg, err := Load(fabRoot)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	codex, ok := cfg.GetCLI("codex")
-	if !ok {
-		t.Fatal("expected a merged 'codex' CLI entry")
-	}
-	if codex.Model != "gpt-5.3-codex" || codex.Effort != "high" {
-		t.Errorf("codex fill = {%q, %q}, want the system layer's {gpt-5.3-codex, high}", codex.Model, codex.Effort)
-	}
-	if codex.HeadlessCommand != "codex exec --json" {
-		t.Errorf("codex headless_command = %q, want the project layer's override", codex.HeadlessCommand)
-	}
-}
-
-func TestGetCLI_NilAndEmptyConfig(t *testing.T) {
-	var nilCfg *Config
-	if _, ok := nilCfg.GetCLI("claude"); ok {
-		t.Error("nil-config GetCLI must report no entry")
-	}
-	empty := &Config{}
-	if _, ok := empty.GetCLI("claude"); ok {
-		t.Error("empty-config GetCLI must report no entry")
-	}
-}
-
-func TestLoad_WithAgentProfiles(t *testing.T) {
-	isolateSystemConfig(t)
-	dir := t.TempDir()
-	projectDir := filepath.Join(dir, "project")
-	os.MkdirAll(projectDir, 0o755)
-
-	configYAML := `
-clis:
-  claude:
-    interactive_command: "claude --effort high"
-agent:
-  profiles:
-    doing: { cli: claude, model: claude-sonnet-5, effort: medium }
-    fast: { effort: low }
-`
-	os.WriteFile(filepath.Join(projectDir, "config.yaml"), []byte(configYAML), 0o644)
-
-	cfg, err := Load(dir)
-	if err != nil {
-		t.Fatalf("Load failed: %v", err)
-	}
-
-	doing, ok := cfg.GetAgentProfile("doing")
-	if !ok {
-		t.Fatal("expected a 'doing' role override")
-	}
-	if doing.CLI != "claude" || doing.Model != "claude-sonnet-5" || doing.Effort != "medium" {
-		t.Errorf("doing = %+v, want {claude claude-sonnet-5 medium}", doing)
-	}
-
-	// A partial override (only effort set) round-trips with empty CLI/model —
-	// continuing down the fill precedence is internal/agent's job, not the
-	// accessor's.
-	fast, ok := cfg.GetAgentProfile("fast")
-	if !ok {
-		t.Fatal("expected a 'fast' role override")
-	}
-	if fast.CLI != "" || fast.Model != "" || fast.Effort != "low" {
-		t.Errorf("fast = %+v, want {<empty> <empty> low}", fast)
-	}
-
-	// An unconfigured role reports no override.
-	if _, ok := cfg.GetAgentProfile("review"); ok {
-		t.Error("expected no override for the unconfigured 'review' role")
-	}
-
-	// CLIs still parse alongside the profiles block.
-	prov, ok := cfg.GetCLI("claude")
-	if !ok || prov.InteractiveCommand != "claude --effort high" {
-		t.Errorf("claude CLI = %+v, ok=%v, want interactive_command 'claude --effort high'", prov, ok)
-	}
-}
-
-// TestLoad_AgentDepthKnobs: the two advertised knobs parse as plain scalars and
-// read back through their nil-safe accessors.
-func TestLoad_AgentDepthKnobs(t *testing.T) {
-	isolateSystemConfig(t)
-	dir := t.TempDir()
-	projectDir := filepath.Join(dir, "project")
-	os.MkdirAll(projectDir, 0o755)
-
-	configYAML := `
-agent:
-  session: claude
-  workers: agy
-`
-	os.WriteFile(filepath.Join(projectDir, "config.yaml"), []byte(configYAML), 0o644)
-
-	cfg, err := Load(dir)
-	if err != nil {
-		t.Fatalf("Load failed: %v", err)
-	}
-	if got := cfg.GetAgentSession(); got != "claude" {
-		t.Errorf("agent.session = %q, want claude", got)
-	}
-	if got := cfg.GetAgentWorkers(); got != "agy" {
-		t.Errorf("agent.workers = %q, want agy", got)
-	}
-}
-
-// TestGetAgentProfile_LegacyTiersAlias: `agent.tiers` is the deprecated spelling
-// of `agent.profiles`, consulted PER ROLE — so a half-migrated config (some roles
-// moved, some not) resolves every role, and `profiles` wins wherever both carry
-// the same role.
-func TestGetAgentProfile_LegacyTiersAlias(t *testing.T) {
-	isolateSystemConfig(t)
-	dir := t.TempDir()
-	projectDir := filepath.Join(dir, "project")
-	os.MkdirAll(projectDir, 0o755)
-
-	configYAML := `
-agent:
-  profiles:
-    doing: { model: from-profiles }
-  tiers:
-    doing: { model: from-tiers }
-    review: { effort: medium }
-`
-	os.WriteFile(filepath.Join(projectDir, "config.yaml"), []byte(configYAML), 0o644)
-
-	cfg, err := Load(dir)
-	if err != nil {
-		t.Fatalf("Load failed: %v", err)
-	}
-
-	// profiles wins where both carry the role.
-	doing, ok := cfg.GetAgentProfile("doing")
-	if !ok || doing.Model != "from-profiles" {
-		t.Errorf("doing.model = %q ok=%v, want from-profiles (profiles beats the legacy tiers alias)", doing.Model, ok)
-	}
-	// A role only the legacy spelling carries still resolves.
-	review, ok := cfg.GetAgentProfile("review")
-	if !ok || review.Effort != "medium" {
-		t.Errorf("review = %+v ok=%v, want effort medium from the legacy tiers alias", review, ok)
-	}
-}
-
-// TestLoad_CLIProfiles: `clis.<name>.profiles.<role>` parses as a
-// per-role fill map, and the DEPRECATED flat `model`/`effort` fill still parses
-// alongside it (the pre-2.17.0 spelling internal/agent reads below
-// profiles.default).
-func TestLoad_CLIProfiles(t *testing.T) {
-	isolateSystemConfig(t)
-	dir := t.TempDir()
-	projectDir := filepath.Join(dir, "project")
-	os.MkdirAll(projectDir, 0o755)
-
-	configYAML := `
-clis:
-  codex:
-    interactive_command: "codex"
-    profiles:
-      default: { model: codex-default, effort: medium }
-      review: { model: codex-review, effort: high }
-  kimi:
-    model: flat-model
-    effort: flat-effort
-`
-	os.WriteFile(filepath.Join(projectDir, "config.yaml"), []byte(configYAML), 0o644)
-
-	cfg, err := Load(dir)
-	if err != nil {
-		t.Fatalf("Load failed: %v", err)
-	}
-
-	codex, ok := cfg.GetCLI("codex")
-	if !ok {
-		t.Fatal("expected a codex CLI entry")
-	}
-	if got := codex.Profiles["review"]; got.Model != "codex-review" || got.Effort != "high" {
-		t.Errorf("codex.profiles.review = %+v, want {codex-review high}", got)
-	}
-	if got := codex.Profiles["default"]; got.Model != "codex-default" || got.Effort != "medium" {
-		t.Errorf("codex.profiles.default = %+v, want {codex-default medium}", got)
-	}
-
-	// The deprecated flat fill still parses into its own fields at load time; the
-	// ALIAS semantics are applied downstream, where internal/agent.ResolveCLI
-	// folds it into this override's profiles.default per field.
-	kimi, ok := cfg.GetCLI("kimi")
-	if !ok {
-		t.Fatal("expected a kimi CLI entry")
-	}
-	if kimi.Model != "flat-model" || kimi.Effort != "flat-effort" {
-		t.Errorf("kimi flat fill = {%s %s}, want {flat-model flat-effort}", kimi.Model, kimi.Effort)
-	}
-}
-
-func TestLoad_NoAgentProfiles(t *testing.T) {
-	isolateSystemConfig(t)
-	dir := t.TempDir()
-	projectDir := filepath.Join(dir, "project")
-	os.MkdirAll(projectDir, 0o755)
-
-	// A config with no agent block must load cleanly (yaml ignores unknown keys;
-	// widening AgentConfig is free for existing configs).
-	configYAML := `
-clis:
-  claude:
-    interactive_command: "claude"
-project:
-  name: "test"
-`
-	os.WriteFile(filepath.Join(projectDir, "config.yaml"), []byte(configYAML), 0o644)
-
-	cfg, err := Load(dir)
-	if err != nil {
-		t.Fatalf("Load failed: %v", err)
-	}
-	if _, ok := cfg.GetAgentProfile("doing"); ok {
-		t.Error("expected no role override when agent.profiles is absent")
-	}
-	if cfg.GetAgentSession() != "" || cfg.GetAgentWorkers() != "" {
-		t.Error("expected empty depth knobs when the agent block is absent")
-	}
-}
-
-func TestGetAgentProfile_NilAndEmptyConfig(t *testing.T) {
-	var nilCfg *Config
-	if _, ok := nilCfg.GetAgentProfile("doing"); ok {
-		t.Error("nil-config GetAgentProfile must report no override")
-	}
-	if nilCfg.GetAgentSession() != "" || nilCfg.GetAgentWorkers() != "" {
-		t.Error("nil-config depth-knob accessors must return empty strings")
-	}
-	empty := &Config{}
-	if _, ok := empty.GetAgentProfile("doing"); ok {
-		t.Error("empty-config GetAgentProfile must report no override")
-	}
-	if empty.GetAgentSession() != "" || empty.GetAgentWorkers() != "" {
-		t.Error("empty-config depth-knob accessors must return empty strings")
-	}
-}
-
 func TestAccessors_NilConfig(t *testing.T) {
 	var cfg *Config
 	if cfg.GetFabVersion() != "" || cfg.GetLinearWorkspace() != "" {
 		t.Error("nil-config accessors must all return empty strings")
 	}
-	if _, ok := cfg.GetCLI("claude"); ok {
-		t.Error("nil-config GetCLI must report no entry")
+	if got := cfg.GetDispatchMode(); got != DefaultDispatchMode {
+		t.Errorf("nil-config GetDispatchMode = %q, want the built-in %q", got, DefaultDispatchMode)
 	}
 }
 
@@ -578,8 +206,8 @@ func TestAccessors_EmptyConfig(t *testing.T) {
 	if cfg.GetFabVersion() != "" || cfg.GetLinearWorkspace() != "" {
 		t.Error("empty-config accessors must all return empty strings")
 	}
-	if _, ok := cfg.GetCLI("claude"); ok {
-		t.Error("empty-config GetCLI must report no entry")
+	if got := cfg.GetDispatchMode(); got != DefaultDispatchMode {
+		t.Errorf("empty-config GetDispatchMode = %q, want the built-in %q", got, DefaultDispatchMode)
 	}
 }
 
@@ -589,8 +217,8 @@ func TestLoadPath_MissingFileReturnsEmptyConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("missing file must not error, got: %v", err)
 	}
-	if _, ok := cfg.GetCLI("claude"); ok {
-		t.Error("missing file must yield empty config (no CLIs)")
+	if len(cfg.StageHooks) != 0 || cfg.GetDispatchMode() != DefaultDispatchMode {
+		t.Error("missing file must yield an empty config (no hooks, built-in dispatch.mode)")
 	}
 }
 
@@ -603,12 +231,11 @@ func TestLoadPath_MalformedCoupledFailure(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
 	// test_paths has a type error (mapping where a sequence is expected);
-	// CLIs is perfectly fine — but the single Unmarshal fails.
+	// dispatch is perfectly fine — but the single Unmarshal fails.
 	content := `test_paths:
   oops: true
-clis:
-  claude:
-    interactive_command: "claude"
+dispatch:
+  mode: pane
 `
 	os.WriteFile(path, []byte(content), 0o644)
 
@@ -620,12 +247,12 @@ clis:
 		t.Fatal("malformed config must return nil *Config")
 	}
 	// Nil-safe accessors deliver the documented fallbacks.
-	if _, ok := cfg.GetCLI("claude"); ok {
-		t.Error("nil-safe accessor must report no entry")
+	if got := cfg.GetDispatchMode(); got != DefaultDispatchMode {
+		t.Errorf("nil-safe accessor must deliver the built-in %q, got %q", DefaultDispatchMode, got)
 	}
 }
 
-// --- Cascade: system (~/.fab-kit/config.yaml) > project > defaults ---
+// --- Cascade: system (~/.config/fab-kit/config.yaml) > project > defaults ---
 
 // captureWarnings redirects the loader's warning writer for the duration of the
 // test and returns a function yielding what was written. The fail-open scope +
@@ -639,11 +266,11 @@ func captureWarnings(t *testing.T) func() string {
 	return buf.String
 }
 
-// writeSystemConfig writes a ~/.fab-kit/config.yaml under the isolated fake home
-// and returns its path.
+// writeSystemConfig writes a ~/.config/fab-kit/config.yaml under the isolated fake
+// home and returns its path.
 func writeSystemConfig(t *testing.T, home, content string) string {
 	t.Helper()
-	dir := filepath.Join(home, ".fab-kit")
+	dir := filepath.Join(home, ".config", "fab-kit")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -669,88 +296,64 @@ func writeProjectConfig(t *testing.T, content string) string {
 	return fabRoot
 }
 
-// TestCascade_MapsMergePerKey: agent.profiles merges per-key across the two
-// files — a project role field and a system role field compose, SYSTEM wins on a
-// conflicting leaf, and a system-only role survives alongside a project-only one.
+// TestCascade_MapsMergePerKey: the dispatch map merges per-key across the two
+// files — a project leaf and a system leaf compose, SYSTEM wins on a conflicting
+// leaf, and a system-only leaf survives alongside a project-only one.
 func TestCascade_MapsMergePerKey(t *testing.T) {
 	home := isolateSystemConfig(t)
 	writeSystemConfig(t, home, `
-agent:
-  profiles:
-    doing: { cli: claude, model: system-model }
-    sysonly: { model: sys-only-model }
+dispatch:
+  mode: pane
+  min_cols: 70
 `)
 	fabRoot := writeProjectConfig(t, `
-agent:
-  profiles:
-    doing: { model: project-model, effort: low }
-    projonly: { model: proj-only-model }
+dispatch:
+  mode: headless
+  column_width: 30
+  min_rows: 25
 `)
 
 	cfg, err := Load(fabRoot)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-
-	// doing.model: SYSTEM wins (system-model); doing.cli is a system-only
-	// leaf; doing.effort is a PROJECT-only leaf that survives the per-key merge.
-	doing, ok := cfg.GetAgentProfile("doing")
-	if !ok {
-		t.Fatal("expected a merged 'doing' role profile")
+	if got := cfg.GetDispatchMode(); got != "pane" {
+		t.Errorf("dispatch.mode = %q, want pane (system wins)", got)
 	}
-	if doing.Model != "system-model" {
-		t.Errorf("doing.model = %q, want system-model (system wins)", doing.Model)
+	if got := cfg.GetDispatchMinCols(); got != 70 {
+		t.Errorf("dispatch.min_cols = %d, want 70 (system-only leaf survives the merge)", got)
 	}
-	if doing.Effort != "low" {
-		t.Errorf("doing.effort = %q, want low (project-layer leaf composes in)", doing.Effort)
+	if got := cfg.GetDispatchColumnWidth(); got != 30 {
+		t.Errorf("dispatch.column_width = %d, want 30 (project-only leaf composes in)", got)
 	}
-	if doing.CLI != "claude" {
-		t.Errorf("doing.cli = %q, want claude (system-layer leaf)", doing.CLI)
-	}
-
-	// A system-only role survives (per-key merge, not whole-map replacement).
-	if sysonly, ok := cfg.GetAgentProfile("sysonly"); !ok || sysonly.Model != "sys-only-model" {
-		t.Errorf("system-only role lost in merge: %+v ok=%v", sysonly, ok)
-	}
-	// A project-only role survives alongside it.
-	if projonly, ok := cfg.GetAgentProfile("projonly"); !ok || projonly.Model != "proj-only-model" {
-		t.Errorf("project-only role lost in merge: %+v ok=%v", projonly, ok)
+	if got := cfg.GetDispatchMinRows(); got != 25 {
+		t.Errorf("dispatch.min_rows = %d, want 25 (project-only leaf composes in)", got)
 	}
 }
 
 // TestCascade_ScalarReplaceSystemWins: a scalar set in both layers takes the
 // SYSTEM value — the machine-wide preference outranks the repo's committed
-// suggestion (clis.claude.interactive_command is `both`-scoped, so it is a
-// valid system-file override to exercise end-to-end). A system-only CLI
-// entry survives alongside it (per-key map merge). The list-replace rule is
-// exercised separately in TestCascade_ListReplace (lists are project-scoped, so
-// the generic rule is asserted on the merge helper directly).
+// suggestion (dispatch.mode is `both`-scoped, so it is a valid system-file
+// override to exercise end-to-end). The list-replace rule is exercised separately
+// in TestCascade_ListReplace (lists are project-scoped, so the generic rule is
+// asserted on the merge helper directly).
 func TestCascade_ScalarReplaceSystemWins(t *testing.T) {
 	home := isolateSystemConfig(t)
 	writeSystemConfig(t, home, `
-clis:
-  claude:
-    interactive_command: system-session
-  codex:
-    headless_command: codex exec
+dispatch:
+  mode: pane
 `)
 	fabRoot := writeProjectConfig(t, `
-clis:
-  claude:
-    interactive_command: project-session
+dispatch:
+  mode: headless
 `)
 
 	cfg, err := Load(fabRoot)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	claude, ok := cfg.GetCLI("claude")
-	if !ok || claude.InteractiveCommand != "system-session" {
-		t.Errorf("claude.interactive_command = %q ok=%v, want system-session (scalar: system wins)", claude.InteractiveCommand, ok)
-	}
-	// System-only CLI survives (per-key map merge).
-	if codex, ok := cfg.GetCLI("codex"); !ok || codex.HeadlessCommand != "codex exec" {
-		t.Errorf("system-only codex CLI lost: %+v ok=%v", codex, ok)
+	if got := cfg.GetDispatchMode(); got != "pane" {
+		t.Errorf("dispatch.mode = %q, want pane (scalar: system wins)", got)
 	}
 }
 
@@ -833,30 +436,28 @@ func TestMergeLayers_EmptySkip(t *testing.T) {
 func TestCascade_EmptyProjectLeafFallsThrough(t *testing.T) {
 	home := isolateSystemConfig(t)
 	writeSystemConfig(t, home, `
-agent:
-  workers: codex
 dispatch:
+  mode: pane
   reap_done: false
 `)
 	fabRoot := writeProjectConfig(t, `
-agent:
-  workers: null
 dispatch:
+  mode: null
   reap_done: true
 `)
 	cfg, err := Load(fabRoot)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := cfg.GetAgentWorkers(); got != "codex" {
-		t.Errorf("agent.workers = %q, want codex (an explicit null falls through)", got)
+	if got := cfg.GetDispatchMode(); got != "pane" {
+		t.Errorf("dispatch.mode = %q, want pane (an explicit null falls through)", got)
 	}
 	if cfg.GetDispatchReapDone() {
 		t.Error("dispatch.reap_done = true, want false (an explicit false is a real override)")
 	}
 }
 
-// TestCascade_AbsentSystemFile: with no ~/.fab-kit/config.yaml, Load returns a
+// TestCascade_AbsentSystemFile: with no machine config file, Load returns a
 // result byte-identical to the pre-cascade single-file parse (no error, no
 // warning), and the project values are intact.
 func TestCascade_AbsentSystemFile(t *testing.T) {
@@ -865,9 +466,8 @@ func TestCascade_AbsentSystemFile(t *testing.T) {
 	fabRoot := writeProjectConfig(t, `
 true_impact_exclude:
   - docs/
-clis:
-  claude:
-    interactive_command: only-project
+dispatch:
+  mode: headless
 `)
 	cfg, err := Load(fabRoot)
 	if err != nil {
@@ -876,8 +476,8 @@ clis:
 	if len(cfg.TrueImpactExclude) != 1 || cfg.TrueImpactExclude[0] != "docs/" {
 		t.Errorf("true_impact_exclude = %v, want [docs/]", cfg.TrueImpactExclude)
 	}
-	if claude, ok := cfg.GetCLI("claude"); !ok || claude.InteractiveCommand != "only-project" {
-		t.Errorf("claude.interactive_command = %+v ok=%v, want only-project", claude, ok)
+	if got := cfg.GetDispatchMode(); got != "headless" {
+		t.Errorf("dispatch.mode = %q, want headless", got)
 	}
 	if w := warnings(); w != "" {
 		t.Errorf("absent system file must emit no warning, got %q", w)
@@ -892,16 +492,15 @@ func TestCascade_MalformedSystemFileFailsOpen(t *testing.T) {
 	warnings := captureWarnings(t)
 	writeSystemConfig(t, home, "this: is: not: valid: yaml: [[[\n")
 	fabRoot := writeProjectConfig(t, `
-clis:
-  claude:
-    interactive_command: project-wins
+dispatch:
+  mode: headless
 `)
 	cfg, err := Load(fabRoot)
 	if err != nil {
 		t.Fatalf("malformed system file must be fail-open (no error), got: %v", err)
 	}
-	if claude, ok := cfg.GetCLI("claude"); !ok || claude.InteractiveCommand != "project-wins" {
-		t.Errorf("project layer must survive a skipped system layer: %+v ok=%v", claude, ok)
+	if got := cfg.GetDispatchMode(); got != "headless" {
+		t.Errorf("project layer must survive a skipped system layer: dispatch.mode = %q", got)
 	}
 	if w := warnings(); !strings.Contains(w, "fab: warning:") || !strings.Contains(w, "malformed system config") {
 		t.Errorf("expected a fail-open malformed-system warning, got %q", w)
@@ -926,17 +525,16 @@ func TestCascade_MalformedProjectFileStillErrors(t *testing.T) {
 func TestCascade_ProjectAbsentSystemPresent(t *testing.T) {
 	home := isolateSystemConfig(t)
 	writeSystemConfig(t, home, `
-clis:
-  claude:
-    interactive_command: from-system
+dispatch:
+  mode: pane
 `)
 	fabRoot := t.TempDir() // no project/config.yaml written
 	cfg, err := Load(fabRoot)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if claude, ok := cfg.GetCLI("claude"); !ok || claude.InteractiveCommand != "from-system" {
-		t.Errorf("system layer must apply with no project file: %+v ok=%v", claude, ok)
+	if got := cfg.GetDispatchMode(); got != "pane" {
+		t.Errorf("system layer must apply with no project file: dispatch.mode = %q", got)
 	}
 }
 
@@ -972,7 +570,7 @@ func TestParseYAMLValue(t *testing.T) {
 
 func TestEnvNameForKey(t *testing.T) {
 	for key, want := range map[string]string{
-		"agent.workers":         "FAB_AGENT_WORKERS",
+		"dispatch.mode":         "FAB_DISPATCH_MODE",
 		"dispatch.column_width": "FAB_DISPATCH_COLUMN_WIDTH",
 		"dispatch.min_cols":     "FAB_DISPATCH_MIN_COLS",
 		"dispatch.min_rows":     "FAB_DISPATCH_MIN_ROWS",
@@ -984,46 +582,34 @@ func TestEnvNameForKey(t *testing.T) {
 }
 
 // TestEnvCascade_PrecedenceAndMapMerge covers the motivating path end-to-end:
-// a scalar env override beats project/system, while a map-valued env row merges
-// per key with non-conflicting leaves from both file layers.
+// a scalar env override beats project/system, while the non-conflicting leaves of
+// the same map from both file layers still compose beneath it.
 func TestEnvCascade_PrecedenceAndMapMerge(t *testing.T) {
 	home := isolateSystemConfig(t)
 	writeSystemConfig(t, home, `
-agent:
-  workers: agy
-  profiles:
-    review: { model: system-review, effort: low }
-    hydrate: { effort: medium }
+dispatch:
+  mode: headless
+  min_cols: 70
 `)
 	fabRoot := writeProjectConfig(t, `
-agent:
-  workers: claude
-  profiles:
-    review: { model: project-review }
-    doing: { effort: high }
+dispatch:
+  mode: native
+  column_width: 30
 `)
-	t.Setenv("FAB_AGENT_WORKERS", "codex")
-	t.Setenv("FAB_AGENT_PROFILES", "{review: {cli: codex}}")
+	t.Setenv("FAB_DISPATCH_MODE", "pane")
 
 	cfg, err := Load(fabRoot)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := cfg.GetAgentWorkers(); got != "codex" {
-		t.Errorf("agent.workers = %q, want codex (env wins)", got)
+	if got := cfg.GetDispatchMode(); got != "pane" {
+		t.Errorf("dispatch.mode = %q, want pane (env wins)", got)
 	}
-	review, ok := cfg.GetAgentProfile("review")
-	if !ok {
-		t.Fatal("merged review profile missing")
+	if got := cfg.GetDispatchMinCols(); got != 70 {
+		t.Errorf("system-only dispatch.min_cols lost under env override: %d", got)
 	}
-	if review.CLI != "codex" || review.Model != "system-review" || review.Effort != "low" {
-		t.Errorf("review profile = %+v, want env CLI + system model + system effort", review)
-	}
-	if doing, ok := cfg.GetAgentProfile("doing"); !ok || doing.Effort != "high" {
-		t.Errorf("project-only doing profile lost under env map merge: %+v ok=%v", doing, ok)
-	}
-	if hydrate, ok := cfg.GetAgentProfile("hydrate"); !ok || hydrate.Effort != "medium" {
-		t.Errorf("system-only hydrate profile lost under env map merge: %+v ok=%v", hydrate, ok)
+	if got := cfg.GetDispatchColumnWidth(); got != 30 {
+		t.Errorf("project-only dispatch.column_width lost under env override: %d", got)
 	}
 }
 
@@ -1056,63 +642,32 @@ func TestEnvCascade_ProjectScopedWarnedAndUnknownIgnored(t *testing.T) {
 func TestEnvCascade_MalformedFailsOpenAndEmptyIsUnset(t *testing.T) {
 	isolateSystemConfig(t)
 	warnings := captureWarnings(t)
-	fabRoot := writeProjectConfig(t, "agent:\n  workers: claude\n")
+	fabRoot := writeProjectConfig(t, "dispatch:\n  mode: native\n")
 
-	t.Setenv("FAB_AGENT_WORKERS", "{not-closed")
+	t.Setenv("FAB_DISPATCH_MODE", "{not-closed")
 	cfg, err := Load(fabRoot)
 	if err != nil {
 		t.Fatalf("malformed env value must fail open, got: %v", err)
 	}
-	if got := cfg.GetAgentWorkers(); got != "claude" {
+	if got := cfg.GetDispatchMode(); got != "native" {
 		t.Errorf("malformed env value must leave project value effective, got %q", got)
 	}
-	if w := warnings(); !strings.Contains(w, "malformed environment override $FAB_AGENT_WORKERS") {
+	if w := warnings(); !strings.Contains(w, "malformed environment override $FAB_DISPATCH_MODE") {
 		t.Errorf("malformed env warning missing variable name: %q", w)
 	}
 
 	// Empty is the shell-level unset convention: no warning and no null override.
-	t.Setenv("FAB_AGENT_WORKERS", "")
+	t.Setenv("FAB_DISPATCH_MODE", "")
 	warnings = captureWarnings(t)
 	cfg, err = Load(fabRoot)
 	if err != nil {
 		t.Fatalf("empty env value: %v", err)
 	}
-	if got := cfg.GetAgentWorkers(); got != "claude" {
+	if got := cfg.GetDispatchMode(); got != "native" {
 		t.Errorf("empty env value must behave as unset, got %q", got)
 	}
 	if w := warnings(); w != "" {
 		t.Errorf("empty env value must not warn, got %q", w)
-	}
-}
-
-// TestEnvCascade_BlockStyleCollectionResolves pins the env layer's parity with
-// the file layers: a both-scoped variable carrying a BLOCK-style YAML collection
-// resolves like any other override. The shared value parser is deliberately
-// style-agnostic — `fab config set` refuses collections through its own gates,
-// not by narrowing the parser the env layer shares with it.
-func TestEnvCascade_BlockStyleCollectionResolves(t *testing.T) {
-	isolateSystemConfig(t)
-	warnings := captureWarnings(t)
-	fabRoot := writeProjectConfig(t, "agent:\n  workers: claude\n")
-	t.Setenv("FAB_CLIS", "custom:\n  interactive_command: tool")
-
-	layers, err := LoadLayers(filepath.Join(fabRoot, "project", "config.yaml"))
-	if err != nil {
-		t.Fatalf("LoadLayers: %v", err)
-	}
-	if got := layers.EnvOrigins["clis"]; got != "FAB_CLIS" {
-		t.Errorf("CLIs origin = %q, want FAB_CLIS", got)
-	}
-
-	cfg, err := Load(fabRoot)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if custom, ok := cfg.GetCLI("custom"); !ok || custom.InteractiveCommand != "tool" {
-		t.Errorf("block-style env collection did not resolve: %+v ok=%v", custom, ok)
-	}
-	if w := warnings(); w != "" {
-		t.Errorf("block-style env collection must not warn, got %q", w)
 	}
 }
 
@@ -1129,8 +684,8 @@ func TestEnvCascade_UnusableScalarWarnsAndSkips(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			isolateSystemConfig(t)
 			warnings := captureWarnings(t)
-			fabRoot := writeProjectConfig(t, "agent:\n  workers: claude\n")
-			t.Setenv("FAB_AGENT_WORKERS", tt.envValue)
+			fabRoot := writeProjectConfig(t, "dispatch:\n  mode: native\n")
+			t.Setenv("FAB_DISPATCH_MODE", tt.envValue)
 
 			layers, err := LoadLayers(filepath.Join(fabRoot, "project", "config.yaml"))
 			if err != nil {
@@ -1144,11 +699,11 @@ func TestEnvCascade_UnusableScalarWarnsAndSkips(t *testing.T) {
 			if err != nil {
 				t.Fatalf("config loading must not error: %v", err)
 			}
-			if got := cfg.GetAgentWorkers(); got != "claude" {
+			if got := cfg.GetDispatchMode(); got != "native" {
 				t.Errorf("unusable env value must leave project value effective, got %q", got)
 			}
-			if w := warnings(); !strings.Contains(w, "malformed environment override $FAB_AGENT_WORKERS") {
-				t.Errorf("warning must name FAB_AGENT_WORKERS, got %q", w)
+			if w := warnings(); !strings.Contains(w, "malformed environment override $FAB_DISPATCH_MODE") {
+				t.Errorf("warning must name FAB_DISPATCH_MODE, got %q", w)
 			}
 		})
 	}
@@ -1176,13 +731,13 @@ func TestEnvCascade_TypeIncompatibleFailsOpen(t *testing.T) {
 		},
 		{
 			name:        "scalar field rejects map",
-			envName:     "FAB_AGENT_WORKERS",
+			envName:     "FAB_DISPATCH_MODE",
 			envValue:    "{bogus: value}",
-			projectYAML: "agent:\n  workers: claude\n",
+			projectYAML: "dispatch:\n  mode: native\n",
 			assertLower: func(t *testing.T, cfg *Config) {
 				t.Helper()
-				if got := cfg.GetAgentWorkers(); got != "claude" {
-					t.Errorf("invalid env map must leave project workers effective, got %q", got)
+				if got := cfg.GetDispatchMode(); got != "native" {
+					t.Errorf("invalid env map must leave the project dispatch.mode effective, got %q", got)
 				}
 			},
 		},
@@ -1218,8 +773,8 @@ func TestEnvCascade_TypeIncompatibleFailsOpen(t *testing.T) {
 func TestEnvCascade_NoVariablesPreservesFileMerge(t *testing.T) {
 	home := isolateSystemConfig(t)
 	warnings := captureWarnings(t)
-	writeSystemConfig(t, home, "agent:\n  workers: agy\n")
-	fabRoot := writeProjectConfig(t, "agent:\n  session: codex\n")
+	writeSystemConfig(t, home, "dispatch:\n  mode: headless\n")
+	fabRoot := writeProjectConfig(t, "dispatch:\n  column_width: 30\n")
 
 	layers, err := LoadLayers(filepath.Join(fabRoot, "project", "config.yaml"))
 	if err != nil {
@@ -1228,8 +783,8 @@ func TestEnvCascade_NoVariablesPreservesFileMerge(t *testing.T) {
 	if layers.Env != nil || layers.EnvOrigins != nil {
 		t.Errorf("no variables set must yield nil env layer/provenance, got Env=%#v origins=%#v", layers.Env, layers.EnvOrigins)
 	}
-	agentMap, _ := layers.Effective["agent"].(map[string]any)
-	if agentMap["session"] != "codex" || agentMap["workers"] != "agy" {
+	dispatchMap, _ := layers.Effective["dispatch"].(map[string]any)
+	if dispatchMap["column_width"] != 30 || dispatchMap["mode"] != "headless" {
 		t.Errorf("no-env file merge changed: %#v", layers.Effective)
 	}
 	if w := warnings(); w != "" {
@@ -1249,25 +804,25 @@ func TestEnvCascade_ExplicitNullFallsThrough(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			isolateSystemConfig(t)
-			fabRoot := writeProjectConfig(t, "agent:\n  workers: project-worker\n")
-			t.Setenv("FAB_AGENT_WORKERS", tt.envValue)
+			fabRoot := writeProjectConfig(t, "dispatch:\n  mode: headless\n")
+			t.Setenv("FAB_DISPATCH_MODE", tt.envValue)
 
 			layers, err := LoadLayers(filepath.Join(fabRoot, "project", "config.yaml"))
 			if err != nil {
 				t.Fatalf("LoadLayers: %v", err)
 			}
-			if _, present := layers.Env["agent"]; present {
+			if _, present := layers.Env["dispatch"]; present {
 				t.Fatalf("an empty environment value must contribute no overlay leaf: %#v", layers.Env)
 			}
-			if got := layers.EnvOrigins["agent.workers"]; got != "" {
+			if got := layers.EnvOrigins["dispatch.mode"]; got != "" {
 				t.Fatalf("environment origin = %q, want none (the variable is unset)", got)
 			}
-			effectiveAgent, ok := layers.Effective["agent"].(map[string]any)
+			effective, ok := layers.Effective["dispatch"].(map[string]any)
 			if !ok {
-				t.Fatalf("effective agent layer missing: %#v", layers.Effective)
+				t.Fatalf("effective dispatch layer missing: %#v", layers.Effective)
 			}
-			if effectiveAgent["workers"] != "project-worker" {
-				t.Fatalf("effective workers = %#v, want project-worker (the empty override falls through)", effectiveAgent["workers"])
+			if effective["mode"] != "headless" {
+				t.Fatalf("effective mode = %#v, want headless (the empty override falls through)", effective["mode"])
 			}
 		})
 	}
@@ -1277,7 +832,7 @@ func TestEnvCascade_ExplicitNullFallsThrough(t *testing.T) {
 
 // TestScope_PruneProjectScopedFromSystem: a project-scoped field placed in the
 // system file is pruned (not applied) and a `fab: warning:` names it; a
-// both-scoped field (agent.profiles) is honored; an unknown key is ignored
+// both-scoped field (dispatch.mode) is honored; an unknown key is ignored
 // silently.
 func TestScope_PruneProjectScopedFromSystem(t *testing.T) {
 	home := isolateSystemConfig(t)
@@ -1285,9 +840,8 @@ func TestScope_PruneProjectScopedFromSystem(t *testing.T) {
 	writeSystemConfig(t, home, `
 source_paths:
   - system-only-src/
-agent:
-  profiles:
-    doing: { effort: high }
+dispatch:
+  mode: pane
 totally_unknown_key: 42
 `)
 	fabRoot := writeProjectConfig(t, `
@@ -1311,13 +865,13 @@ source_paths:
 		t.Errorf("effective source_paths = %v, want [project-src/] (project wins; system layer pruned)", layers.Effective["source_paths"])
 	}
 
-	// agent.profiles (scope both) from the system file is honored end-to-end.
+	// dispatch.mode (scope both) from the system file is honored end-to-end.
 	cfg, err := Load(fabRoot)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if doing, ok := cfg.GetAgentProfile("doing"); !ok || doing.Effort != "high" {
-		t.Errorf("both-scoped agent.profiles must be honored from the system layer: %+v ok=%v", doing, ok)
+	if got := cfg.GetDispatchMode(); got != "pane" {
+		t.Errorf("both-scoped dispatch.mode must be honored from the system layer: %q", got)
 	}
 
 	w := warnings()
@@ -1333,7 +887,7 @@ source_paths:
 
 // TestScope_PruneAllProjectScopedFields walks every project-scoped top-level key
 // through the pruner and asserts each is dropped with a NAMED warning, while the
-// two both-scoped keys survive. The enumeration must track configscope.keyScopes:
+// both-scoped key survives. The enumeration must track configscope.keyScopes:
 // a project-scoped key added there without being added here is silently
 // untested (consolidate, 4v91). fab_version is not a config key (it lives in
 // fab/.fab-version, 260708-j0qm), so a stale system-file fab_version: is an inert
@@ -1350,8 +904,7 @@ func TestScope_PruneAllProjectScopedFields(t *testing.T) {
 		"consolidate":         map[string]any{"detectors": []any{"jscpd {paths}"}},
 		"stage_hooks":         map[string]any{"apply": map[string]any{"pre": "x"}},
 		"fab_version":         "1.0.0", // not a config key — an inert unknown key
-		"agent":               map[string]any{"tiers": map[string]any{}},
-		"clis":                map[string]any{"claude": map[string]any{}},
+		"dispatch":            map[string]any{"mode": "pane"},
 	}
 	pruneProjectScoped(m, "/fake/system.yaml")
 
@@ -1364,7 +917,7 @@ func TestScope_PruneAllProjectScopedFields(t *testing.T) {
 			t.Errorf("expected pruning warning %q, got %q", wantWarn, warnings())
 		}
 	}
-	for _, kept := range []string{"agent", "clis"} {
+	for _, kept := range []string{"dispatch"} {
 		if _, ok := m[kept]; !ok {
 			t.Errorf("both-scoped key %q must survive in the system layer", kept)
 		}
@@ -1391,7 +944,7 @@ func TestScope_PruneAllProjectScopedFields(t *testing.T) {
 func TestScope_SystemFabVersionDoesNotBleedIntoResolvedConfig(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	sysDir := filepath.Join(home, ".fab-kit")
+	sysDir := filepath.Join(home, ".config", "fab-kit")
 	if err := os.MkdirAll(sysDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1829,7 +1382,7 @@ func TestLoad_LegacyAutopilotBlockIgnored(t *testing.T) {
 
 // --- Project-free cascade (LoadNoProject / LoadLayersNoProject) ---------------
 //
-// A CONFIG-ONLY command (fab agent, fab resolve-agent, fab config show) run
+// A CONFIG-ONLY command (fab dispatch resolve, fab config show) run
 // outside any fab/ project resolves env > system > built-in defaults. These pin
 // that the upper tiers still apply with NO project tier — the whole point, since
 // a machine-wide preference must not need a project to take effect.
@@ -1837,25 +1390,25 @@ func TestLoad_LegacyAutopilotBlockIgnored(t *testing.T) {
 // TestLoadNoProject_AppliesSystemLayer: the system file wins with no project.
 func TestLoadNoProject_AppliesSystemLayer(t *testing.T) {
 	home := isolateSystemConfig(t)
-	writeSystemConfig(t, home, "dispatch:\n  mode: pane\nagent:\n  workers: codex\n")
+	writeSystemConfig(t, home, "dispatch:\n  mode: pane\n  column_width: 30\n")
 
 	cfg := LoadNoProject()
 	if got := cfg.Dispatch.Mode; got != "pane" {
 		t.Errorf("dispatch.mode = %q, want the system layer's %q with no project tier", got, "pane")
 	}
-	if got := cfg.Agent.Workers; got != "codex" {
-		t.Errorf("agent.workers = %q, want the system layer's %q with no project tier", got, "codex")
+	if got := cfg.Dispatch.ColumnWidth; got != 30 {
+		t.Errorf("dispatch.column_width = %d, want the system layer's 30 with no project tier", got)
 	}
 }
 
 // TestLoadNoProject_EnvOutranksSystem: tier order is preserved without a project.
 func TestLoadNoProject_EnvOutranksSystem(t *testing.T) {
 	home := isolateSystemConfig(t)
-	writeSystemConfig(t, home, "agent:\n  session: codex\n")
-	t.Setenv("FAB_AGENT_SESSION", "kimi")
+	writeSystemConfig(t, home, "dispatch:\n  mode: pane\n")
+	t.Setenv("FAB_DISPATCH_MODE", "headless")
 
-	if got := LoadNoProject().Agent.Session; got != "kimi" {
-		t.Errorf("agent.session = %q, want the env layer's %q to outrank the system layer", got, "kimi")
+	if got := LoadNoProject().Dispatch.Mode; got != "headless" {
+		t.Errorf("dispatch.mode = %q, want the env layer's %q to outrank the system layer", got, "headless")
 	}
 }
 
@@ -1869,7 +1422,7 @@ func TestLoadNoProject_NoSystemFileIsZeroConfig(t *testing.T) {
 	if cfg == nil {
 		t.Fatal("LoadNoProject() = nil, want a usable zero config")
 	}
-	if cfg.Dispatch.Mode != "" || cfg.Agent.Session != "" {
+	if cfg.Dispatch.Mode != "" {
 		t.Errorf("LoadNoProject() = %+v, want the zero config when no system file exists", cfg)
 	}
 	if cfg.StageHooks == nil {
@@ -1914,28 +1467,39 @@ func TestLoadLayersNoProject_HasNoProjectTier(t *testing.T) {
 func TestLoadNoProject_IncompatibleSystemLayerKeepsEnv(t *testing.T) {
 	home := isolateSystemConfig(t)
 	writeSystemConfig(t, home, "dispatch: not-a-mapping\n")
-	t.Setenv("FAB_AGENT_SESSION", "codex")
+	t.Setenv("FAB_DISPATCH_MODE", "headless")
 
 	cfg := LoadNoProject()
 	if cfg == nil {
 		t.Fatal("LoadNoProject() = nil on an incompatible system layer — config must never brick")
 	}
-	if got := cfg.Agent.Session; got != "codex" {
-		t.Errorf("agent.session = %q, want the env layer's %q to survive the bad system layer", got, "codex")
+	if got := cfg.Dispatch.Mode; got != "headless" {
+		t.Errorf("dispatch.mode = %q, want the env layer's %q to survive the bad system layer", got, "headless")
 	}
 }
 
-func TestLoadCLIModelsCommand(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte("clis:\n  mytool:\n    models_command: 'mytool models --json'\n"), 0o644); err != nil {
+// TestCascade_LegacySystemFileStillApplies: for one release the old
+// ~/.fab-kit/config.yaml is still read when the new file is absent, scope pruning
+// included (the read-cascade table itself is pinned in systempath_test.go).
+func TestCascade_LegacySystemFileStillApplies(t *testing.T) {
+	home := isolateSystemConfig(t)
+	warnings := captureWarnings(t)
+	ResetSystemNotices()
+	legacyDir := filepath.Join(home, ".fab-kit")
+	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := LoadPath(path)
+	if err := os.WriteFile(filepath.Join(legacyDir, "config.yaml"), []byte("dispatch:\n  mode: pane\nsource_paths:\n  - sys/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(writeProjectConfig(t, "dispatch:\n  mode: headless\n"))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Load: %v", err)
 	}
-	cli, ok := cfg.GetCLI("mytool")
-	if !ok || cli.ModelsCommand != "mytool models --json" {
-		t.Fatalf("models_command = %q, ok=%v", cli.ModelsCommand, ok)
+	if got := cfg.GetDispatchMode(); got != "pane" {
+		t.Errorf("dispatch.mode = %q, want the legacy system file's pane", got)
+	}
+	if w := warnings(); !strings.Contains(w, "ignoring project-scoped field \"source_paths\"") {
+		t.Errorf("scope pruning must apply to the legacy file too, got %q", w)
 	}
 }

@@ -37,182 +37,10 @@ func warnf(format string, args ...any) {
 	fmt.Fprintf(w, format, args...)
 }
 
-// systemConfigPath returns ~/.fab-kit/config.yaml, the system (user-global) config
-// layer. Co-located with the fab-kit version cache (decision 5; XDG rejected).
-// An error resolving the home dir yields ("", err) — the caller treats that as
-// "no system layer" (fail-open).
-func systemConfigPath() (string, error) {
-	home, err := homeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".fab-kit", "config.yaml"), nil
-}
-
 // StageHook holds pre/post shell commands for a pipeline stage.
 type StageHook struct {
 	Pre  string `yaml:"pre"`
 	Post string `yaml:"post"`
-}
-
-// CLIProfile is the {model, effort} a CLI supplies when it plays ONE
-// role — the `clis.<name>.profiles.<role>` entry. It carries no CLI
-// field (the CLI is the map it hangs off) and no command (that lives on the
-// CLIConfig). Either field MAY be empty; an empty value falls through to the
-// CLI's `default`-role profile and then to empty, whose established meaning
-// is spawn.WithProfile's token-drop (so the CLI's own default applies) and, on a
-// resolve-agent `model=` line, "inherit the session model".
-type CLIProfile struct {
-	Model  string `yaml:"model"`
-	Effort string `yaml:"effort"`
-}
-
-// CLIConfig models one entry of the top-level `clis:` table: a named
-// invocation grammar for an agent harness, plus its per-role fills. CLI names
-// are opaque, user-chosen strings (fab never infers a CLI from a model
-// string).
-//
-//   - InteractiveCommand opens an interactive agent SESSION (the relocated
-//     agent.spawn_command semantics — consumed by fab batch / fab agent).
-//   - HeadlessCommand runs ONE headless stage task via fab dispatch.
-//   - ModelsCommand prints model-discovery rows for fab agent models.
-//   - Native declares that the CLI can run through the native Agent-tool
-//     adapter. CLI names are opaque, so this capability is shipped data.
-//
-// The two launch command fields are deliberately NOT merged into one: session and
-// dispatch are different invocations of the same binary (claude interactive `-n`
-// vs headless `-p`; codex TUI vs `codex exec`), and no single template expresses
-// both. Both strings pass through verbatim — fab applies NO validation against any
-// CLI's accepted set (CLI neutrality, Constitution Principle I). The
-// {model}/{effort} placeholders are substituted at resolve time via internal/spawn.
-//
-// Profiles is the CLI's PER-ROLE FILL: "when this CLI plays this role,
-// use this model/effort". It is keyed by role name, and the `default` role doubles
-// as the CLI's cross-role fallback. It is the only cross-role fallback chain
-// in the resolver — the agent side has none — and sits below an explicit
-// agent.profiles.<role> field in the fill precedence:
-//
-//	invocation flag  >  agent.profiles.<role>.<field>
-//	                 >  clis.<p>.profiles.<role>.<field>
-//	                 >  clis.<p>.profiles.default.<field>  >  empty
-//
-// The deprecated flat clis.<p>.<field> is NOT a rung of its own — it is folded
-// into that override's own profiles.default (see Model and Effort below).
-//
-// Model and Effort are the DEPRECATED FLAT FILL (pre-2.17.0
-// clis.<name>.model/.effort). They are still read, as an ALIAS for the
-// override's own Profiles["default"]: internal/agent.ResolveCLI folds them into
-// that entry per field before merging fab-kit's built-in table, so a config that has
-// not yet run the 2.16.19-to-2.17.0 migration keeps resolving AND keeps outranking
-// the built-in fill it is trying to replace. The override's own profiles.default wins
-// where it sets a field (the modern spelling beats its alias), and a built-in ROLE
-// fill still outranks the folded default exactly as it outranks a hand-written
-// profiles.default. New configs write clis.<name>.profiles.default instead. One
-// fill per CLI resolved the same model for every role, which is exactly the role
-// differentiation the nested map restores.
-//
-// The whole table is scope `both`, so a machine-wide fill is settable once in
-// ~/.fab-kit/config.yaml.
-type CLIConfig struct {
-	InteractiveCommand string `yaml:"interactive_command"`
-	HeadlessCommand    string `yaml:"headless_command"`
-	ModelsCommand      string `yaml:"models_command"`
-	Native             bool   `yaml:"native"`
-	// NativeSet preserves YAML presence so an explicit `native: false` can
-	// override a built-in true value during the CLI-table merge.
-	NativeSet bool                  `yaml:"-"`
-	Profiles  map[string]CLIProfile `yaml:"profiles"`
-
-	// Deprecated: pre-2.19 spellings, read-time alias only. Resolution prefers
-	// the new spelling PER FIELD, so a half-migrated config resolves everything.
-	SessionCommand  string `yaml:"session_command"`
-	DispatchCommand string `yaml:"dispatch_command"`
-
-	// Deprecated: the flat fill. Read as an ALIAS for Profiles["default"] — folded
-	// into it per field by internal/agent.ResolveCLI; see the type doc.
-	// Removed from the documented surface in 2.17.0.
-	Model  string `yaml:"model"`
-	Effort string `yaml:"effort"`
-}
-
-// UnmarshalYAML preserves whether native was explicitly present. A plain bool
-// cannot distinguish absent from false, but CLI overrides need that
-// distinction to disable a built-in native capability deliberately.
-func (p *CLIConfig) UnmarshalYAML(value *yaml.Node) error {
-	type plain CLIConfig
-	var decoded plain
-	if err := value.Decode(&decoded); err != nil {
-		return err
-	}
-	*p = CLIConfig(decoded)
-	if value.Kind == yaml.MappingNode {
-		for i := 0; i+1 < len(value.Content); i += 2 {
-			if value.Content[i].Value == "native" {
-				p.NativeSet = true
-				break
-			}
-		}
-	}
-	return nil
-}
-
-// RoleProfile is a named `{cli, model, effort}` agent profile — one entry of
-// `agent.profiles`. Every field MAY be empty, and the map is deliberately SPARSE:
-// an unset field is simply not an override, and resolution continues down the fill
-// precedence (see CLIConfig) rather than inheriting from another role. There
-// is NO agent-side `default`-role inheritance — agent.profiles.default is the
-// `default` role's own override, not a fallback source for the other five.
-//
-// CLI names the entry in the top-level `clis:` table whose command
-// grammar this role's agents use; when unset, the role's depth knob
-// (agent.session or agent.workers) supplies it. The command itself lives on the
-// CLI, NOT the role.
-//
-// All strings are pass-through — fab applies NO validation (CLI neutrality,
-// Constitution Principle I). See internal/agent for resolution.
-type RoleProfile struct {
-	CLI    string `yaml:"cli"`
-	Model  string `yaml:"model"`
-	Effort string `yaml:"effort"`
-}
-
-// AgentConfig models the `agent:` section of config.yaml.
-//
-// Session and Workers are the two ADVERTISED knobs, selecting a CLI by agent
-// DEPTH: Session covers the Tier-1 roles (the agents a user talks to — `default`,
-// `operator`), Workers the Tier-2 roles (the agents pipeline stages dispatch to —
-// `doing`, `review`, `hydrate`, `fast`). Both default to `claude`. The role→depth
-// partition is fab-owned and NOT user-overridable (internal/agent), as is the
-// stage→role mapping; users say "claude for what I talk to, codex for the
-// workers" and stop there.
-//
-// Profiles is the sparse per-role escape hatch beneath them: a map of role name
-// (default/operator/doing/review/hydrate/fast) → {cli, model, effort}, each
-// field optional and each set field beating the knob (CLI) or the CLI's
-// own fill (model/effort).
-//
-// Tiers is the DEPRECATED spelling of Profiles (pre-2.17.0 `agent.tiers`), read
-// per role as a fallback so a config that has not yet run the 2.16.19-to-2.17.0
-// migration keeps resolving. Note the semantics differ in one respect that the
-// migration does not paper over: the old `tiers` map re-based every unset field
-// from its `default` tier, and that inheritance is gone.
-//
-// yaml.v3 ignores unknown keys, so widening this struct is free for existing
-// configs (the same property that made stage_hooks free).
-type AgentConfig struct {
-	Session  string                 `yaml:"session"`
-	Workers  string                 `yaml:"workers"`
-	Profiles map[string]RoleProfile `yaml:"profiles"`
-
-	// Preset selects ONE named bundle from the agent_presets table (the user-defined
-	// layers composed over the built-in tier). The selection is resolved at the
-	// loader (preset.go), which splices the chosen preset's fields into the merged
-	// tree; this field only echoes the winning raw value (a name, or the reserved
-	// `none`) so `fab config show` reports it like any other key.
-	Preset string `yaml:"preset"`
-
-	// Deprecated: the pre-2.17.0 spelling of Profiles. See the type doc.
-	Tiers map[string]RoleProfile `yaml:"tiers"`
 }
 
 // ProjectConfig models the `project:` section of config.yaml.
@@ -221,7 +49,7 @@ type ProjectConfig struct {
 }
 
 // DispatchConfig models the `dispatch:` section of config.yaml — machine-level
-// dispatch preferences (scope `both`, so a single ~/.fab-kit/config.yaml setting
+// dispatch preferences (scope `both`, so a single ~/.config/fab-kit/config.yaml setting
 // covers every repo on the machine).
 //
 // Mode is the PREFERRED dispatch rung. Automatic resolution starts there and
@@ -278,20 +106,13 @@ type DispatchConfig struct {
 }
 
 // The five built-in dispatch defaults. They are VARS carrying NO literal values
-// because they no longer own a value: the single value source for all five is the
-// `dispatch:` block of the module-root embedded defaults.yaml (parsed by internal/agent), and internal/agent's
-// init() assigns the parsed values into these vars (260809-wll4). The push runs
-// agent → config because agent imports config — config cannot read the values back
-// without an import cycle — so agent owning the value is the only direction the
-// import graph allows. They are vars precisely so agent can own the value; keeping
-// the exported names means every consumer (the accessors below, internal/configref,
-// cmd/fab) reads the same symbol as before.
-//
-// A binary that never links internal/agent sees the Go zero values here. That
-// hazard is guarded, not accepted: agent_link_test.go blank-imports agent into
-// this package's test binary so the accessor tests read the injected values, and
-// internal/agent's TestConfigDispatchDefaultsMatchDefaultsFile fails loudly if the
-// init push ever breaks.
+// because they own no value: the single value source for all five is the
+// `dispatch:` block of the module-root embedded defaults.yaml, which this
+// package's init (defaults.go) parses and assigns into these vars. No Go file
+// holds a copy — TestDefaultsFileDispatchBlockIsPinned pins the values, so a drift
+// or a broken wiring names itself in the failure output. They are vars precisely
+// so init can assign them; every consumer (the accessors below, internal/configref,
+// cmd/fab) reads these symbols.
 var (
 	// DefaultDispatchMode is the built-in dispatch.mode preference. It is the
 	// canonical symbol both GetDispatchMode and internal/configref consume.
@@ -345,7 +166,7 @@ const (
 //
 // Known coupled-failure caveat: a yaml type error on ANY modeled key fails
 // the single Unmarshal, sending every accessor to its documented fallback
-// (default spawn command, empty workspace, silent staleness skip). The
+// (empty workspace, silent staleness skip). The
 // documented per-caller fallbacks make this safe for
 // malformed configs — a deliberate, recorded semantic for the consolidation.
 type Config struct {
@@ -359,23 +180,9 @@ type Config struct {
 	// name, so a stale `fab_version:` key in config.yaml is an inert unknown key.
 	// The field is populated only by Load's readDotFabVersion overlay and consumed
 	// by GetFabVersion → preflight's staleness check.
-	FabVersion string `yaml:"-"`
-	// CLIs is the canonical `clis:` table. The pre-2.31 `providers:` spelling is
-	// folded into it on every raw layer by NormalizeDeprecated (deprecated.go), so
-	// the typed config carries no deprecated twin.
-	CLIs map[string]CLIConfig `yaml:"clis"`
-	// AgentPresets is the user-defined `agent_presets:` table (file + env layers).
-	// Like CLIs it does NOT carry the built-in tier — use DefinedAgentPresets for
-	// the composed set (built-in < user layers).
-	AgentPresets map[string]AgentPreset `yaml:"agent_presets"`
-	Agent        AgentConfig            `yaml:"agent"`
-	Project      ProjectConfig          `yaml:"project"`
-	Dispatch     DispatchConfig         `yaml:"dispatch"`
-
-	// Preset records the active agent preset (nil when none applies). It is NOT
-	// parsed from YAML: the loader fills it after the splice (preset.go) so
-	// internal/agent can label `source.*` with the preset that supplied a field.
-	Preset *AppliedPreset `yaml:"-"`
+	FabVersion string         `yaml:"-"`
+	Project    ProjectConfig  `yaml:"project"`
+	Dispatch   DispatchConfig `yaml:"dispatch"`
 }
 
 // Load reads fab/project/config.yaml from fabRoot and returns the parsed config.
@@ -390,14 +197,7 @@ type Config struct {
 // with no repo-root context — so the .fab-version overlay lives here in Load, the
 // only seam that knows fabRoot.
 func Load(fabRoot string) (*Config, error) {
-	return LoadWithPreset(fabRoot, "")
-}
-
-// LoadWithPreset is Load with an invocation-time preset (see LoadPathWithPreset).
-// It owns the body Load delegates to: the .fab-version overlay on top of
-// LoadPathWithPreset.
-func LoadWithPreset(fabRoot, preset string) (*Config, error) {
-	cfg, err := LoadPathWithPreset(filepath.Join(fabRoot, "project", "config.yaml"), preset)
+	cfg, err := LoadPath(filepath.Join(fabRoot, "project", "config.yaml"))
 	if err != nil {
 		return nil, err
 	}
@@ -422,7 +222,7 @@ func readDotFabVersion(fabRoot string) string {
 // LoadPath reads a config.yaml at an explicit path and returns the EFFECTIVE
 // config after resolving the four-tier cascade at this single seam:
 //
-//	env  >  system (~/.fab-kit/config.yaml)  >  project (the path given)  >  built-in defaults
+//	env  >  system (~/.config/fab-kit/config.yaml)  >  project (the path given)  >  built-in defaults
 //
 // The SYSTEM layer outranks the project file. Scope enforcement is what makes
 // that safe: only preference-class fields (scope system/both) are honored in the
@@ -434,11 +234,9 @@ func readDotFabVersion(fabRoot string) string {
 // MergeLayers (maps merge per-key recursively, lists and scalars replace, and an
 // EMPTY leaf — null, "", [], {} — falls through instead of shadowing); the
 // built-in-defaults tier stays where it lives today — the point-of-use fallbacks
-// (internal/agent's role/cli resolution, the nil-safe accessors) — which
-// composes to four-tier semantics with zero per-caller change. The registry-backed
-// projection of that tier (configref.DefaultsMap) is consumed by the read-model
-// surfaces in cmd/fab, which can import configref; this package cannot
-// (configref → agent → config would close a cycle).
+// (the nil-safe accessors) — which composes to four-tier semantics with zero
+// per-caller change. The registry-backed projection of that tier
+// (configref.DefaultsMap) is consumed by the read-model surfaces in cmd/fab.
 //
 // Fail-open contract (config must never brick):
 //   - Absent system file ⇒ byte-identical to the pre-cascade single-file behavior
@@ -449,32 +247,27 @@ func readDotFabVersion(fabRoot string) string {
 //     system layer with a `fab: warning:` (scope enforcement — decision 6).
 //   - A malformed PROJECT file keeps today's behavior: the parse error is returned.
 //
-// Callers that build the path themselves (e.g. `fab agent --repo <path>`) use
-// this directly; everyone else goes through Load. Returns an empty config (no
-// error) when neither file exists.
+// The system layer is the new machine file, or — for one release, when only the
+// legacy ~/.fab-kit/config.yaml exists — that file (see systempath.go). Callers
+// that build the path themselves use this directly; everyone else goes through
+// Load. Returns an empty config (no error) when neither file exists.
 func LoadPath(path string) (*Config, error) {
-	return LoadPathWithPreset(path, "")
-}
-
-// LoadPathWithPreset is LoadPath with an invocation-time preset choice applied at
-// the ENV layer (`fab agent --preset X` ≡ FAB_AGENT_PRESET=X for one resolution).
-// An empty name leaves the cascade untouched. It owns the body LoadPath delegates to.
-func LoadPathWithPreset(path, preset string) (*Config, error) {
 	projectMap, _, err := readYAMLMap(path)
 	if err != nil {
 		// A malformed PROJECT file keeps today's error behavior.
 		return nil, err
 	}
-	return fromProjectMapOpts(projectMap, preset)
+	return fromProjectMap(projectMap)
 }
 
 // LoadNoProject is the PROJECT-FREE counterpart of Load: the effective config with
 // NO project tier — env > system > built-in defaults.
 //
 // This is what a CONFIG-ONLY command resolves when it runs outside any fab/
-// project (`fab agent` in an arbitrary directory, say). It is deliberately NOT a
-// fallback for project-state commands, which must keep failing closed: a missing
-// fab/ is a real error for anything that reads or writes change state.
+// project (`fab dispatch resolve` in an arbitrary directory, say). It is
+// deliberately NOT a fallback for project-state commands, which must keep failing
+// closed: a missing fab/ is a real error for anything that reads or writes change
+// state.
 //
 // Config.FabVersion is left empty — .fab-version is a per-project pin and there is
 // no project here. Preflight's staleness check already skips an empty value.
@@ -493,30 +286,21 @@ func LoadPathWithPreset(path, preset string) (*Config, error) {
 // alongside the bad file. Only if the env layer is itself incompatible does this
 // fall all the way back to the zero Config.
 func LoadNoProject() *Config {
-	return LoadNoProjectWithPreset("")
-}
-
-// LoadNoProjectWithPreset is LoadNoProject with an invocation-time preset (see
-// LoadPathWithPreset). It owns the body LoadNoProject delegates to.
-func LoadNoProjectWithPreset(preset string) *Config {
-	cfg, err := fromProjectMapOpts(nil, preset)
+	cfg, err := fromProjectMap(nil)
 	if err == nil {
 		return cfg
 	}
 
 	// The system layer is Config-incompatible. Drop it (warning, like every other
-	// fail-open system-file path) and retry env-only — through applyPreset, so a
-	// FAB_AGENT_PRESET / --preset choice survives the dropped system file.
+	// fail-open system-file path) and retry env-only.
 	warnf("fab: warning: system config is incompatible with the config schema (%v); ignoring it\n", err)
-	spliced := applyPreset(nil, nil, envLayerMap(), preset)
-	if cfg, err := FromMap(MergeLayers(spliced.env)); err == nil {
-		cfg.Preset = spliced.applied
+	if cfg, err := FromMap(MergeLayers(envLayerMap())); err == nil {
 		return cfg
 	}
 	return &Config{StageHooks: make(map[string]StageHook)}
 }
 
-// fromProjectMapOpts is the shared tail of Load/LoadPath and LoadNoProject. Merge
+// fromProjectMap is the shared tail of Load/LoadPath and LoadNoProject. Merge
 // order is lowest tier first: project, then system OVER it, then env OVER both.
 // A nil project map (file absent, or no project at all) still lets the system
 // layer through; a nil env map leaves the file merge untouched.
@@ -524,20 +308,8 @@ func LoadNoProjectWithPreset(preset string) *Config {
 // An absent system layer plus an absent project file — or a project file that
 // decoded to nothing — leaves the merge empty and yields the zero Config, the
 // byte-identical result the pre-cascade missing-file path returned.
-//
-// It takes an optional invocation-time preset (envPreset, applied at the env layer
-// — see applyPreset). The preset splice runs
-// here AND in layersFrom through the same applyPreset, so the typed config
-// consumers resolve from and the tree `fab config show` prints can never differ.
-func fromProjectMapOpts(projectMap map[string]any, envPreset string) (*Config, error) {
-	project, system, env := NormalizeDeprecated(projectMap), loadSystemLayer(), envLayerMap()
-	spliced := applyPreset(project, system, env, envPreset)
-	cfg, err := FromMap(MergeLayers(spliced.project, spliced.system, spliced.env))
-	if err != nil {
-		return nil, err
-	}
-	cfg.Preset = spliced.applied
-	return cfg, nil
+func fromProjectMap(projectMap map[string]any) (*Config, error) {
+	return FromMap(MergeLayers(projectMap, loadSystemLayer(), envLayerMap()))
 }
 
 // envLayerMap is loadEnvLayer's map half — the origins map is provenance-only and
@@ -573,19 +345,6 @@ func FromMap(merged map[string]any) (*Config, error) {
 	return &cfg, nil
 }
 
-// FromLayers is FromMap over a Layers' spliced Effective tree PLUS the active-preset
-// provenance, which a bare map cannot carry. Callers that hold Layers and resolve
-// agents from the result (setup checks, the config read model) use it so their
-// Config labels preset-supplied fields like the loader's own does.
-func FromLayers(l *Layers) (*Config, error) {
-	cfg, err := FromMap(l.Effective)
-	if err != nil {
-		return nil, err
-	}
-	cfg.Preset = l.Preset
-	return cfg, nil
-}
-
 // Layers holds the raw decoded config layers behind the effective config,
 // exposed for provenance queries (fab config show --origin). It is produced by
 // LoadLayers, which runs the SAME cascade LoadPath runs — same system-file
@@ -594,8 +353,9 @@ func FromLayers(l *Layers) (*Config, error) {
 // fields are nested maps), enabling per-key provenance drill-down.
 type Layers struct {
 	// ProjectPath / SystemPath are the resolved file paths (SystemPath is "" only
-	// when the home dir could not be resolved). They are the origin labels
-	// `show --origin` prints.
+	// when the home dir could not be resolved; it is the machine file the loader
+	// actually read — the legacy ~/.fab-kit/config.yaml for one release when the
+	// new file is absent). They are the origin labels `show --origin` prints.
 	ProjectPath string
 	SystemPath  string
 	// Project is the raw project-file map (nil when the file is absent/empty).
@@ -609,13 +369,8 @@ type Layers struct {
 	// supplied it (without the display-only '$' prefix).
 	Env        map[string]any
 	EnvOrigins map[string]string
-	// Preset is the active agent preset (nil when none applies). Effective already
-	// carries its spliced fields; Project/System/Env above stay RAW so provenance
-	// can still tell a preset-supplied leaf from an explicit one.
-	Preset *AppliedPreset
 	// Effective is MergeLayers(Project, System, Env) — the merged tree LoadPath
-	// unmarshals, with the chosen agent preset (if any) spliced in at its choosing
-	// layer. The built-in defaults tier is deliberately NOT composed in here:
+	// unmarshals. The built-in defaults tier is deliberately NOT composed in here:
 	// bare `fab config show` prints the file+env merge, and the defaults tier is
 	// projected from the registry by the caller (cmd/fab) for the surfaces that
 	// need it.
@@ -651,11 +406,9 @@ func LoadLayersNoProject() *Layers {
 // (or deliberately nil); system and env are loaded here so the two entry points
 // can never drift on which tiers they compose or in what order.
 func layersFrom(projectPath string, projectMap map[string]any) *Layers {
-	projectMap = NormalizeDeprecated(projectMap)
 	systemMap := loadSystemLayer()
 	envMap, envOrigins := loadEnvLayer()
 	sysPath, _ := systemConfigPath() // "" only if HOME is unresolvable (fail-open)
-	spliced := applyPreset(projectMap, systemMap, envMap, "")
 	return &Layers{
 		ProjectPath: projectPath,
 		SystemPath:  sysPath,
@@ -663,8 +416,7 @@ func layersFrom(projectPath string, projectMap map[string]any) *Layers {
 		System:      systemMap,
 		Env:         envMap,
 		EnvOrigins:  envOrigins,
-		Preset:      spliced.applied,
-		Effective:   MergeLayers(spliced.project, spliced.system, spliced.env),
+		Effective:   MergeLayers(projectMap, systemMap, envMap),
 	}
 }
 
@@ -688,7 +440,7 @@ func readYAMLMap(path string) (map[string]any, bool, error) {
 	return m, true, nil
 }
 
-// loadSystemLayer reads ~/.fab-kit/config.yaml, prunes project-scoped fields (with
+// loadSystemLayer reads the machine config (see systempath.go), prunes project-scoped fields (with
 // a warning), and returns the resulting overlay map. It NEVER returns an error —
 // every failure mode is fail-open (config must never brick):
 //   - home-dir unresolvable, or file absent ⇒ nil (no system layer, silent).
@@ -708,7 +460,7 @@ func loadSystemLayer() map[string]any {
 		return nil // absent or empty ⇒ byte-identical current behavior
 	}
 	pruneProjectScoped(m, path)
-	return NormalizeDeprecated(m)
+	return m
 }
 
 // ParseYAMLValue parses one environment override through the shared value
@@ -744,71 +496,45 @@ func loadEnvLayer() (map[string]any, map[string]string) {
 	var overlay map[string]any
 	var origins map[string]string
 	for _, key := range configscope.DottedKeys() {
-		for _, src := range envSourcesForKey(key) {
-			raw, set := os.LookupEnv(src.name)
-			if !set || raw == "" {
-				continue
-			}
+		name := envNameForKey(key)
+		raw, set := os.LookupEnv(name)
+		if !set || raw == "" {
+			continue
+		}
 
-			scope, known := configscope.ScopeFor(topLevel(key))
-			if !known {
-				continue // parity/lint tests make this unreachable; stay fail-open
-			}
-			if scope == configscope.ScopeProject {
-				warnf("fab: warning: ignoring project-scoped environment override $%s for %q (project-scoped fields belong in fab/project/config.yaml)\n", src.name, key)
-				continue
-			}
+		scope, known := configscope.ScopeFor(topLevel(key))
+		if !known {
+			continue // parity/lint tests make this unreachable; stay fail-open
+		}
+		if scope == configscope.ScopeProject {
+			warnf("fab: warning: ignoring project-scoped environment override $%s for %q (project-scoped fields belong in fab/project/config.yaml)\n", name, key)
+			continue
+		}
 
-			value, err := ParseYAMLValue(raw)
-			if err != nil {
-				warnf("fab: warning: ignoring malformed environment override $%s for %q (%v)\n", src.name, key, err)
-				continue
-			}
-			if IsEmptyValue(value) {
-				continue // an empty value is unset at every tier, environment included
-			}
-			// The probe always uses the canonical key: a deprecated alias carries
-			// the same value shape, and the typed Config only knows the new spelling.
-			probe := make(map[string]any)
-			setDotted(probe, key, value)
-			if err := validateConfigFragment(probe); err != nil {
-				warnf("fab: warning: ignoring malformed environment override $%s for %q (%v)\n", src.name, key, err)
-				continue
-			}
-			fragment := make(map[string]any)
-			setDotted(fragment, src.fragmentKey, value)
-			if overlay == nil {
-				overlay = make(map[string]any)
-				origins = make(map[string]string)
-			}
-			overlay = mergeOver(overlay, fragment)
-			if _, named := origins[key]; !named {
-				origins[key] = src.name // the canonical variable is listed first, so it names the origin when both are set
-			}
+		value, err := ParseYAMLValue(raw)
+		if err != nil {
+			warnf("fab: warning: ignoring malformed environment override $%s for %q (%v)\n", name, key, err)
+			continue
+		}
+		if IsEmptyValue(value) {
+			continue // an empty value is unset at every tier, environment included
+		}
+		fragment := make(map[string]any)
+		setDotted(fragment, key, value)
+		if err := validateConfigFragment(fragment); err != nil {
+			warnf("fab: warning: ignoring malformed environment override $%s for %q (%v)\n", name, key, err)
+			continue
+		}
+		if overlay == nil {
+			overlay = make(map[string]any)
+			origins = make(map[string]string)
+		}
+		overlay = mergeOver(overlay, fragment)
+		if _, named := origins[key]; !named {
+			origins[key] = name
 		}
 	}
-	// A deprecated alias variable (FAB_PROVIDERS) landed under its old key; fold it
-	// per field beneath any canonical one.
-	return NormalizeDeprecated(overlay), origins
-}
-
-// envSource is one environment variable that can supply a registry key: its name
-// and the key its value is merged under before normalization.
-type envSource struct {
-	name        string
-	fragmentKey string
-}
-
-// envSourcesForKey lists the variables read for a registry key, canonical first.
-// Beyond the derived FAB_<KEY> name, the `clis` table also reads the deprecated
-// FAB_PROVIDERS alias (kit 2.31.0 rename; one-minor-release window), the new
-// variable winning per field when both are set.
-func envSourcesForKey(key string) []envSource {
-	sources := []envSource{{name: envNameForKey(key), fragmentKey: key}}
-	if key == canonicalCLIsKey {
-		sources = append(sources, envSource{name: "FAB_PROVIDERS", fragmentKey: deprecatedCLIsKey})
-	}
-	return sources
+	return overlay, origins
 }
 
 // validateConfigFragment checks one environment variable independently against
@@ -941,7 +667,7 @@ func mergeOver(base, over map[string]any) map[string]any {
 		}
 		if om, ook := asStringMap(ov); ook {
 			// Drop over's own empty leaves first: a mapping whose every leaf is
-			// empty (`agent: {session: null}`) defines nothing and must fall
+			// empty (`dispatch: {mode: null}`) defines nothing and must fall
 			// through wholesale rather than replacing the tier below with {}.
 			filtered := mergeOver(nil, om)
 			if len(filtered) == 0 {
@@ -999,102 +725,6 @@ func (c *Config) GetFabVersion() string {
 		return ""
 	}
 	return c.FabVersion
-}
-
-// GetCLI returns the configured CLIConfig for a CLI name and
-// whether one was set. Nil-safe: a nil *Config, an absent clis block, or an
-// unconfigured name all report (zero, false). The bool lets a caller distinguish
-// "no CLI entry" from "entry present but with empty fields" — the distinction
-// internal/agent relies on for per-field merge over fab-kit's built-in CLI
-// table.
-func (c *Config) GetCLI(name string) (CLIConfig, bool) {
-	if c == nil || c.CLIs == nil {
-		return CLIConfig{}, false
-	}
-	p, ok := c.CLIs[name]
-	return p, ok
-}
-
-// CLINames returns the CLI names configured in the project's
-// `clis:` block, in unspecified order (callers that need stability sort).
-// Nil-safe: a nil *Config or an absent clis block yields nil. Callers that
-// want the RESOLVABLE set (project ∪ fab-kit's built-in table) use
-// internal/agent.CLINames, which owns the built-in table.
-func (c *Config) CLINames() []string {
-	if c == nil || c.CLIs == nil {
-		return nil
-	}
-	names := make([]string, 0, len(c.CLIs))
-	for name := range c.CLIs {
-		names = append(names, name)
-	}
-	return names
-}
-
-// GetAgentProfile returns the configured override profile for a role name and
-// whether one was set. Nil-safe: a nil *Config, an absent agent.profiles block, or
-// an unconfigured role all report (zero, false). The bool lets a caller
-// distinguish "no override" from "override present but with empty fields" — the
-// distinction internal/agent's resolution relies on.
-//
-// The lookup is PER ROLE, not per block: a role absent from agent.profiles falls
-// back to the deprecated agent.tiers spelling for that role, so a half-migrated
-// config (some roles moved, some not) resolves every role. agent.profiles wins
-// whenever it carries the role.
-//
-// LIMITATION — the alias resolves AFTER the scope cascade, so for a role written in
-// the NEW spelling in one scope and the LEGACY spelling in another, the spelling
-// decides, not the scope: LoadPath merges the system (~/.fab-kit/config.yaml) and
-// project layers per key first, leaving `profiles` and `tiers` as two separate maps,
-// and this accessor then prefers `profiles` wherever it carries the role. So a
-// PROJECT-layer agent.profiles.<role> beats a SYSTEM-layer agent.tiers.<role>,
-// inverting the documented system > project precedence. It only bites a
-// hand-half-migrated pair of scopes; running the 2.16.19-to-2.17.0 migration (which
-// sweeps BOTH files) removes the legacy spelling from both and restores the normal
-// precedence, as does moving the role to `profiles` in the losing scope. Making the
-// alias cascade-aware would mean tracking per-scope, per-key provenance through
-// LoadPath for a spelling that exists only for the pre-migration window — a cost
-// out of proportion to a transitional key. Pinned by
-// TestResolveCrossScopeLegacyAliasPrecedence in cmd/fab.
-func (c *Config) GetAgentProfile(role string) (RoleProfile, bool) {
-	if c == nil {
-		return RoleProfile{}, false
-	}
-	if p, ok := c.Agent.Profiles[role]; ok {
-		return p, true
-	}
-	p, ok := c.Agent.Tiers[role]
-	return p, ok
-}
-
-// GetPreset returns the active agent preset record, or nil when none applies
-// (nil-safe). internal/agent reads it to label `source.*` fields the preset supplied.
-func (c *Config) GetPreset() *AppliedPreset {
-	if c == nil {
-		return nil
-	}
-	return c.Preset
-}
-
-// GetAgentSession returns agent.session — the CLI knob for the Tier-1
-// (session) roles — or "" when unset (nil-safe). internal/agent supplies the
-// built-in fallback; an empty string here means "the knob is not configured", not
-// "no CLI".
-func (c *Config) GetAgentSession() string {
-	if c == nil {
-		return ""
-	}
-	return c.Agent.Session
-}
-
-// GetAgentWorkers returns agent.workers — the CLI knob for the Tier-2
-// (dispatched worker) roles — or "" when unset (nil-safe). Same empty-means-unset
-// contract as GetAgentSession.
-func (c *Config) GetAgentWorkers() string {
-	if c == nil {
-		return ""
-	}
-	return c.Agent.Workers
 }
 
 // GetDispatchMode returns the validated dispatch.mode preference (nil-safe).

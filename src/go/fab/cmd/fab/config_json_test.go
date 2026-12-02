@@ -14,7 +14,7 @@ import (
 // setupProjectless chdirs into a bare temp dir (no fab/ above it — the daemon-cwd
 // shape of a $HOME-launched consumer) with an isolated, empty HOME and every FAB_*
 // override scrubbed. It returns the fake home. Nothing here can reach the real
-// ~/.fab-kit/config.yaml.
+// ~/.config/fab-kit/config.yaml.
 func setupProjectless(t *testing.T) (home string) {
 	t.Helper()
 	home = t.TempDir()
@@ -22,7 +22,6 @@ func setupProjectless(t *testing.T) (home string) {
 	for _, key := range configscope.DottedKeys() {
 		env["FAB_"+strings.ToUpper(strings.ReplaceAll(key, ".", "_"))] = ""
 	}
-	env["FAB_PROVIDERS"] = "" // deprecated alias of FAB_CLIS
 	chdirTestEnv(t, t.TempDir(), env)
 	return home
 }
@@ -110,7 +109,7 @@ func TestConfigShowJSON_PlainAndKeyedValues(t *testing.T) {
 	}
 }
 
-func TestConfigShowJSON_MapKeyAndListValue(t *testing.T) {
+func TestConfigShowJSON_ListValue(t *testing.T) {
 	setupConfigRepo(t, "source_paths:\n  - src/\n  - scripts/\n")
 
 	out, _, err := runConfigSplit(t, "show", "source_paths", "--json")
@@ -120,15 +119,6 @@ func TestConfigShowJSON_MapKeyAndListValue(t *testing.T) {
 	var list []string
 	if err := json.Unmarshal([]byte(out), &list); err != nil || len(list) != 2 || list[0] != "src/" {
 		t.Errorf("a list key must encode as a JSON array, got %q (err %v)", out, err)
-	}
-
-	out, _, err = runConfigSplit(t, "show", "agent.profiles.doing", "--json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var obj map[string]any
-	if err := json.Unmarshal([]byte(out), &obj); err != nil || obj["cli"] == nil {
-		t.Errorf("a map key must encode as a JSON object, got %q (err %v)", out, err)
 	}
 }
 
@@ -153,9 +143,9 @@ func TestConfigShowJSON_UnknownKeyErrorsWithNoStdout(t *testing.T) {
 // every row's origin and origin_detail pinned.
 func TestConfigShowOriginJSON_ProjectlessTierDetails(t *testing.T) {
 	home := setupProjectless(t)
-	writeSystemConfig(t, home, "agent:\n  workers: agy\n")
-	t.Setenv("FAB_AGENT_SESSION", "codex")
-	systemPath := filepath.Join(home, ".fab-kit", "config.yaml")
+	writeSystemConfig(t, home, "dispatch:\n  mode: headless\n")
+	t.Setenv("FAB_DISPATCH_COLUMN_WIDTH", "42")
+	systemPath := filepath.Join(home, ".config", "fab-kit", "config.yaml")
 
 	out, _, err := runConfigSplit(t, "show", "--origin", "--json")
 	if err != nil {
@@ -174,15 +164,15 @@ func TestConfigShowOriginJSON_ProjectlessTierDetails(t *testing.T) {
 		}
 	}
 
-	workers := rowFor(t, rows, "agent.workers")
-	want := `{"key":"agent.workers","value":"agy","origin":"system","origin_detail":` + jsonQuote(systemPath) + `,"status":"effective"}`
+	workers := rowFor(t, rows, "dispatch.mode")
+	want := `{"key":"dispatch.mode","value":"headless","origin":"system","origin_detail":` + jsonQuote(systemPath) + `,"status":"effective"}`
 	if got := compactJSON(t, workers); got != want {
-		t.Errorf("agent.workers row:\n got %s\nwant %s", got, want)
+		t.Errorf("dispatch.mode row:\n got %s\nwant %s", got, want)
 	}
 
-	session := rowFor(t, rows, "agent.session")
-	if rowString(t, session, "origin") != "env" || rowString(t, session, "origin_detail") != "FAB_AGENT_SESSION" {
-		t.Errorf("agent.session must carry env + the variable name without `$`: %s", compactJSON(t, session))
+	session := rowFor(t, rows, "dispatch.column_width")
+	if rowString(t, session, "origin") != "env" || rowString(t, session, "origin_detail") != "FAB_DISPATCH_COLUMN_WIDTH" {
+		t.Errorf("dispatch.column_width must carry env + the variable name without `$`: %s", compactJSON(t, session))
 	}
 
 	minCols := rowFor(t, rows, "dispatch.min_cols")
@@ -191,36 +181,22 @@ func TestConfigShowOriginJSON_ProjectlessTierDetails(t *testing.T) {
 	}
 }
 
-func TestConfigShowOriginJSON_MapLeafUnderEnvUsesRegistryVariable(t *testing.T) {
-	setupProjectless(t)
-	t.Setenv("FAB_AGENT_PROFILES", "{review: {cli: codex}}")
-
-	out, _, err := runConfigSplit(t, "show", "--origin", "--json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	row := rowFor(t, jsonRows(t, out), "agent.profiles.review.cli")
-	if rowString(t, row, "origin") != "env" || rowString(t, row, "origin_detail") != "FAB_AGENT_PROFILES" {
-		t.Errorf("a leaf beneath a map-valued env row names the registry-row variable: %s", compactJSON(t, row))
-	}
-}
-
 func TestConfigShowOriginJSON_KeyedStack(t *testing.T) {
 	home := setupProjectless(t)
-	writeSystemConfig(t, home, "agent:\n  workers: agy\n")
-	t.Setenv("FAB_AGENT_WORKERS", "codex")
-	systemPath := filepath.Join(home, ".fab-kit", "config.yaml")
+	writeSystemConfig(t, home, "dispatch:\n  mode: headless\n")
+	t.Setenv("FAB_DISPATCH_MODE", "pane")
+	systemPath := filepath.Join(home, ".config", "fab-kit", "config.yaml")
 
-	out, _, err := runConfigSplit(t, "show", "agent.workers", "--origin", "--json")
+	out, _, err := runConfigSplit(t, "show", "dispatch.mode", "--origin", "--json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	rows := jsonRows(t, out)
 	type want struct{ value, origin, detail, status string }
 	wants := []want{
-		{"codex", "env", "FAB_AGENT_WORKERS", "effective"},
-		{"agy", "system", systemPath, "shadowed"},
-		{"claude", "default", "", "shadowed"},
+		{"pane", "env", "FAB_DISPATCH_MODE", "effective"},
+		{"headless", "system", systemPath, "shadowed"},
+		{"native", "default", "", "shadowed"},
 	}
 	if len(rows) != len(wants) {
 		t.Fatalf("want %d stack rows, got %d:\n%s", len(wants), len(rows), out)
@@ -247,10 +223,10 @@ func TestConfigShowOriginJSON_UndefinedKeyIsEmptyArray(t *testing.T) {
 }
 
 func TestConfigShowOriginJSON_AncestorReplacedDescendantIsOneNullRow(t *testing.T) {
-	repo, _ := setupConfigRepo(t, "clis: oops\n")
+	repo, _ := setupConfigRepo(t, "dispatch: oops\n")
 	projectPath := filepath.Join(repo, "fab", "project", "config.yaml")
 
-	out, _, err := runConfigSplit(t, "show", "clis.claude.interactive_command", "--origin", "--json")
+	out, _, err := runConfigSplit(t, "show", "dispatch.mode", "--origin", "--json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +234,7 @@ func TestConfigShowOriginJSON_AncestorReplacedDescendantIsOneNullRow(t *testing.
 	if len(rows) != 1 {
 		t.Fatalf("want exactly one row, got:\n%s", out)
 	}
-	want := `{"key":"clis.claude.interactive_command","value":null,"origin":"project","origin_detail":` + jsonQuote(projectPath) + `,"status":"effective"}`
+	want := `{"key":"dispatch.mode","value":null,"origin":"project","origin_detail":` + jsonQuote(projectPath) + `,"status":"effective"}`
 	if got := compactJSON(t, rows[0]); got != want {
 		t.Errorf("got %s\nwant %s", got, want)
 	}
@@ -277,107 +253,6 @@ func TestConfigShowOriginJSON_ListValuesStayTyped(t *testing.T) {
 	}
 }
 
-func TestConfigShowOriginJSON_DerivedFrom(t *testing.T) {
-	t.Run("system knob drives default-tier role rows", func(t *testing.T) {
-		home := setupProjectless(t)
-		writeSystemConfig(t, home, "agent:\n  workers: agy\n")
-		systemPath := filepath.Join(home, ".fab-kit", "config.yaml")
-
-		out, _, err := runConfigSplit(t, "show", "--origin", "--json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		row := rowFor(t, jsonRows(t, out), "agent.profiles.doing.cli")
-		if rowString(t, row, "value") != "agy" || rowString(t, row, "origin") != "default" {
-			t.Fatalf("setup: doing.cli must be a derived default row: %s", compactJSON(t, row))
-		}
-		want := `{"key":"agent.workers","origin":"system","origin_detail":` + jsonQuote(systemPath) + `}`
-		if got := compactRaw(t, row["derived_from"]); got != want {
-			t.Errorf("derived_from:\n got %s\nwant %s", got, want)
-		}
-	})
-
-	t.Run("no config anywhere means no derived_from", func(t *testing.T) {
-		setupProjectless(t)
-		out, _, err := runConfigSplit(t, "show", "--origin", "--json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, r := range jsonRows(t, out) {
-			if _, ok := r["derived_from"]; ok {
-				t.Errorf("row %s must not carry derived_from with no user config", rowString(t, r, "key"))
-			}
-		}
-	})
-
-	t.Run("a role's own CLI override is a literal, not derived", func(t *testing.T) {
-		setupConfigRepo(t, "agent:\n  workers: agy\n  profiles:\n    review:\n      cli: codex\n")
-		out, _, err := runConfigSplit(t, "show", "--origin", "--json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		row := rowFor(t, jsonRows(t, out), "agent.profiles.review.cli")
-		if rowString(t, row, "origin") != "project" {
-			t.Fatalf("setup: review.cli must be won by the project tier: %s", compactJSON(t, row))
-		}
-		if _, ok := row["derived_from"]; ok {
-			t.Errorf("a row won by a user tier carries no derived_from: %s", compactJSON(t, row))
-		}
-	})
-
-	t.Run("keyed stack annotates the default row", func(t *testing.T) {
-		home := setupProjectless(t)
-		writeSystemConfig(t, home, "agent:\n  workers: agy\n")
-
-		out, _, err := runConfigSplit(t, "show", "agent.profiles.doing.cli", "--origin", "--json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		rows := jsonRows(t, out)
-		if len(rows) != 1 || rowString(t, rows[0], "origin") != "default" {
-			t.Fatalf("want the single default row, got:\n%s", out)
-		}
-		if !strings.Contains(compactRaw(t, rows[0]["derived_from"]), `"key":"agent.workers"`) {
-			t.Errorf("keyed default row must carry derived_from: %s", compactJSON(t, rows[0]))
-		}
-	})
-
-	t.Run("a user-set CLI fill drives model derivation", func(t *testing.T) {
-		home := setupProjectless(t)
-		writeSystemConfig(t, home, "agent:\n  workers: agy\nclis:\n  agy:\n    profiles:\n      doing:\n        model: my-model\n")
-		systemPath := filepath.Join(home, ".fab-kit", "config.yaml")
-
-		out, _, err := runConfigSplit(t, "show", "agent.profiles.doing.model", "--origin", "--json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		rows := jsonRows(t, out)
-		if len(rows) != 1 || rowString(t, rows[0], "value") != "my-model" || rowString(t, rows[0], "origin") != "default" {
-			t.Fatalf("setup: want the single derived default row, got:\n%s", out)
-		}
-		want := `{"key":"clis.agy.profiles.doing.model","origin":"system","origin_detail":` + jsonQuote(systemPath) + `}`
-		if got := compactRaw(t, rows[0]["derived_from"]); got != want {
-			t.Errorf("derived_from:\n got %s\nwant %s", got, want)
-		}
-	})
-}
-
-// TestConfigShowText_DerivedFromNeverAppears: the text form is unchanged.
-func TestConfigShowText_DerivedFromNeverAppears(t *testing.T) {
-	home := setupProjectless(t)
-	writeSystemConfig(t, home, "agent:\n  workers: agy\n")
-	out, err := runConfig(t, "show", "--origin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "derived_from") || strings.Contains(out, "via ") {
-		t.Errorf("text --origin must not change:\n%s", out)
-	}
-	if !strings.Contains(out, "agent.profiles.doing.cli = agy") {
-		t.Errorf("setup: expected the derived row in text output:\n%s", out)
-	}
-}
-
 // --- set value-domain validation ---------------------------------------------
 
 func TestConfigSet_RefusesOutOfDomainValuesWithoutWriting(t *testing.T) {
@@ -392,9 +267,6 @@ func TestConfigSet_RefusesOutOfDomainValuesWithoutWriting(t *testing.T) {
 		{"dispatch.min_rows", "0", []string{"dispatch.min_rows", "at least 1"}},
 		{"dispatch.column_width", "9223372036854775808", []string{"dispatch.column_width", "9223372036854775808", "1 to 99"}},
 		{"dispatch.min_cols", "9223372036854775808", []string{"dispatch.min_cols", "at least 1"}},
-		{"agent.workers", "bogus", []string{"agent.workers", "bogus", "agy, claude, codex, kimi"}},
-		{"agent.session", "bogus", []string{"agent.session", "bogus", "available:"}},
-		{"agent.profiles.review.cli", "bogus", []string{"agent.profiles.review.cli", "bogus", "available:"}},
 	}
 	for _, c := range cases {
 		for _, system := range []bool{true, false} {
@@ -421,7 +293,7 @@ func TestConfigSet_RefusesOutOfDomainValuesWithoutWriting(t *testing.T) {
 					}
 				}
 				if system {
-					if _, statErr := os.Stat(filepath.Join(home, ".fab-kit", "config.yaml")); !os.IsNotExist(statErr) {
+					if _, statErr := os.Stat(filepath.Join(home, ".config", "fab-kit", "config.yaml")); !os.IsNotExist(statErr) {
 						t.Errorf("a refused set must not create the system file (stat err %v)", statErr)
 					}
 				}
@@ -431,7 +303,7 @@ func TestConfigSet_RefusesOutOfDomainValuesWithoutWriting(t *testing.T) {
 }
 
 func TestConfigSet_RefusedProjectWriteLeavesFileUntouched(t *testing.T) {
-	repo, _ := setupConfigRepo(t, "agent:\n    workers: claude\n")
+	repo, _ := setupConfigRepo(t, "dispatch:\n    mode: native\n")
 	path := filepath.Join(repo, "fab", "project", "config.yaml")
 	before, _ := os.ReadFile(path)
 
@@ -452,16 +324,13 @@ func TestConfigSet_AcceptsBoundaryAndValidValues(t *testing.T) {
 		{"dispatch.min_cols", "1"},
 		{"dispatch.min_rows", "9999"},
 		{"dispatch.reap_done", "false"},
-		{"agent.workers", "codex"},
-		{"agent.session", "kimi"},
-		{"agent.profiles.review.cli", "agy"},
 	} {
 		t.Run(c[0]+"="+c[1], func(t *testing.T) {
 			home := setupProjectless(t)
 			if _, _, err := runConfigSplit(t, "set", "--system", c[0], c[1]); err != nil {
 				t.Fatalf("set %s %s: %v", c[0], c[1], err)
 			}
-			if _, err := os.Stat(filepath.Join(home, ".fab-kit", "config.yaml")); err != nil {
+			if _, err := os.Stat(filepath.Join(home, ".config", "fab-kit", "config.yaml")); err != nil {
 				t.Errorf("accepted value must be written: %v", err)
 			}
 		})
@@ -489,60 +358,12 @@ func TestConfigSet_KindMismatchKeepsTheKindError(t *testing.T) {
 	}
 }
 
-func TestConfigSet_CLITableIncludesProjectCLIs(t *testing.T) {
-	setupConfigRepo(t, "clis:\n  mytool:\n    headless_command: mytool run\n")
-
-	if _, _, err := runConfigSplit(t, "set", "agent.profiles.review.cli", "mytool"); err != nil {
-		t.Fatalf("a CLI defined in the project CLIs table must be accepted: %v", err)
-	}
-	_, _, err := runConfigSplit(t, "set", "agent.workers", "othertool")
-	if err == nil || !strings.Contains(err.Error(), "mytool") {
-		t.Errorf("the refusal must list the project-defined CLI among the available names: %v", err)
-	}
-}
-
-func TestConfigSet_CLITableIncludesSystemCLIsOutsideProject(t *testing.T) {
-	home := setupProjectless(t)
-	writeSystemConfig(t, home, "clis:\n  mytool:\n    headless_command: mytool run\n")
-
-	if _, _, err := runConfigSplit(t, "set", "--system", "agent.workers", "mytool"); err != nil {
-		t.Fatalf("a system-defined CLI must be accepted outside a project: %v", err)
-	}
-}
-
-// TestConfigSet_MalformedProjectStillAcceptsBuiltinCLI: when the read model
-// cannot be loaded the CLI table falls back to the project-free cascade, so a
-// built-in name is never refused for that reason alone.
-func TestConfigSet_MalformedProjectStillAcceptsBuiltinCLI(t *testing.T) {
-	setupConfigRepo(t, "this: is: not: valid: yaml: [[[\n")
-
-	if _, _, err := runConfigSplit(t, "set", "--system", "agent.workers", "codex"); err != nil {
-		t.Fatalf("a built-in CLI must be accepted when the project file is malformed: %v", err)
-	}
-	if _, _, err := runConfigSplit(t, "set", "--system", "agent.workers", "bogus"); err == nil {
-		t.Error("an unknown CLI must still be refused under the fallback table")
-	}
-}
-
-// TestConfigSet_IncompatibleSystemFileKeepsEnvCLIs: a system file that is
-// valid YAML but schema-incompatible is dropped by the fallback, and the env
-// overlay's CLIs survive it.
-func TestConfigSet_IncompatibleSystemFileKeepsEnvCLIs(t *testing.T) {
-	home := setupProjectless(t)
-	writeSystemConfig(t, home, "dispatch: oops\n")
-	t.Setenv("FAB_CLIS", `{mytool: {headless_command: "mytool run"}}`)
-
-	if _, _, err := runConfigSplit(t, "set", "--system", "agent.workers", "mytool"); err != nil {
-		t.Fatalf("an env-defined CLI must be accepted when the system file is schema-incompatible: %v", err)
-	}
-}
-
 // TestSetupWizard_WriteRefusesInvalidValue: the wizard's own prompts re-ask on
 // most bad answers, so the shared domain gate is the backstop — exercised here at
 // the write seam (writeOne), where it must refuse before anything is written.
 func TestSetupWizard_WriteRefusesInvalidValue(t *testing.T) {
 	home := setupProjectless(t)
-	path := filepath.Join(home, ".fab-kit", "config.yaml")
+	path := filepath.Join(home, ".config", "fab-kit", "config.yaml")
 	w := &setupWizard{cmd: setupCmd(), path: path}
 
 	err := w.writeOne(wizardAnswer{key: "dispatch.mode", answer: "weird"})
@@ -561,13 +382,13 @@ func TestSetupWizard_WriteRefusesInvalidValue(t *testing.T) {
 
 func TestConfigSet_ShadowWarningFiresOutsideAProject(t *testing.T) {
 	setupProjectless(t)
-	t.Setenv("FAB_AGENT_WORKERS", "codex")
+	t.Setenv("FAB_DISPATCH_MODE", "pane")
 
-	_, stderr, err := runConfigSplit(t, "set", "--system", "agent.workers", "agy")
+	_, stderr, err := runConfigSplit(t, "set", "--system", "dispatch.mode", "headless")
 	if err != nil {
 		t.Fatalf("set --system: %v", err)
 	}
-	want := "fab: warning: agent.workers is shadowed by env $FAB_AGENT_WORKERS — the written value is not in effect"
+	want := "fab: warning: dispatch.mode is shadowed by env $FAB_DISPATCH_MODE — the written value is not in effect"
 	if !strings.Contains(stderr, want) {
 		t.Errorf("missing shadow warning outside a project:\n got %q\nwant it to contain %q", stderr, want)
 	}
@@ -575,13 +396,13 @@ func TestConfigSet_ShadowWarningFiresOutsideAProject(t *testing.T) {
 
 func TestConfigUnset_LiveTierNoticeFiresOutsideAProject(t *testing.T) {
 	setupProjectless(t)
-	t.Setenv("FAB_AGENT_SESSION", "codex")
+	t.Setenv("FAB_DISPATCH_MODE", "pane")
 
-	stdout, stderr, err := runConfigSplit(t, "unset", "--system", "agent.session")
+	stdout, stderr, err := runConfigSplit(t, "unset", "--system", "dispatch.mode")
 	if err != nil {
 		t.Fatalf("unset --system: %v", err)
 	}
-	if got := stdout + stderr; !strings.Contains(got, "env $FAB_AGENT_SESSION") {
+	if got := stdout + stderr; !strings.Contains(got, "env $FAB_DISPATCH_MODE") {
 		t.Errorf("unset must name the live env tier outside a project, got:\n%s", got)
 	}
 }
@@ -609,7 +430,7 @@ func compactRaw(t *testing.T, raw json.RawMessage) string {
 // compactJSON re-encodes a row in schema field order without indentation.
 func compactJSON(t *testing.T, row map[string]json.RawMessage) string {
 	t.Helper()
-	var order = []string{"key", "value", "origin", "origin_detail", "status", "derived_from"}
+	var order = []string{"key", "value", "origin", "origin_detail", "status"}
 	var parts []string
 	for _, f := range order {
 		raw, ok := row[f]

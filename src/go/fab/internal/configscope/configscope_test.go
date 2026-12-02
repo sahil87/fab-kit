@@ -2,8 +2,8 @@ package configscope
 
 import "testing"
 
-// TestScopeFor pins the decision-6 taxonomy (config-upgrade.md): agent/clis
-// are preference-class (`both`); every other top-level key is semantics-class
+// TestScopeFor pins the decision-6 taxonomy (config-upgrade.md): dispatch
+// is preference-class (`both`); every other top-level key is semantics-class
 // (`project`); an unknown key reports (_, false). The cascade loader keys on this
 // table to prune project-scoped fields out of the system layer, so the taxonomy
 // is single-sourced here and this test guards it.
@@ -15,9 +15,6 @@ func TestScopeFor(t *testing.T) {
 		"true_impact_exclude": ScopeProject,
 		"checklist":           ScopeProject,
 		"consolidate":         ScopeProject,
-		"clis":                ScopeBoth,
-		"agent":               ScopeBoth,
-		"agent_presets":       ScopeBoth,
 		"dispatch":            ScopeBoth,
 		"stage_hooks":         ScopeProject,
 		"docs_index":          ScopeProject,
@@ -38,6 +35,12 @@ func TestScopeFor(t *testing.T) {
 	// A stale `fab_version:` in either config file is then an inert unknown key,
 	// ignored silently like any other unrecognized key (Config.FabVersion is
 	// tagged `yaml:"-"`, so nothing unmarshals it into the resolved version).
+	// The retired agent keys are unknown too: gig owns agent choice.
+	for _, retired := range []string{"agent", "agent_presets", "clis", "providers"} {
+		if s, ok := ScopeFor(retired); ok {
+			t.Errorf("ScopeFor(%q) = (%q, true), want unknown — the key is retired", retired, s)
+		}
+	}
 	if s, ok := ScopeFor("fab_version"); ok {
 		t.Errorf("ScopeFor(\"fab_version\") = (%q, true), want unknown after the .fab-version relocation", s)
 	}
@@ -58,12 +61,6 @@ func TestDottedKeys(t *testing.T) {
 		"dispatch.min_cols",
 		"dispatch.min_rows",
 		"dispatch.reap_done",
-		"agent.session",
-		"agent.workers",
-		"agent.preset",
-		"agent.profiles",
-		"clis",
-		"agent_presets",
 		"docs_index.roots",
 		"stage_hooks",
 	}

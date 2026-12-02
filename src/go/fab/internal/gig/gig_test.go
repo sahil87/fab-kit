@@ -167,28 +167,6 @@ func TestWho_GigStderrWarningIsNotDuplicated(t *testing.T) {
 	}
 }
 
-func TestCLIShow(t *testing.T) {
-	fake := gigtest.Install(t)
-	fake.CLIShow(t, "codex", gig.CLIDef{
-		Name:   "codex",
-		Start:  []string{"codex", "-m", "{model}"},
-		Run:    []string{"codex", "exec", "-m", "{model}"},
-		Prompt: "stdin",
-	})
-	client, _ := newClient()
-
-	def, err := client.CLIShow(t.TempDir(), "codex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if def.Name != "codex" || !reflect.DeepEqual(def.Start, []string{"codex", "-m", "{model}"}) || def.Prompt != "stdin" {
-		t.Errorf("def = %+v", def)
-	}
-	if got := fake.Calls(t)[0].Argv; !reflect.DeepEqual(got, []string{"clis", "show", "codex", "--json"}) {
-		t.Errorf("argv = %q", got)
-	}
-}
-
 func TestMissing_FallbackAnswerAndOneNotice(t *testing.T) {
 	gigtest.Missing(t)
 	client, stderr := newClient()
@@ -239,51 +217,6 @@ func TestInstalled(t *testing.T) {
 	fake := gigtest.Install(t)
 	if path, ok := gig.Installed(); !ok || path != fake.Path {
 		t.Errorf("Installed() = %q, %v; want %q, true", path, ok, fake.Path)
-	}
-}
-
-func TestExecArgv(t *testing.T) {
-	got := gig.ExecArgv("start", "worker", gig.Overrides{Model: "m1", ModelSet: true}, []string{"--foo"})
-	want := []string{"start", "worker", "--model", "m1", "--", "--foo"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("ExecArgv = %q, want %q", got, want)
-	}
-	got = gig.ExecArgv("run", "quick", gig.Overrides{}, nil)
-	if want := []string{"run", "quick"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("ExecArgv(no passthrough) = %q, want %q (no stray --)", got, want)
-	}
-}
-
-func TestPassthrough(t *testing.T) {
-	fake := gigtest.Install(t)
-	fake.Raw(t, "preset-ls", `{"schema":1,"result":[]}`+"\n", "gig note\n", 3)
-	client, _ := newClient()
-	var out, errb bytes.Buffer
-
-	code, err := client.Passthrough(t.TempDir(), []string{"preset", "ls", "--json"}, nil, &out, &errb)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if code != 3 || out.String() != `{"schema":1,"result":[]}`+"\n" || !strings.Contains(errb.String(), "gig note") {
-		t.Errorf("code=%d stdout=%q stderr=%q", code, out.String(), errb.String())
-	}
-}
-
-func TestPassthrough_Missing(t *testing.T) {
-	gigtest.Missing(t)
-	client, _ := newClient()
-	_, err := client.Passthrough(t.TempDir(), []string{"models"}, nil, os.Stdout, os.Stderr)
-	if err == nil || !strings.Contains(err.Error(), "not installed") {
-		t.Errorf("err = %v, want a gig-not-installed error", err)
-	}
-}
-
-func TestAnswerSourceFor(t *testing.T) {
-	a := gigtest.CodexAnswer("review")
-	for field, want := range map[string]string{"cli": "flag", "model": "cli", "effort": "cli", "nope": ""} {
-		if got := a.SourceFor(field); got != want {
-			t.Errorf("SourceFor(%q) = %q, want %q", field, got, want)
-		}
 	}
 }
 
@@ -352,9 +285,86 @@ func TestNoteLegacyConfig(t *testing.T) {
 	if n := strings.Count(out, "are ignored"); n != 1 {
 		t.Fatalf("notice printed %d times, want once: %q", n, out)
 	}
-	for _, want := range []string{"fab: agent.*, agent_presets and clis in ", project, "~/.fab-kit/config.yaml", "environment", "gig now chooses agents", "`gig preset`"} {
+	for _, want := range []string{"fab: agent.*, agent_presets and clis in ", project, "~/.fab-kit/config.yaml", "environment", "gig now chooses agents", "`gig preset`", "`fab config upgrade`"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("notice %q is missing %q", out, want)
+		}
+	}
+}
+
+// The machine-file probe follows the loader's path resolution: the new
+// ~/.config/fab-kit/config.yaml is named when it holds a retired key, and with both
+// files present only the new one (the one the loader reads) is inspected.
+func TestNoteLegacyConfig_ProbesTheMachineFileTheLoaderReads(t *testing.T) {
+	cases := []struct {
+		name     string
+		newBody  string
+		oldBody  string
+		want     string
+		wantNone bool
+	}{
+		{"new file with a retired key", "agent:\n  workers: codex\n", "", "~/.config/fab-kit/config.yaml", false},
+		{"providers is retired too", "providers:\n  x: {}\n", "", "~/.config/fab-kit/config.yaml", false},
+		{"both present: the ignored old file is not inspected", "dispatch:\n  mode: pane\n", "agent:\n  workers: codex\n", "", true},
+		{"dispatch-only machine config is silent", "dispatch:\n  mode: pane\n", "", "", true},
+		{"empty retired block does not count", "agent: {}\nclis: null\n", "", "", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gigtest.Missing(t) // fresh temp HOME + reset notices
+			home := os.Getenv("HOME")
+			write := func(path, body string) {
+				if body == "" {
+					return
+				}
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(filepath.Join(home, ".config", "fab-kit", "config.yaml"), tc.newBody)
+			write(filepath.Join(home, ".fab-kit", "config.yaml"), tc.oldBody)
+
+			var stderr bytes.Buffer
+			gig.NoteLegacyConfig(&stderr, "")
+			if tc.wantNone {
+				if stderr.Len() != 0 {
+					t.Errorf("expected no notice, got %q", stderr.String())
+				}
+				return
+			}
+			if !strings.Contains(stderr.String(), tc.want) {
+				t.Errorf("notice %q must name %q", stderr.String(), tc.want)
+			}
+		})
+	}
+}
+
+func TestHasRetiredKey(t *testing.T) {
+	for _, key := range gig.RetiredConfigKeys {
+		if !gig.HasRetiredKey(map[string]any{key: map[string]any{"x": 1}}) {
+			t.Errorf("a live %q block must count as retired", key)
+		}
+	}
+	for name, layer := range map[string]map[string]any{
+		"nil":        nil,
+		"dispatch":   {"dispatch": map[string]any{"mode": "pane"}},
+		"empty map":  {"agent": map[string]any{}},
+		"null value": {"clis": nil},
+	} {
+		if gig.HasRetiredKey(layer) {
+			t.Errorf("%s must not count as a retired key", name)
+		}
+	}
+	want := map[string]bool{"agent": true, "agent_presets": true, "clis": true, "providers": true}
+	if len(gig.RetiredConfigKeys) != len(want) {
+		t.Errorf("RetiredConfigKeys = %v, want exactly %v", gig.RetiredConfigKeys, want)
+	}
+	for _, key := range gig.RetiredConfigKeys {
+		if !want[key] {
+			t.Errorf("unexpected retired key %q", key)
 		}
 	}
 }
@@ -382,17 +392,6 @@ func mustEval(t *testing.T, p string) string {
 		t.Fatal(err)
 	}
 	return got
-}
-
-func TestTemplateLine_KeepsPlaceholdersReadable(t *testing.T) {
-	got := gig.TemplateLine([]string{"codex", "-m", "{model}", "-c", "model_reasoning_effort={effort}", "-n", "{dir}", "has space", "$HOME"})
-	want := `codex -m {model} -c model_reasoning_effort={effort} -n {dir} 'has space' '$HOME'`
-	if got != want {
-		t.Errorf("TemplateLine = %q, want %q", got, want)
-	}
-	if got := gig.TemplateLine(nil); got != "" {
-		t.Errorf("TemplateLine(nil) = %q, want empty", got)
-	}
 }
 
 func TestWho_RefusesEnvThatIsNotAReference(t *testing.T) {

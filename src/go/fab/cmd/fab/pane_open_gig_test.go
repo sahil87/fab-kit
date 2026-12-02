@@ -22,7 +22,7 @@ func TestPaneOpen_ResolvesViaGigWithThePinnedCLI(t *testing.T) {
 		want []string
 	}{
 		{[]string{"open", "--cli", "codex"}, []string{"who", "session", "--cli", "codex", "--json"}},
-		{[]string{"open", "--cli", "codex", "--role", "fast"}, []string{"who", "quick", "--cli", "codex", "--json"}},
+		{[]string{"open", "--cli", "codex", "--role", "quick"}, []string{"who", "quick", "--cli", "codex", "--json"}},
 	} {
 		out, _, err := runPaneCmd(t, c.args...)
 		if err != nil {

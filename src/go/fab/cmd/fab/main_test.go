@@ -45,7 +45,6 @@ func TestMain(m *testing.M) {
 	for _, key := range configscope.DottedKeys() {
 		os.Unsetenv("FAB_" + strings.ToUpper(strings.ReplaceAll(key, ".", "_")))
 	}
-	os.Unsetenv("FAB_PROVIDERS") // deprecated alias of FAB_CLIS
 	rkDir := ""
 	if os.Getenv("FAB_TEST_RK_ARM") != "1" {
 		rkDir, err = os.MkdirTemp("", "fab-cmd-test-rk-")

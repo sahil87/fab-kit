@@ -1,7 +1,6 @@
 package setupcheck
 
 import (
-	"os"
 	"os/exec"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
@@ -45,18 +44,14 @@ func Run(in Input) *Report {
 	report := &Report{}
 
 	cfg := &config.Config{}
-	var systemLayer, projectLayer map[string]any
 	if in.ProjectConfigPath != "" {
-		// One cascade run serves both views: LoadLayers supplies the per-layer
-		// maps the masking probe needs, and FromMap derives the typed config
-		// from the same Effective tree — running config.LoadPath as well would
-		// re-read the layers and duplicate the fail-open stderr warnings (the
-		// double load FromMap's contract exists to avoid).
+		// One cascade run: LoadLayers supplies the merged tree and FromMap derives
+		// the typed config from its Effective view — running config.LoadPath as well
+		// would re-read the layers and duplicate the fail-open stderr warnings.
 		layers, err := config.LoadLayers(in.ProjectConfigPath)
 		if err == nil {
-			systemLayer, projectLayer = layers.System, layers.Project
 			var loaded *config.Config
-			if loaded, err = config.FromLayers(layers); err == nil {
+			if loaded, err = config.FromMap(layers.Effective); err == nil {
 				cfg = loaded
 			}
 		}
@@ -70,14 +65,13 @@ func Run(in Input) *Report {
 		// No repo: still honor the system+env tiers so the doctor diagnoses a
 		// machine-wide misconfiguration before any repo exists.
 		if layers, err := config.LoadLayers(""); err == nil {
-			systemLayer = layers.System
-			if merged, err := config.FromLayers(layers); err == nil {
+			if merged, err := config.FromMap(layers.Effective); err == nil {
 				cfg = merged
 			}
 		}
 	}
 
-	probes, findings := ProbeCLIs(cfg, lookPath)
+	probes, findings := ProbeCLIs(lookPath)
 	report.CLIs = probes
 	report.Findings = append(report.Findings, findings...)
 
@@ -92,10 +86,6 @@ func Run(in Input) *Report {
 	report.Findings = append(report.Findings, ProbeVersions(in.BinaryVersion, kitDir, in.ProjectPin)...)
 
 	report.Findings = append(report.Findings, ProbeDispatchMode(cfg, in.TmuxEnv)...)
-	report.Findings = append(report.Findings, ProbeOverrideMasking(systemLayer, projectLayer)...)
-
-	projectUses, systemUses, systemPath := config.RawDeprecatedUses(in.ProjectConfigPath)
-	report.Findings = append(report.Findings, ProbeDeprecatedSpellings(in.ProjectConfigPath, projectUses, systemUses, systemPath, os.LookupEnv)...)
 
 	return report
 }

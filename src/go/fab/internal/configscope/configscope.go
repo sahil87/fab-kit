@@ -5,10 +5,10 @@
 // it without an import cycle.
 //
 // WHY A LEAF PACKAGE. The cascade resolver in internal/config must prune
-// project-scoped fields out of the system layer (~/.fab-kit/config.yaml), so it
+// project-scoped fields out of the system layer (~/.config/fab-kit/config.yaml), so it
 // needs each top-level field's scope. But internal/config CANNOT import
-// internal/configref — configref imports internal/agent, which imports
-// internal/config, so a configref import would close a cycle. Extracting the
+// internal/configref — configref imports internal/config, so a configref import
+// would close a cycle. Extracting the
 // scope enum and the key→scope table into this leaf package breaks the cycle
 // while keeping the scope values SINGLE-SOURCED: configref derives its per-row
 // Field.Scope from ScopeFor here (no second copy of the taxonomy), and the loader
@@ -27,7 +27,7 @@ const (
 	// Semantics-class fields stay repo-reproducible for teammates/CI. The cascade
 	// PRUNES a project-scoped field found in the system file (with a warning).
 	ScopeProject Scope = "project"
-	// ScopeSystem: overridable only in the system file (~/.fab-kit/config.yaml).
+	// ScopeSystem: overridable only in the system file (~/.config/fab-kit/config.yaml).
 	// (No field is system-only today; the value exists for completeness.)
 	ScopeSystem Scope = "system"
 	// ScopeBoth: overridable in either layer (preference-class fields). Honored in
@@ -51,7 +51,7 @@ func Valid(s Scope) bool {
 // the granularity a system-file override unit lands at — so the table is keyed by
 // top-level key, not by the finer dotted registry key (e.g. `project.name`
 // collapses to the top-level `project`). This is the decision-6 taxonomy
-// (config-upgrade.md): agent/clis are preference-class (`both`); everything
+// (config-upgrade.md): dispatch is preference-class (`both`); everything
 // else is semantics-class (`project`). System-only (`system`) has no member today.
 //
 // It is the SINGLE source for the taxonomy: configref derives each Field.Scope
@@ -69,16 +69,10 @@ var keyScopes = map[string]Scope{
 	"true_impact_exclude": ScopeProject,
 	"checklist":           ScopeProject,
 	"consolidate":         ScopeProject,
-	"clis":                ScopeBoth,
-	"agent":               ScopeBoth,
-	// agent_presets is the definitions table for the agent.preset selector — the same
-	// preference-class reasoning as agent/clis (a machine-wide or per-project
-	// preset is the whole point), so it is settable in the system file too.
-	"agent_presets": ScopeBoth,
 	// dispatch is preference-class (`both`): dispatch.mode expresses how the
 	// OPERATOR prefers to launch stage workers on THIS machine, not what the repo's
 	// pipeline means, so it must be settable once machine-wide in
-	// ~/.fab-kit/config.yaml — the same reasoning that puts agent/clis here.
+	// ~/.config/fab-kit/config.yaml.
 	"dispatch":    ScopeBoth,
 	"stage_hooks": ScopeProject,
 	"docs_index":  ScopeProject,
@@ -88,7 +82,7 @@ var keyScopes = map[string]Scope{
 // walks this list FORWARD to derive environment-variable names; it never scans or
 // reverse-parses FAB_* variables, which would make underscores ambiguous with
 // dotted-path separators. The richer registry cannot live in this package because
-// configref imports internal/agent, which imports internal/config, while this leaf
+// configref imports internal/config, while this leaf
 // must remain importable by the loader without closing that cycle.
 //
 // Keep this list in byte-for-byte order with configref.Fields. A parity test in
@@ -108,12 +102,6 @@ var dottedKeys = []string{
 	"dispatch.min_cols",
 	"dispatch.min_rows",
 	"dispatch.reap_done",
-	"agent.session",
-	"agent.workers",
-	"agent.preset",
-	"agent.profiles",
-	"clis",
-	"agent_presets",
 	"docs_index.roots",
 	"stage_hooks",
 }

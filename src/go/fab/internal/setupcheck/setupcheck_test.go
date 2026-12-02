@@ -64,8 +64,7 @@ func gigRolesOn(t *testing.T, workerCLI string) *gigtest.Fake {
 
 func TestProbeCLIs_MissingConfiguredCLIFails(t *testing.T) {
 	gigRolesOn(t, "agy") // session stays Claude; the worker role plays on agy
-	cfg := &config.Config{}
-	probes, findings := ProbeCLIs(cfg, stubLookPath("claude", "kimi"))
+	probes, findings := ProbeCLIs(stubLookPath("claude", "kimi"))
 
 	var agy CLIProbe
 	seen := make(map[string]bool)
@@ -75,19 +74,25 @@ func TestProbeCLIs_MissingConfiguredCLIFails(t *testing.T) {
 			agy = p
 		}
 	}
-	for _, name := range []string{"claude", "codex", "agy", "kimi"} {
+	// The roster is exactly the CLIs gig resolves the shipped roles to.
+	for _, name := range []string{"claude", "agy"} {
 		if !seen[name] {
-			t.Errorf("roster missing built-in CLI %q", name)
+			t.Errorf("roster missing gig-resolved CLI %q", name)
+		}
+	}
+	for _, name := range []string{"codex", "kimi"} {
+		if seen[name] {
+			t.Errorf("CLI %q is not resolved by any role and must not be probed", name)
 		}
 	}
 	if !agy.Configured {
 		t.Error("agy probe should be Configured (gig resolves the worker role to it)")
 	}
 	if len(agy.Missing) != 1 || agy.Missing[0] != "agy" {
-		t.Errorf("agy Missing = %v, want [agy] — the nested sh -c wrapper must resolve to agy", agy.Missing)
+		t.Errorf("agy Missing = %v, want [agy]", agy.Missing)
 	}
 
-	var failFound, infoFound bool
+	var failFound bool
 	for _, f := range findings {
 		if f.Check != "clis" {
 			continue
@@ -95,20 +100,12 @@ func TestProbeCLIs_MissingConfiguredCLIFails(t *testing.T) {
 		if f.Subject == "agy" && f.Severity == Fail && strings.Contains(f.Detail, "gig role(s): worker") {
 			failFound = true
 		}
-		// codex is neither configured nor on PATH → informational only.
-		if f.Subject == "codex" && f.Severity == Info {
-			infoFound = true
-		}
-		// claude is configured (session knob) and present → OK finding.
-		if f.Subject == "codex" && f.Severity == Fail {
-			t.Error("unconfigured CLI absence must not be failure-severity")
+		if f.Subject == "codex" {
+			t.Errorf("an unresolved CLI earns no finding, got %+v", f)
 		}
 	}
 	if !failFound {
 		t.Error("expected a Fail finding for configured-but-missing agy")
-	}
-	if !infoFound {
-		t.Error("expected an Info finding for unconfigured-and-missing codex")
 	}
 }
 
@@ -121,7 +118,7 @@ func TestProbeCLIs_GigOnlyCLIEntersRosterAndIsFlaggedWhenMissing(t *testing.T) {
 	worker.Can.Native = false
 	fake.Who(t, "worker", worker)
 
-	probes, findings := ProbeCLIs(&config.Config{}, stubLookPath("claude"))
+	probes, findings := ProbeCLIs(stubLookPath("claude"))
 	var foo *CLIProbe
 	for i := range probes {
 		if probes[i].Name == "foo" {
@@ -148,31 +145,6 @@ func TestProbeCLIs_GigOnlyCLIEntersRosterAndIsFlaggedWhenMissing(t *testing.T) {
 	}
 }
 
-func TestProbeCLIs_UserDefinedCLIInRoster(t *testing.T) {
-	cfg := &config.Config{
-		CLIs: map[string]config.CLIConfig{
-			"mytool": {HeadlessCommand: "mytool run --batch"},
-		},
-	}
-	probes, _ := ProbeCLIs(cfg, stubLookPath("claude", "mytool"))
-	var found bool
-	for _, p := range probes {
-		if p.Name == "mytool" {
-			found = true
-			if !p.Headless || p.Interactive || p.Native {
-				t.Errorf("mytool capabilities = interactive:%v headless:%v native:%v, want headless only",
-					p.Interactive, p.Headless, p.Native)
-			}
-			if !p.Found() {
-				t.Errorf("mytool should be found, Missing = %v", p.Missing)
-			}
-		}
-	}
-	if !found {
-		t.Error("user-defined CLI missing from the roster")
-	}
-}
-
 func TestProbeCLIs_ConfiguredNativeOnlyCLIOKDetail(t *testing.T) {
 	// A configured CLI with no commands (native-only) has no executables
 	// to resolve; its OK finding must say so rather than render an empty list
@@ -182,12 +154,7 @@ func TestProbeCLIs_ConfiguredNativeOnlyCLIOKDetail(t *testing.T) {
 	nativeOnly.CLI = "mytool"
 	nativeOnly.Command = gig.Command{}
 	fake.Who(t, "worker", nativeOnly)
-	cfg := &config.Config{
-		CLIs: map[string]config.CLIConfig{
-			"mytool": {Native: true},
-		},
-	}
-	_, findings := ProbeCLIs(cfg, stubLookPath("claude"))
+	_, findings := ProbeCLIs(stubLookPath("claude"))
 	var ok *Finding
 	for i, f := range findings {
 		if f.Subject == "mytool" && f.Check == "clis" {
@@ -296,65 +263,6 @@ func TestProbeVersions(t *testing.T) {
 	})
 }
 
-func TestProbeOverrideMasking(t *testing.T) {
-	parse := func(yamlText string) map[string]any {
-		t.Helper()
-		dir := t.TempDir()
-		path := filepath.Join(dir, "config.yaml")
-		if err := os.WriteFile(path, []byte(yamlText), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		cfg, err := config.LoadPath(path)
-		if err != nil {
-			t.Fatalf("fixture config parse: %v", err)
-		}
-		// Rebuild the raw layer shape via the typed config (the probe consumes
-		// layer maps; FromMap round-trips them, so marshal back for the test).
-		_ = cfg
-		layers, err := config.LoadLayers(path)
-		if err != nil {
-			t.Fatalf("fixture layers: %v", err)
-		}
-		return layers.Project
-	}
-
-	t.Run("override on a key the embedded defaults lack is load-bearing", func(t *testing.T) {
-		// The #573 shape: agy's embedded defaults historically lacked
-		// interactive_command; a system-tier override supplying one is
-		// load-bearing against such a binary. kimi currently SHIPS an
-		// interactive_command, so use a CLI+key the embedded table leaves
-		// undefined regardless of fixture drift: agy.native.
-		system := parse("clis:\n  agy:\n    native: true\n")
-		findings := ProbeOverrideMasking(system, nil)
-		var flagged bool
-		for _, f := range findings {
-			if f.Severity == Warn && f.Subject == "clis.agy.native" &&
-				strings.Contains(f.Detail, "load-bearing") && strings.Contains(f.Detail, "system") {
-				flagged = true
-			}
-		}
-		if !flagged {
-			t.Errorf("expected a load-bearing warning for clis.agy.native, got %+v", findings)
-		}
-	})
-
-	t.Run("override matching the embedded default is not flagged", func(t *testing.T) {
-		// claude's embedded defaults define interactive_command — overriding
-		// its VALUE is ordinary configuration, not a mask.
-		system := parse("clis:\n  claude:\n    interactive_command: 'claude --custom'\n")
-		for _, f := range ProbeOverrideMasking(system, nil) {
-			t.Errorf("unexpected finding for an embedded-defined key: %+v", f)
-		}
-	})
-
-	t.Run("user-defined CLI is a definition, not a mask", func(t *testing.T) {
-		system := parse("clis:\n  mytool:\n    interactive_command: 'mytool -i'\n")
-		for _, f := range ProbeOverrideMasking(system, nil) {
-			t.Errorf("user-defined CLI must be skipped, got %+v", f)
-		}
-	})
-}
-
 func TestProbeDispatchMode(t *testing.T) {
 	t.Run("viable native default is OK", func(t *testing.T) {
 		gigRolesOn(t, "claude")
@@ -409,15 +317,6 @@ func TestProbeDispatchMode(t *testing.T) {
 		}
 	})
 
-	t.Run("old agent keys do not choose the probed CLI", func(t *testing.T) {
-		gigRolesOn(t, "claude")
-		cfg := &config.Config{Agent: config.AgentConfig{Workers: "ghost"}}
-		findings := ProbeDispatchMode(cfg, "")
-		if len(findings) != 1 || findings[0].Severity != OK {
-			t.Errorf("agent.workers is ignored; gig's claude worker is viable, got %+v", findings)
-		}
-	})
-
 	t.Run("gig missing probes the Claude fallback", func(t *testing.T) {
 		gigtest.Missing(t)
 		findings := ProbeDispatchMode(&config.Config{}, "")
@@ -437,7 +336,7 @@ func TestProbeDispatchMode(t *testing.T) {
 }
 
 func TestRun_AggregatesAndDegradesOutsideRepo(t *testing.T) {
-	// Isolate from the real ~/.fab-kit/config.yaml — Run honors the system
+	// Isolate from the real ~/.config/fab-kit/config.yaml — Run honors the system
 	// tier by design, and the developer machine's own config must not leak
 	// into the fixture (config.homeDir honors $HOME on unix).
 	t.Setenv("HOME", t.TempDir())
@@ -461,53 +360,15 @@ func TestRun_AggregatesAndDegradesOutsideRepo(t *testing.T) {
 	}
 }
 
-func TestProbeDeprecatedSpellings(t *testing.T) {
-	uses := []config.DeprecatedUse{
-		{Old: "agent.profiles.review.provider", New: "agent.profiles.review.cli"},
-		{Old: "providers", New: "clis"},
-	}
-	env := func(set bool, v string) func(string) (string, bool) {
-		return func(name string) (string, bool) {
-			if name != "FAB_PROVIDERS" {
-				return "", false
-			}
-			return v, set
-		}
-	}
-
-	findings := ProbeDeprecatedSpellings("/repo/fab/project/config.yaml", uses[:1], uses[1:], "/home/u/.fab-kit/config.yaml", env(true, "{x: {}}"))
-	if len(findings) != 3 {
-		t.Fatalf("want three warnings (project key, system key, env var), got %+v", findings)
-	}
-	for _, f := range findings {
-		if f.Severity != Warn || f.Check != "config" {
-			t.Errorf("deprecated spellings are warnings in the config check, got %+v", f)
-		}
-	}
-	for i, want := range []string{
-		"agent.profiles.review.provider is deprecated; rename to agent.profiles.review.cli in /repo/fab/project/config.yaml (fab-setup migrations)",
-		"providers is deprecated; rename to clis in /home/u/.fab-kit/config.yaml (fab-setup migrations)",
-		"FAB_PROVIDERS is deprecated; rename the environment variable to FAB_CLIS",
-	} {
-		if findings[i].Detail != want {
-			t.Errorf("finding %d detail = %q, want %q", i, findings[i].Detail, want)
-		}
-	}
-
-	if got := ProbeDeprecatedSpellings("p", nil, nil, "s", env(false, "")); len(got) != 0 {
-		t.Errorf("clean config must report nothing, got %+v", got)
-	}
-	if got := ProbeDeprecatedSpellings("p", nil, nil, "s", env(true, "")); len(got) != 0 {
-		t.Errorf("an empty FAB_PROVIDERS is unset, got %+v", got)
-	}
-}
-
-func TestRun_WarnsOnDeprecatedProjectSpelling(t *testing.T) {
+// TestRun_RetiredKeysDoNotFeedTheRoster: a project config that still carries the
+// retired clis:/providers: tables neither warns nor adds a CLI to the roster — the
+// roster is gig's answers only (the legacy-key notice is gig.NoteLegacyConfig's job).
+func TestRun_RetiredKeysDoNotFeedTheRoster(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	t.Setenv("FAB_PROVIDERS", "")
+	gigRolesOn(t, "claude")
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(cfgPath, []byte("providers:\n  mytool:\n    headless_command: mytool run\n"), 0o644); err != nil {
+	if err := os.WriteFile(cfgPath, []byte("clis:\n  mytool:\n    headless_command: mytool run\nproviders:\n  other: {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	report := Run(Input{
@@ -516,25 +377,17 @@ func TestRun_WarnsOnDeprecatedProjectSpelling(t *testing.T) {
 		LookPath:          stubLookPath("claude", "gh", "yq"),
 		KitDir:            t.TempDir(),
 	})
-	var warned bool
-	for _, f := range report.Findings {
-		if f.Subject == "providers" && f.Severity == Warn && strings.Contains(f.Detail, "rename to clis") {
-			warned = true
+	for _, p := range report.CLIs {
+		if p.Name == "mytool" || p.Name == "other" {
+			t.Errorf("retired tables must not feed the CLI roster, got %+v", report.CLIs)
 		}
 	}
-	if !warned {
-		t.Errorf("Run must warn on a live providers: key, findings = %+v", report.Findings)
+	for _, f := range report.Findings {
+		if strings.Contains(f.Detail, "deprecated") || f.Subject == "providers" {
+			t.Errorf("no deprecated-spelling findings remain, got %+v", f)
+		}
 	}
 	if report.HasFailures() {
-		t.Errorf("a deprecated spelling must warn, never fail: %+v", report.Findings)
-	}
-	var sawMyTool bool
-	for _, p := range report.CLIs {
-		if p.Name == "mytool" {
-			sawMyTool = true
-		}
-	}
-	if !sawMyTool {
-		t.Errorf("the old-spelling table must still feed the CLI roster, got %+v", report.CLIs)
+		t.Errorf("retired keys are inert and must not fail the run: %+v", report.Findings)
 	}
 }

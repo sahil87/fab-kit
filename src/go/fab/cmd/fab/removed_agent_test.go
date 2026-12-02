@@ -88,8 +88,10 @@ func TestRemovedCommandsAreHidden(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("fab help-dump exit = %d", code)
 	}
+	// `fab skill` describes "the fab agent skill bundle" — unrelated to the removed command.
+	dumpNoSkill := strings.ReplaceAll(dump, "fab agent skill bundle", "")
 	for _, retired := range []string{"fab agent", "resolve-agent"} {
-		if strings.Contains(dump, retired) {
+		if strings.Contains(dumpNoSkill, retired) {
 			t.Errorf("help-dump still mentions %q", retired)
 		}
 	}

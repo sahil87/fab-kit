@@ -27,7 +27,7 @@ func setupCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&opts.defaults, "defaults", false, "Accept every question's default (the current effective value) non-interactively")
-	cmd.Flags().BoolVar(&opts.project, "project", false, "Write to fab/project/config.yaml instead of the system tier (~/.fab-kit/config.yaml)")
+	cmd.Flags().BoolVar(&opts.project, "project", false, "Write to fab/project/config.yaml instead of the system tier (~/.config/fab-kit/config.yaml)")
 	cmd.AddCommand(setupCheckCmd())
 	return cmd
 }

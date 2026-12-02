@@ -111,17 +111,3 @@ func promptSuffix(mode string) string {
 }
 
 var placeholderRE = regexp.MustCompile(`\{[a-z_]+\}`)
-
-// TemplateLine shell-joins an unsubstituted definition argv: like shellquote.Join
-// but `{model}`-style placeholders stay bare so the template reads as written.
-func TemplateLine(argv []string) string {
-	words := make([]string, len(argv))
-	for i, a := range argv {
-		if probe := placeholderRE.ReplaceAllString(a, "x"); probe != a && shellquote.Word(probe) == probe {
-			words[i] = a
-			continue
-		}
-		words[i] = shellquote.Word(a)
-	}
-	return strings.Join(words, " ")
-}

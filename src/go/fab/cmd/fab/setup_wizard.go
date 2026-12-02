@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/configref"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/configupgrade"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/resolve"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/setupcheck"
@@ -67,22 +68,14 @@ type wizardAnswer struct {
 
 // wizardQuestion is one interview prompt. A nil options list means a
 // free-form scalar answer validated by validate (nil = no validation).
-// inheritAs, when set, marks a key whose built-in-defaults row is DERIVED
-// (the sparse agent.profiles keys — readModelDefaults resolves them from the
-// depth knobs, they are never stored): a value still at the derived default is
-// presented as this inherit indication over an empty baseline, so Enter keeps
-// the inherit and even typing the currently-inherited CLI is an explicit
-// pin that writes.
 type wizardQuestion struct {
-	key       string
-	text      string
-	options   []wizardOption
-	validate  func(string) bool
-	inheritAs string
+	key      string
+	text     string
+	options  []wizardOption
+	validate func(string) bool
 }
 
-// wizardOption is one selectable answer, with an optional trailing annotation
-// (e.g. a CLI's capability list).
+// wizardOption is one selectable answer, with an optional trailing annotation.
 type wizardOption struct {
 	value      string
 	annotation string
@@ -96,7 +89,7 @@ func runSetupWizard(cmd *cobra.Command, opts wizardOptions) error {
 	if !opts.defaults && !isStdinTTY(cmd.InOrStdin()) {
 		return fmt.Errorf("stdin is not a TTY — use --defaults for non-interactive runs (or `fab setup check` for the read-only doctor)")
 	}
-	path, err := configMutationPath(!opts.project)
+	path, err := configMutationPath(cmd, !opts.project)
 	if err != nil {
 		if opts.project {
 			return fmt.Errorf("--project targets this repo's fab/project/config.yaml: %w", err)
@@ -125,9 +118,6 @@ func runSetupWizard(cmd *cobra.Command, opts wizardOptions) error {
 	// empty option set would silently degrade a question to unvalidated
 	// free-form input, contradicting "capability is detected, never asked".
 	// Refuse up front with the read-only doctor as the remediation.
-	if len(w.cliOptions()) == 0 {
-		return fmt.Errorf("no agent CLIs detected on PATH — install an agent CLI first, then re-run (see `fab setup check` for the roster)")
-	}
 	if len(w.dispatchModeOptions()) == 0 {
 		return fmt.Errorf("no viable dispatch mode detected — not inside tmux, and no detected CLI is native- or headless-capable (see `fab setup check`)")
 	}
@@ -143,7 +133,7 @@ func runSetupWizard(cmd *cobra.Command, opts wizardOptions) error {
 // path keeps its zero-write invariant. Refresh failures are advisory: setup is
 // still useful for repairing or replacing a bad value.
 func refreshSystemScaffold(cmd *cobra.Command) {
-	path, err := configMutationPath(true)
+	path, err := configMutationPath(cmd, true)
 	if err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "fab: warning: could not refresh the system config scaffold: %v\n", err)
 		return
@@ -177,7 +167,7 @@ func wizardReadModel() (*config.Layers, map[string]any, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	defaults, err := readModelDefaults(layers)
+	defaults, err := configref.DefaultsMap()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -222,19 +212,8 @@ func (w *setupWizard) effectiveValue(key string) (value, origin, tier string) {
 // its number and re-asks on anything else; --defaults never reads stdin.
 func (w *setupWizard) ask(q wizardQuestion) string {
 	out := w.cmd.OutOrStdout()
-	current, origin, tier := w.effectiveValue(q.key)
+	current, origin, _ := w.effectiveValue(q.key)
 	display := current
-	if q.inheritAs != "" && (tier == tierDefault || current == "") {
-		// Not explicitly set anywhere — the winning row is the derived
-		// built-in default, or the key resolves to no value at all (a knob
-		// the derivation could not fill). Present the inherit indication over
-		// an empty baseline: Enter records "" (== current, no write), while
-		// any typed CLI — including the currently-inherited one — is a
-		// real change.
-		current = ""
-		origin = ""
-		display = q.inheritAs
-	}
 
 	fmt.Fprintln(out, q.text)
 	for i, opt := range q.options {
@@ -360,30 +339,6 @@ func (w *setupWizard) detectedCLIs() []setupcheck.CLIProbe {
 	return found
 }
 
-// cliOptions renders the detected CLIs as annotated options, e.g.
-// `claude (interactive, headless, native)`.
-func (w *setupWizard) cliOptions() []wizardOption {
-	var options []wizardOption
-	for _, p := range w.detectedCLIs() {
-		var caps []string
-		if p.Interactive {
-			caps = append(caps, "interactive")
-		}
-		if p.Headless {
-			caps = append(caps, "headless")
-		}
-		if p.Native {
-			caps = append(caps, "native")
-		}
-		annotation := ""
-		if len(caps) > 0 {
-			annotation = "(" + strings.Join(caps, ", ") + ")"
-		}
-		options = append(options, wizardOption{value: p.Name, annotation: annotation})
-	}
-	return options
-}
-
 // dispatchModeOptions filters the ladder rungs by viability: pane only when
 // the probe's tmux signal is present, native/headless only when some DETECTED
 // CLI declares the capability (offering an unrunnable rung would
@@ -407,43 +362,28 @@ func (w *setupWizard) dispatchModeOptions() []wizardOption {
 	return options
 }
 
-// askDefaultPath runs the 4-question default path: agent.session,
-// agent.workers, dispatch.mode, and the advanced-section opt-in.
+// askDefaultPath runs the default path: the dispatch.mode question, then the
+// advanced-section opt-in. Which agent CLI plays a role is not asked — gig owns it
+// (`gig preset`).
 func (w *setupWizard) askDefaultPath() {
-	clis := w.cliOptions()
-	w.ask(wizardQuestion{
-		key:     "agent.session",
-		text:    "Q1: agent.session — CLI for the session tier (the agents you talk to).",
-		options: clis,
-	})
-	w.ask(wizardQuestion{
-		key:     "agent.workers",
-		text:    "Q2: agent.workers — CLI for the workers tier (the agents stages dispatch to).",
-		options: clis,
-	})
 	w.ask(wizardQuestion{
 		key: "dispatch.mode",
-		text: "Q3: dispatch.mode — stage-dispatch preference.\n" +
+		text: "Q1: dispatch.mode — stage-dispatch preference.\n" +
 			"This is a preference CEILING over pane → native → headless: resolution descends from your choice and never ascends, so a setting this machine cannot reach degrades softly instead of erroring.",
 		options: w.dispatchModeOptions(),
 	})
 }
 
-// askAdvanced runs the opt-in advanced section (Q4). Opting in asks every
+// askAdvanced runs the opt-in advanced section (Q2). Opting in asks every
 // advanced question — including keys sitting at their built-in default or
 // never set at all — so first-time overrides are settable through the wizard.
 // Enter keeps each key's current effective value, so an all-Enter pass writes
-// nothing. The sparse agent.profiles keys have no built-in value; their empty
-// current renders as the role's depth-correct inherit indication (operator is
-// a session-depth role, review a workers-depth role).
+// nothing.
 func (w *setupWizard) askAdvanced() {
-	if !w.confirm("Q4: Configure advanced options (agent.profiles.operator/review, dispatch.column_width, dispatch.reap_done)?", false) {
+	if !w.confirm("Q2: Configure advanced options (dispatch.column_width, dispatch.reap_done)?", false) {
 		return
 	}
-	clis := w.cliOptions()
 	questions := []wizardQuestion{
-		{key: "agent.profiles.operator.cli", text: "agent.profiles.operator.cli — CLI override for the operator role.", options: clis, inheritAs: "(inherit agent.session)"},
-		{key: "agent.profiles.review.cli", text: "agent.profiles.review.cli — CLI override for the review role.", options: clis, inheritAs: "(inherit agent.workers)"},
 		{key: "dispatch.column_width", text: "dispatch.column_width — pane-worker column width, in percent of the window.", validate: func(s string) bool {
 			n, err := strconv.Atoi(s)
 			return err == nil && n >= config.MinDispatchColumnWidth && n <= config.MaxDispatchColumnWidth
@@ -503,7 +443,7 @@ func (w *setupWizard) diffAndWrite() error {
 func (w *setupWizard) writeOne(c wizardAnswer) error {
 	out := w.cmd.OutOrStdout()
 	layers, _ := loadReadLayers() // one load per write, shared with the shadow notice; fail-open
-	if err := validateSetValue(c.key, c.answer, layers); err != nil {
+	if err := validateSetValue(c.key, c.answer); err != nil {
 		return err
 	}
 	var result configupgrade.Result

@@ -163,8 +163,8 @@ func TestBatchSwitchCmd_Structure(t *testing.T) {
 	if cmd.Flags().Lookup("quiet") == nil {
 		t.Error("missing --quiet flag")
 	}
-	if cmd.Flags().Lookup("workers") == nil {
-		t.Error("missing --workers flag")
+	if cmd.Flags().Lookup("workers") != nil {
+		t.Error("--workers was removed with fab's agent config; gig chooses worker agents")
 	}
 	if cmd.Flags().ShorthandLookup("q") == nil {
 		t.Error("missing -q shorthand for --quiet")

@@ -538,13 +538,13 @@ func validatePane(answer gig.Answer, server, stage string) *paneFallback {
 }
 
 func nativeDispatchError(stage, cli string) error {
-	return fmt.Errorf("stage %q resolves to native mode for CLI %q, but `fab dispatch` cannot launch the native Agent-tool adapter; re-run `fab agent %s -o yaml` and dispatch natively when the `dispatch:` key is absent",
+	return fmt.Errorf("stage %q resolves to native mode for CLI %q, but `fab dispatch` cannot launch the native Agent-tool adapter; re-run `fab dispatch resolve %s -o yaml` and dispatch natively when the `dispatch:` key is absent",
 		stage, cli, stage)
 }
 
 // modeCommand composes the launch command for the final mode from gig's answer:
 // pane opens an interactive SESSION with the quoted `start` argv (the same
-// command `fab agent` prints, so pane mode needs no extra definition field);
+// command `fab dispatch resolve` reports, so pane mode needs no extra definition field);
 // headless runs ONE task with the quoted `run` argv plus prompt delivery per the
 // answer's prompt mode. gig's env rides as a prefix. The two commands are
 // deliberately NOT merged and never fall back to each other (they are different

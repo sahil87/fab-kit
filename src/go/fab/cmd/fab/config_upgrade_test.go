@@ -90,7 +90,7 @@ func TestConfigUpgradeSystem_CommandModesAndEffectiveValue(t *testing.T) {
 	fabRoot := setupInitRepo(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	systemPath := filepath.Join(home, ".fab-kit", "config.yaml")
+	systemPath := filepath.Join(home, ".config", "fab-kit", "config.yaml")
 	projectPath := filepath.Join(fabRoot, "project", "config.yaml")
 	projectBefore := "project:\n    name: untouched\n# project sentinel\n"
 	if err := os.WriteFile(projectPath, []byte(projectBefore), 0o644); err != nil {
@@ -99,7 +99,7 @@ func TestConfigUpgradeSystem_CommandModesAndEffectiveValue(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(systemPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	legacy := "# work laptop only\nagent:\n  workers: codex # keep exact\n"
+	legacy := "# work laptop only\ndispatch:\n  mode: pane # keep exact\n"
 	if err := os.WriteFile(systemPath, []byte(legacy), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -110,9 +110,9 @@ func TestConfigUpgradeSystem_CommandModesAndEffectiveValue(t *testing.T) {
 		var out strings.Builder
 		cmd.SetOut(&out)
 		cmd.SetErr(&out)
-		cmd.SetArgs([]string{"show", "agent.workers"})
+		cmd.SetArgs([]string{"show", "dispatch.mode"})
 		if err := cmd.Execute(); err != nil {
-			t.Fatalf("config show agent.workers: %v", err)
+			t.Fatalf("config show dispatch.mode: %v", err)
 		}
 		return out.String()
 	}
@@ -135,7 +135,7 @@ func TestConfigUpgradeSystem_CommandModesAndEffectiveValue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(written), "# work laptop only\nagent:\n  workers: codex # keep exact") {
+	if !strings.Contains(string(written), "# work laptop only\ndispatch:\n  mode: pane # keep exact") {
 		t.Fatalf("system upgrade did not preserve live bytes and comment:\n%s", written)
 	}
 
@@ -166,7 +166,7 @@ func TestConfigUpgradeAll_ReportsBothLayersAndRejectsContradictoryModes(t *testi
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	projectPath := filepath.Join(fabRoot, "project", "config.yaml")
-	systemPath := filepath.Join(home, ".fab-kit", "config.yaml")
+	systemPath := filepath.Join(home, ".config", "fab-kit", "config.yaml")
 	if err := os.WriteFile(projectPath, []byte("project:\n    name: t\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestConfigInitSystemAndUpgradeShareCanonicalRender(t *testing.T) {
 	if _, err := runConfigUpgrade(t, "--system"); err != nil {
 		t.Fatalf("system upgrade on missing file: %v", err)
 	}
-	got, err := os.ReadFile(filepath.Join(home, ".fab-kit", "config.yaml"))
+	got, err := os.ReadFile(filepath.Join(home, ".config", "fab-kit", "config.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,11 +277,10 @@ func TestConfigInitProjectCommand(t *testing.T) {
 			t.Errorf("generated config missing %q:\n%s", want, got)
 		}
 	}
-	// agent.profiles must NOT be pinned live (presence=intent) — the only `agent:`
-	// mention allowed is the commented fence scaffold.
+	// No retired agent key may be pinned live (presence=intent).
 	for _, ln := range strings.Split(got, "\n") {
 		if strings.HasPrefix(ln, "agent:") {
-			t.Error("init --project must not pin agent.profiles live")
+			t.Error("init --project must not pin a retired agent key live")
 		}
 	}
 

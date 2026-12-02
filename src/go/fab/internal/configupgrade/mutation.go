@@ -11,7 +11,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/atomicfile"
-	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/configref"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/configscope"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/configvalue"
@@ -22,14 +21,23 @@ import (
 // YAML file only; the dotted command grammar remains canonical and unquoted.
 var liveKeyLineRe = regexp.MustCompile(`^( *)((?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')|(?:[^ \t:#"'\\][^ \t:"'\\]*)):(.*)$`)
 
-// SystemScaffoldHeader is the canonical header for ~/.fab-kit/config.yaml. It
+// SystemScaffoldHeader is the canonical header for ~/.config/fab-kit/config.yaml. It
 // is rendered INSIDE the managed fence (as the head of the system target's
 // FencePreamble) — the region above the fence is exclusively the user's: live
 // keys and their own comments. No code path writes this text above the fence,
 // so an edited or deleted above-fence copy can never be duplicated by a
 // freshly installed pristine one. The "this scaffold is regenerated" claim
 // lives once, in the fence prose right below this header (fenceHeaderComment).
-const SystemScaffoldHeader = `# ~/.fab-kit/config.yaml — system-level fab config (all repos on this machine).
+const SystemScaffoldHeader = `# ~/.config/fab-kit/config.yaml — system-level fab config (all repos on this machine).
+# Resolves ABOVE any project's fab/project/config.yaml (and below environment
+# overrides), so a preference set here beats a repo's committed suggestion. Only
+# preference-class fields (scope: system/both) are honored here; a project-scoped
+# field placed in this file is ignored with a warning.`
+
+// priorSystemScaffoldHeader is the header emitted before the machine config moved
+// to ~/.config/fab-kit/ (identical to SystemScaffoldHeader but for the path). A
+// paragraph equal to it above the fence is generated text and is replaced.
+const priorSystemScaffoldHeader = `# ~/.fab-kit/config.yaml — system-level fab config (all repos on this machine).
 # Resolves ABOVE any project's fab/project/config.yaml (and below environment
 # overrides), so a preference set here beats a repo's committed suggestion. Only
 # preference-class fields (scope: system/both) are honored here; a project-scoped
@@ -54,7 +62,6 @@ const legacySystemScaffoldHeader = `# ~/.fab-kit/config.yaml — system-level fa
 // renderMutation; it never marshals the whole document or performs Upgrade-only
 // reconciliation of unrelated keys.
 func Set(path, key, rawValue, kitVersion string) (Result, error) {
-	key, _ = config.CanonicalKey(key) // deprecated spellings write/remove the canonical key
 	match, ok, err := configref.ResolveKey(key)
 	if err != nil {
 		return Result{}, err
@@ -86,9 +93,6 @@ func Set(path, key, rawValue, kitVersion string) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("setting config key %q: %w", key, err)
 	}
-	if mutated, err = dropTwinPath(mutated, key); err != nil {
-		return Result{}, fmt.Errorf("setting config key %q: %w", key, err)
-	}
 	rendered, report := renderMutation(mutated, parked, fields, ProjectTarget(path), kitVersion)
 	if err := validateYAML(rendered); err != nil {
 		return Result{}, fmt.Errorf("configupgrade: refusing to write %s — setting %q produced invalid YAML (%w); the file was left unchanged", path, key, err)
@@ -100,7 +104,6 @@ func Set(path, key, rawValue, kitVersion string) (Result, error) {
 // That deliberate asymmetry makes unset the repair path for a malformed or
 // wrong-kind override. An absent known path is an exit-zero byte-preserving no-op.
 func Unset(path, key, kitVersion string) (Result, error) {
-	key, _ = config.CanonicalKey(key) // deprecated spellings write/remove the canonical key
 	if _, ok, err := configref.ResolveKey(key); err != nil {
 		return Result{}, err
 	} else if !ok {
@@ -116,7 +119,7 @@ func Unset(path, key, kitVersion string) (Result, error) {
 		return Result{}, err
 	}
 	live, parked := mutationLiveArea(original)
-	mutated, changed, err := unsetBothSpellings(live, key)
+	mutated, changed, err := unsetLivePath(live, key)
 	if err != nil {
 		return Result{}, fmt.Errorf("unsetting config key %q: %w", key, err)
 	}
@@ -133,7 +136,6 @@ func Unset(path, key, kitVersion string) (Result, error) {
 // SetSystem writes one system-visible override above the managed system fence.
 // A missing file is created with the canonical fence-owned system header inside its fence.
 func SetSystem(path, key, rawValue, kitVersion string) (Result, error) {
-	key, _ = config.CanonicalKey(key) // deprecated spellings write/remove the canonical key
 	match, ok, err := configref.ResolveKey(key)
 	if err != nil {
 		return Result{}, err
@@ -142,7 +144,7 @@ func SetSystem(path, key, rawValue, kitVersion string) (Result, error) {
 		return Result{}, fmt.Errorf("unknown config key %q — run `fab config explain %s` to inspect valid keys", key, key)
 	}
 	if match.Field.Scope != configscope.ScopeSystem && match.Field.Scope != configscope.ScopeBoth {
-		return Result{}, fmt.Errorf("config key %q has project scope and cannot be set in ~/.fab-kit/config.yaml", key)
+		return Result{}, fmt.Errorf("config key %q has project scope and cannot be set in ~/.config/fab-kit/config.yaml", key)
 	}
 	value, err := parseSetScalar(key, match, rawValue)
 	if err != nil {
@@ -168,9 +170,6 @@ func SetSystem(path, key, rawValue, kitVersion string) (Result, error) {
 	live = ensureRegistryMaterialization(live, key, match.Owner)
 	mutated, _, err := setLivePath(live, key, value.Text)
 	if err != nil {
-		return Result{}, fmt.Errorf("setting system config key %q: %w", key, err)
-	}
-	if mutated, err = dropTwinPath(mutated, key); err != nil {
 		return Result{}, fmt.Errorf("setting system config key %q: %w", key, err)
 	}
 	rendered, report := renderMutation(mutated, parked, fields, target, kitVersion)
@@ -249,7 +248,6 @@ func scalarKind(kind configvalue.Kind) bool {
 // UnsetSystem removes one system-visible override. Like project Unset it does
 // not parse the current value first, so it can repair a malformed override.
 func UnsetSystem(path, key, kitVersion string) (Result, error) {
-	key, _ = config.CanonicalKey(key) // deprecated spellings write/remove the canonical key
 	match, ok, err := configref.ResolveKey(key)
 	if err != nil {
 		return Result{}, err
@@ -258,7 +256,7 @@ func UnsetSystem(path, key, kitVersion string) (Result, error) {
 		return Result{}, fmt.Errorf("unknown config key %q — run `fab config explain %s` to inspect valid keys", key, key)
 	}
 	if match.Field.Scope != configscope.ScopeSystem && match.Field.Scope != configscope.ScopeBoth {
-		return Result{}, fmt.Errorf("config key %q has project scope and cannot be unset in ~/.fab-kit/config.yaml", key)
+		return Result{}, fmt.Errorf("config key %q has project scope and cannot be unset in ~/.config/fab-kit/config.yaml", key)
 	}
 	original, exists, err := readFile(path)
 	if err != nil {
@@ -274,7 +272,7 @@ func UnsetSystem(path, key, kitVersion string) (Result, error) {
 	target := SystemTarget(path)
 	live, parked := mutationLiveArea(original)
 	live = normalizeTargetPreamble(live, fields, target)
-	mutated, changed, err := unsetBothSpellings(live, key)
+	mutated, changed, err := unsetLivePath(live, key)
 	if err != nil {
 		return Result{}, fmt.Errorf("unsetting system config key %q: %w", key, err)
 	}
@@ -289,39 +287,6 @@ func UnsetSystem(path, key, kitVersion string) (Result, error) {
 		return Result{}, fmt.Errorf("configupgrade: writing %s: %w", path, err)
 	}
 	return Result{Changed: true, Report: report}, nil
-}
-
-// dropTwinPath removes the other spelling of key (the pre-2.31 `providers…` /
-// `.provider` twin of a canonical `clis…` / `.cli` key) from the live area, so a
-// file holds one spelling after a set. A key with no twin, or a twin that is not
-// live, leaves the document untouched.
-func dropTwinPath(live, key string) (string, error) {
-	for _, twin := range config.TwinKeys(key) {
-		var err error
-		if live, _, err = unsetLivePath(live, twin); err != nil {
-			return "", err
-		}
-	}
-	return live, nil
-}
-
-// unsetBothSpellings removes key AND its deprecated/canonical twins from the live
-// area and reports whether any was live. Unsetting only one spelling while another
-// stays live would silently leave the override in effect, since the resolver reads
-// every spelling.
-func unsetBothSpellings(live, key string) (string, bool, error) {
-	mutated, changed, err := unsetLivePath(live, key)
-	if err != nil {
-		return "", false, err
-	}
-	for _, twin := range config.TwinKeys(key) {
-		var twinChanged bool
-		if mutated, twinChanged, err = unsetLivePath(mutated, twin); err != nil {
-			return "", false, err
-		}
-		changed = changed || twinChanged
-	}
-	return mutated, changed, nil
 }
 
 func mutationLiveArea(original string) (string, []string) {

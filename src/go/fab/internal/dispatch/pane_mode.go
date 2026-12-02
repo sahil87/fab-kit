@@ -121,7 +121,7 @@ func NativeAvailabilityFor(capability, hasNativeModel bool) NativeAvailability {
 // paneFlag and headlessFlag are mutually exclusive at the cobra layer, so rung 1
 // preceding rung 2 is a tie-break that can never be reached in practice.
 //
-// tmux is caller-supplied availability: resolve-agent uses $TMUX
+// tmux is caller-supplied availability: `fab dispatch resolve` uses $TMUX
 // presence, while dispatch start replaces it with a real reachability result
 // before launching. Native availability is likewise caller-computed from CLI
 // capability and the resolved model. That keeps environment/probe I/O outside this

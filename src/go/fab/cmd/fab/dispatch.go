@@ -10,7 +10,7 @@ import (
 )
 
 // dispatchCmd is the parent of the stage-worker process-manager command family:
-// `fab dispatch <start|open|ready|deliver|restart|status|wait|logs|kill|reap|clean>
+// `fab dispatch <resolve|start|open|ready|deliver|restart|status|wait|logs|kill|reap|clean>
 // [args...]`. It is the CLI adapter for cross-harness stage dispatch, in two launch
 // modes — a detached headless process or an interactive tmux pane.
 //
@@ -37,7 +37,9 @@ func dispatchCmd() *cobra.Command {
 		Use:   "dispatch",
 		Short: "Process manager for CLI-dispatched pipeline stages (headless or tmux-pane worker)",
 		Long: "Process manager for CLI-dispatched stage workers:\n" +
-			"start/open/ready/deliver/restart/status/wait/logs/kill/reap/clean.\n\n" +
+			"resolve/start/open/ready/deliver/restart/status/wait/logs/kill/reap/clean.\n\n" +
+			"`resolve` is the pure query that decides HOW a stage dispatches: gig's agent answer\n" +
+			"plus the rung (native, pane or headless) fab chooses for it.\n\n" +
 			"The two launch modes have separate entries. `start` launches a detached\n" +
 			"HEADLESS worker with the prompt on stdin. PANE mode takes three steps —\n" +
 			"`open` spawns the pane without a prompt, `ready` probes whether it can accept\n" +
@@ -53,6 +55,7 @@ func dispatchCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(
+		dispatchResolveCmd(),
 		dispatchStartCmd(),
 		dispatchOpenCmd(),
 		dispatchReadyCmd(),

@@ -20,7 +20,7 @@ func paneOpenCmd() *cobra.Command {
 		Use:   "open --cli <name>",
 		Short: "Spawn a CLI's interactive command in a tmux pane (no dispatch record)",
 		Long: "Ask gig for the agent that plays --role with the CLI pinned\n" +
-			"(`gig who <role> --cli <name>`, as `fab agent --cli` does), and spawn gig's\n" +
+			"(`gig who <role> --cli <name>`), and spawn gig's\n" +
 			"quoted `start` command in a tmux pane. The new pane's id\n" +
 			"is printed on stdout (plus the socket label when --server is non-default).\n\n" +
 			"When run from inside a tmux pane ($TMUX_PANE set, no --server) the spawn is a\n" +
@@ -35,7 +35,7 @@ func paneOpenCmd() *cobra.Command {
 			"Exit codes: 0 spawned; 1 resolution/operational failure (gig's error, no\n" +
 			"start command in the CLI's gig definition); 3 tmux failure (unreachable server, failed spawn).",
 		Example: `  fab pane open --cli kimi
-  fab pane open --cli claude --role fast -c /path/to/repo
+  fab pane open --cli claude --role quick -c /path/to/repo
   fab pane open --cli kimi --server work --json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -50,7 +50,7 @@ func paneOpenCmd() *cobra.Command {
 		},
 	}
 	addCLIFlag(cmd, &cli, &provider, "CLI whose gig `start` command is spawned (required)")
-	cmd.Flags().StringVar(&role, "role", agent.RoleDefault, "role whose model/effort gig fills in (a stage, gig role or one-release alias)")
+	cmd.Flags().StringVar(&role, "role", agent.GigRoleSession, "role whose model/effort gig fills in (a pipeline stage or one of gig's roles: session, worker, review, quick)")
 	cmd.Flags().StringVarP(&dir, "cwd", "c", "", "working directory for the new pane (default: current directory)")
 	cmd.Flags().BoolVar(&jsonFlag, "json", false, "Emit structured JSON output")
 	// --cli is required, but not through cobra's MarkFlagRequired: that would
@@ -88,7 +88,11 @@ func runPaneOpen(cmd *cobra.Command, cli, role, dir string, jsonFlag bool) error
 	if err != nil {
 		return err
 	}
-	role, _ = agent.GigRole(role)
+	gigRole, _, ok := agent.GigRole(role)
+	if !ok {
+		return fmt.Errorf("unknown --role %q — valid %s", role, agent.SelectorHelp())
+	}
+	role = gigRole
 	answer, err := gigClientFor(cmd, "").Who(absDir, role, gig.Overrides{CLI: cli, CLISet: true})
 	if err != nil {
 		return err

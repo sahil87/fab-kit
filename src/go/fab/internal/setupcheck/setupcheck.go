@@ -27,7 +27,6 @@ import (
 	"strings"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
-	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/shellparse"
 )
@@ -89,9 +88,8 @@ type CLIProbe struct {
 	// executable — agy/kimi, never sh). Missing is the subset not on PATH.
 	Executables []string
 	Missing     []string
-	// Configured reports whether any role resolves to this CLI (a depth
-	// knob or an agent.profiles.<role>.cli names it) — the line between a
-	// Fail (configured but unrunnable) and an Info (inert built-in) finding.
+	// Configured reports whether a gig role resolves to this CLI — always true for a
+	// probed CLI, since the roster is exactly the CLIs the shipped roles resolve to.
 	Configured bool
 }
 
@@ -164,60 +162,39 @@ func LeadingExecutable(command string) string {
 	}
 }
 
-// ProbeCLIs builds the CLI roster for the effective config: every
-// resolvable CLI (built-ins ∪ project/system CLIs) with its declared
-// capabilities and binary presence, plus a finding per CLI whose
-// executables are missing — Fail when a role resolves to it (dispatch would
-// break mid-pipeline), Info when it is an inert built-in nobody named. A
-// configured-and-present CLI earns an OK finding, so the report shows the
-// positive check alongside the roster table.
-func ProbeCLIs(cfg *config.Config, lookPath LookPathFunc) ([]CLIProbe, []Finding) {
+// ProbeCLIs builds the CLI roster: every CLI gig resolves a shipped role to
+// (presets, hooks and repo files included — gig answers it), with its capabilities
+// and binary presence, plus a finding per CLI: Fail when a role resolves to a CLI
+// whose executables are missing (dispatch would break mid-pipeline), OK when it is
+// present. gig missing yields the Claude Code fallback roster. A CLI no role
+// resolves to is not probed — which CLIs exist is gig's to say (`gig clis`).
+func ProbeCLIs(lookPath LookPathFunc) ([]CLIProbe, []Finding) {
 	configured := gigResolvedCLIs()
+	names := make([]string, 0, len(configured))
+	for name := range configured {
+		names = append(names, name)
+	}
+	sort.Strings(names)
 
 	var probes []CLIProbe
 	var findings []Finding
-	add := func(p CLIProbe, exes []string) {
-		p.Configured = configured[p.Name].roles != ""
-		for _, exe := range uniqueNonEmpty(exes) {
+	for _, name := range names {
+		c := configured[name]
+		p := CLIProbe{
+			Name:        name,
+			Interactive: len(c.start) > 0,
+			Headless:    c.canRun,
+			Native:      c.native,
+			Configured:  true,
+		}
+		for _, exe := range uniqueNonEmpty([]string{firstWord(c.start), firstWord(c.run)}) {
 			p.Executables = append(p.Executables, exe)
 			if _, err := lookPath(exe); err != nil {
 				p.Missing = append(p.Missing, exe)
 			}
 		}
 		probes = append(probes, p)
-		findings = append(findings, cliFindings(p, configured[p.Name].roles)...)
-	}
-
-	inTable := make(map[string]bool)
-	for _, name := range agent.CLINames(cfg) {
-		inTable[name] = true
-		prov, _ := agent.ResolveCLI(cfg, name)
-		add(CLIProbe{
-			Name:        name,
-			Interactive: prov.InteractiveCommand != "",
-			Headless:    prov.HeadlessCommand != "",
-			Native:      prov.Native,
-		}, []string{LeadingExecutable(prov.InteractiveCommand), LeadingExecutable(prov.HeadlessCommand)})
-	}
-
-	// A CLI only gig defines (~/.config/gig/clis/<name>.yaml) that a role resolves
-	// to is absent from fab's legacy table; add it from gig's answer so its
-	// missing binary is still flagged.
-	var gigOnly []string
-	for name := range configured {
-		if !inTable[name] {
-			gigOnly = append(gigOnly, name)
-		}
-	}
-	sort.Strings(gigOnly)
-	for _, name := range gigOnly {
-		c := configured[name]
-		add(CLIProbe{
-			Name:        name,
-			Interactive: len(c.start) > 0,
-			Headless:    c.canRun,
-			Native:      c.native,
-		}, []string{firstWord(c.start), firstWord(c.run)})
+		findings = append(findings, cliFindings(p, c.roles)...)
 	}
 	return probes, findings
 }
@@ -287,7 +264,7 @@ type resolvedCLI struct {
 
 // gigResolvedCLIs maps each CLI gig resolves a shipped role to → its roles and
 // capabilities. It is the RESOLVED view — presets, hooks and repo files included
-// — because gig answers it; the retired agent.* and clis keys play no part. A
+// — because gig answers it; fab's retired agent keys play no part. A
 // role gig cannot answer is skipped.
 func gigResolvedCLIs() map[string]resolvedCLI {
 	client := gig.Client{Stderr: io.Discard}

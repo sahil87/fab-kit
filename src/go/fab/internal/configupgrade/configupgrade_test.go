@@ -7,6 +7,7 @@ package configupgrade
 // nor these (which assert behavior, not bytes).
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,7 +17,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/configref"
 )
@@ -41,12 +41,11 @@ func TestRender_AppendsFenceToLegacyFile(t *testing.T) {
     name: fab-kit
     description: FAB Kit
 
-# pin review to fable — sonnet missed doc-claim regressions
-agent:
-    tiers:
-        review:
-            model: claude-fable-5
-            effort: xhigh
+# run the full suite before review
+stage_hooks:
+    review:
+        pre: make test
+        post: make lint
 `
 	out, _ := render(legacy, fields, ProjectTarget(""), "2.15.0")
 
@@ -75,55 +74,46 @@ agent:
 
 // TestRender_FenceOmitsOverriddenFields: a field the user has overridden live above
 // the fence is NOT re-advertised inside the fence (it shows what you could override
-// but haven't). agent.profiles is live here, and it shares the `agent:` top-level key
-// with the two advertised depth knobs, so the fence must not scaffold `agent:` at all.
+// but haven't). dispatch.reap_done is live here, and it shares the `dispatch:`
+// top-level key with the other advertised dispatch knobs, so the project fence must
+// not scaffold `dispatch:` at all.
 func TestRender_FenceOmitsOverriddenFields(t *testing.T) {
 	fields := fieldsForTest(t)
-	src := `agent:
-    profiles:
-        review:
-            model: claude-fable-5
+	src := `dispatch:
+    reap_done: false
 `
 	out, _ := render(src, fields, ProjectTarget(""), "2.15.0")
 
 	_, fenceBody, _ := sliceFence(t, out)
-	if strings.Contains(fenceBody, "agent:") {
-		t.Errorf("fence must omit the already-overridden agent field.\n--- fence ---\n%s", fenceBody)
+	if strings.Contains(fenceBody, "# dispatch:") {
+		t.Errorf("fence must omit the already-overridden dispatch field.\n--- fence ---\n%s", fenceBody)
 	}
 	// But an un-overridden advertise field IS scaffolded (fully commented).
-	if !strings.Contains(fenceBody, "# dispatch:") {
-		t.Errorf("fence must advertise the un-overridden dispatch field.\n--- fence ---\n%s", fenceBody)
+	if !strings.Contains(fenceBody, "# test_paths:") {
+		t.Errorf("fence must advertise the un-overridden test_paths field.\n--- fence ---\n%s", fenceBody)
 	}
 }
 
-// TestRender_FenceDemotesAgentMachinery pins the 260806-j9nh fence-slimming
-// requirement: the advertised agent surface is exactly the two depth knobs, so an
-// un-overridden project's fence carries `agent: session/workers` and NO `clis:`
-// or `agent.profiles` scaffold. Those rows keep their registry entries and their
-// `fab config explain` segments — they are demoted from the per-project fence
-// only.
-func TestRender_FenceDemotesAgentMachinery(t *testing.T) {
+// TestRender_FenceHasNoAgentBlock: fab's agent keys are gone (gig owns agent
+// choice), so a project's regenerated fence advertises none of them — only the
+// surviving keys such as dispatch.*.
+func TestRender_FenceHasNoAgentBlock(t *testing.T) {
 	fields := fieldsForTest(t)
 	out, _ := render("", fields, ProjectTarget(""), "2.15.0")
 	_, fenceBody, _ := sliceFence(t, out)
 
-	for _, want := range []string{"agent.session", "agent.workers"} {
-		if !strings.Contains(fenceBody, want) {
-			t.Errorf("fence must advertise %q.\n--- fence ---\n%s", want, fenceBody)
+	for _, absent := range []string{"agent.session", "agent.workers", "agent.profiles", "agent_presets", "# clis:", "# agent:"} {
+		if strings.Contains(fenceBody, absent) {
+			t.Errorf("fence must not mention retired %q.\n--- fence ---\n%s", absent, fenceBody)
 		}
 	}
-	// The machinery keys must not be SCAFFOLDED. Their segments open with a
-	// `# clis:` / `#   profiles:` block line, which is what a scaffold looks
-	// like; the knob segment's prose may still NAME them in a pointer line.
-	for _, absent := range []string{"# clis:", "#   profiles:"} {
-		if strings.Contains(fenceBody, absent) {
-			t.Errorf("fence must not scaffold %q (demoted to advertise:false).\n--- fence ---\n%s", absent, fenceBody)
-		}
+	if !strings.Contains(fenceBody, "dispatch.mode") {
+		t.Errorf("fence must still advertise dispatch.mode.\n--- fence ---\n%s", fenceBody)
 	}
 }
 
 // TestRender_FenceFullyComments the C-field scaffold, INCLUDING parent keys — a
-// live `agent:` over comment-only children is the `agent: null` masher bug the
+// live `dispatch:` over comment-only children is the `dispatch: null` masher bug the
 // fence design exists to prevent. Every non-blank line inside the fence body is a
 // comment.
 func TestRender_FenceFullyComments(t *testing.T) {
@@ -139,16 +129,16 @@ func TestRender_FenceFullyComments(t *testing.T) {
 			t.Errorf("fence body must be fully commented; found live line %q", ln)
 		}
 	}
-	// A parent key must appear only in commented form (never a live `clis:`).
-	if strings.Contains(fenceBody, "\nclis:") {
-		t.Error("fence must not carry a LIVE clis: parent key (must be commented)")
+	// A parent key must appear only in commented form (never a live `dispatch:`).
+	if strings.Contains(fenceBody, "\ndispatch:") {
+		t.Error("fence must not carry a LIVE dispatch: parent key (must be commented)")
 	}
 }
 
 // TestCommentOutSegment_MarkersAtColumnZero: EVERY non-blank line of a commented
 // segment carries its comment marker at column 0 — the alignment defect. A
-// deliberately-commented CONTENT line (an indented `#`, e.g. the agent block's
-// `  # profiles:` example lines) must gain the fence-level
+// deliberately-commented CONTENT line (an indented `#`, e.g. a block's
+// `  # linear_workspace:` example line) must gain the fence-level
 // `# ` prefix like any live line; only a line whose `#` is ALREADY at column 0 is
 // fence-level prose and is left as-is.
 func TestCommentOutSegment_MarkersAtColumnZero(t *testing.T) {
@@ -174,8 +164,8 @@ func TestCommentOutSegment_MarkersAtColumnZero(t *testing.T) {
 // TestCommentOutSegment_ShippedRegistryAlignment: over the SHIPPED registry, every
 // non-blank line of every commented segment starts with `#` at column 0 — the
 // property the fence's visual alignment rests on. The guard that a new registry row
-// carrying deliberately-commented content (the agent block's commented
-// agent.profiles example lines) cannot reintroduce a ragged fence.
+// carrying deliberately-commented content (a block's commented
+// example lines) cannot reintroduce a ragged fence.
 // Both renderings are walked: the long Segment (explain) and the file-bound
 // ShortSegment (fence/scaffold/materializer, 260809-wll4 R6/R7).
 func TestCommentOutSegment_ShippedRegistryAlignment(t *testing.T) {
@@ -197,10 +187,9 @@ func TestCommentOutSegment_ShippedRegistryAlignment(t *testing.T) {
 }
 
 // TestCommentOutSegment_BlockStripRestoresSegment: the reverse operation
-// `configref.clisSegment`'s prose promises — "strip the leading '# ' from every
+// the segments' prose promises — "strip the leading '# ' from every
 // line of a block" — restores the segment's YAML block BYTE-EXACTLY, so a user who
-// uncomments a whole block gets valid YAML (the CLIs block restores to all
-// four built-in CLI blocks LIVE at their original indent). Verified over the
+// uncomments a whole block gets valid YAML. Verified over the
 // shipped registry; the fence-level prose lines (already column-0) are unchanged by
 // the commenting and so are not part of the strip. Both renderings are walked:
 // the long Segment (explain) and the file-bound ShortSegment (260809-wll4 R6/R7).
@@ -263,12 +252,11 @@ legacy_mode: true
 // field is preserved byte-for-byte (outside the fence is the user's).
 func TestRender_PreservesUserCommentOnLiveField(t *testing.T) {
 	fields := fieldsForTest(t)
-	comment := "# pin review to fable — sonnet missed doc-claim regressions"
+	comment := "# run the full suite before review"
 	src := comment + `
-agent:
-    tiers:
-        review:
-            model: claude-fable-5
+stage_hooks:
+    review:
+        pre: make test
 `
 	out, _ := render(src, fields, ProjectTarget(""), "2.15.0")
 	if !strings.Contains(out, comment) {
@@ -356,62 +344,23 @@ func TestRender_InteriorColumn0CommentInLiveBlock(t *testing.T) {
 
 // TestRender_BHygieneFlagsEqualsDefault (SF-d): a live field whose value equals the
 // built-in default is flagged in the advisory report — but never removed
-// (presence=intent). Uses CLIs, whose default is fab-kit's FOUR built-in
-// CLIs (claude's session command; the non-claude command pairs) — so the live
-// fixture must restate all four to be an equals-default case.
+// (presence=intent). dispatch.mode's built-in default is config.DefaultDispatchMode.
 func TestRender_BHygieneFlagsEqualsDefault(t *testing.T) {
 	fields := fieldsForTest(t)
-	// Most built-ins ship per-role fills (260806-ywkx), so an equals-default
-	// fixture must restate every one. They are DERIVED from agent.ResolveCLI
-	// rather than typed out, so a model bump does not turn this into a false
-	// negative that silently stops exercising the equals-default path — and a fill
-	// added to any CLI is picked up here automatically.
-	src := "clis:\n"
-	for _, name := range agent.CLINames(nil) {
-		prov, _ := agent.ResolveCLI(nil, name)
-		src += "    " + name + ":\n"
-		// Single-quoted with interior quotes DOUBLED: the nested-shell dispatch
-		// commands (`sh -c '… -p "$(cat)"'`) contain single quotes, and naive
-		// wrapping would close the scalar early and make this fixture unparseable.
-		// The rule has one owner — configref, the renderer this fixture mirrors.
-		if prov.InteractiveCommand != "" {
-			src += "        interactive_command: " + configref.YAMLSingleQuoted(prov.InteractiveCommand) + "\n"
-		}
-		if prov.HeadlessCommand != "" {
-			src += "        headless_command: " + configref.YAMLSingleQuoted(prov.HeadlessCommand) + "\n"
-		}
-		if prov.Native {
-			src += "        native: true\n"
-		}
-		if len(prov.Profiles) == 0 {
-			continue
-		}
-		src += "        profiles:\n"
-		for _, role := range agent.RoleNames() {
-			fill, ok := prov.Profiles[role]
-			if !ok {
-				continue
-			}
-			// Render only the fields the fill carries — a sparse effort-only entry
-			// or a model-only one must round-trip as itself, not gain an empty key.
-			var set []string
-			if fill.Model != "" {
-				set = append(set, "model: "+fill.Model)
-			}
-			if fill.Effort != "" {
-				set = append(set, "effort: "+fill.Effort)
-			}
-			src += "            " + role + ": { " + strings.Join(set, ", ") + " }\n"
-		}
-	}
+	// The comparison is per top-level key, so the live block restates every dispatch
+	// default (derived from the config symbols, so a default bump cannot turn this
+	// into a silent false negative).
+	src := fmt.Sprintf("dispatch:\n    mode: %s\n    column_width: %d\n    min_cols: %d\n    min_rows: %d\n    reap_done: %t\n",
+		config.DefaultDispatchMode, config.DefaultDispatchColumnWidth, config.DefaultDispatchMinCols,
+		config.DefaultDispatchMinRows, config.DefaultDispatchReapDone)
 	out, report := render(src, fields, ProjectTarget(""), "2.15.0")
 
-	if !strings.Contains(out, "clis:") {
-		t.Error("the live CLIs field must be kept (presence=intent — never auto-removed)")
+	if !strings.Contains(out, "dispatch:") {
+		t.Error("the live dispatch field must be kept (presence=intent — never auto-removed)")
 	}
 	joined := strings.Join(report, "\n")
-	if !strings.Contains(joined, "clis") || !strings.Contains(joined, "equals the current default") {
-		t.Errorf("B-hygiene must flag providers==default, got %v", report)
+	if !strings.Contains(joined, "dispatch") || !strings.Contains(joined, "equals the current default") {
+		t.Errorf("B-hygiene must flag dispatch.mode==default, got %v", report)
 	}
 }
 
@@ -419,7 +368,7 @@ func TestRender_BHygieneFlagsEqualsDefault(t *testing.T) {
 // flagged (no false positive).
 func TestRender_BHygieneSilentOnRealOverride(t *testing.T) {
 	fields := fieldsForTest(t)
-	src := "clis:\n    claude:\n        interactive_command: 'my-custom-agent --flag'\n"
+	src := "dispatch:\n    mode: headless\n"
 	_, report := render(src, fields, ProjectTarget(""), "2.15.0")
 	if strings.Contains(strings.Join(report, "\n"), "equals the current default") {
 		t.Errorf("a real override must not be flagged as equals-default, got %v", report)
@@ -796,28 +745,25 @@ func TestRender_FenceAdvertisesDispatchGeometryFloor(t *testing.T) {
 // the discarded k0v3 branch as day-one contracts for the fresh writer.
 
 func TestMutationRegression_BlockFormLeafKeepsSiblings(t *testing.T) {
-	path := writeMutationFixture(t, `agent:
-    profiles:
-        review:
-            cli: claude
-            model: old-model
-            effort: xhigh
+	path := writeMutationFixture(t, `stage_hooks:
+    review:
+        pre: old-hook
+        post: ./lint.sh
 `)
 
-	if _, err := Set(path, "agent.profiles.review.model", "new-model", "test"); err != nil {
+	if _, err := Set(path, "stage_hooks.review.pre", "new-hook", "test"); err != nil {
 		t.Fatalf("Set: %v", err)
 	}
 	got := readMutationFixture(t, path)
 	for _, want := range []string{
-		"cli: claude",
-		"model: new-model",
-		"effort: xhigh",
+		"pre: new-hook",
+		"post: ./lint.sh",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("setting one block-form leaf dropped sibling/content %q\n--- got ---\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "model: old-model") {
+	if strings.Contains(got, "pre: old-hook") {
 		t.Errorf("old leaf value survived the replacement\n--- got ---\n%s", got)
 	}
 }
@@ -900,11 +846,11 @@ func TestMutationRegression_MaterializationKeepsEveryAncestor(t *testing.T) {
 
 func TestMutationRegression_KeyAxisTyposRefuseWithoutWrite(t *testing.T) {
 	for _, key := range []string{
-		"agent.profile.review.model",
+		"stage_hook.review.pre",
 		"dispatch.colum_width",
 	} {
 		t.Run(key, func(t *testing.T) {
-			const original = "agent:\n    workers: claude\n"
+			const original = "project:\n    name: claude\n"
 			path := writeMutationFixture(t, original)
 			if _, err := Set(path, key, "codex", "test"); err == nil {
 				t.Fatalf("Set(%q) succeeded, want unknown-key error", key)
@@ -917,26 +863,26 @@ func TestMutationRegression_KeyAxisTyposRefuseWithoutWrite(t *testing.T) {
 }
 
 func TestMutationRegression_ScalarOnlySetRefusesWithoutWrite(t *testing.T) {
-	const original = "agent:\n    workers: claude\n"
+	const original = "project:\n    name: claude\n"
 	for _, tc := range []struct {
 		name, key, value, want string
 	}{
-		{"structural map key", "agent", "{workers: {bad: kind}}", "scalar leaf"},
+		{"structural map key", "project", "{name: {bad: kind}}", "scalar leaf"},
 		{"structural dispatch key", "dispatch", "{colum_width: 42}", "scalar leaf"},
-		{"nested map key", "agent.profiles.review", "{model: pinned}", "scalar leaf"},
+		{"nested map key", "stage_hooks.review", "{pre: pinned}", "scalar leaf"},
 		{"sequence leaf", "source_paths", "[src/]", "scalar leaf"},
-		{"mapping value", "agent.workers", "{a: b}", "single-line YAML scalar"},
-		{"sequence value", "agent.workers", "[codex]", "single-line YAML scalar"},
-		{"null value", "agent.workers", "null", "single-line YAML scalar"},
-		{"multiline value", "agent.workers", "[codex,\nnext]", "single-line YAML scalar"},
+		{"mapping value", "project.name", "{a: b}", "single-line YAML scalar"},
+		{"sequence value", "project.name", "[codex]", "single-line YAML scalar"},
+		{"null value", "project.name", "null", "single-line YAML scalar"},
+		{"multiline value", "project.name", "[codex,\nnext]", "single-line YAML scalar"},
 		// configvalue.Parse accepts block collections (environment overrides need
 		// them); set refuses them on its own — one-line and multi-line alike.
-		{"block mapping value", "agent.workers", "a: b", "single-line YAML scalar"},
-		{"multiline block mapping value", "agent.workers", "custom:\n  interactive_command: tool", "single-line YAML scalar"},
-		{"block sequence value", "agent.workers", "- codex\n- next", "single-line YAML scalar"},
-		{"block scalar indicator", "agent.workers", "|", "single-line YAML scalar"},
-		{"escaped multiline scalar", "agent.workers", `"codex\nnext"`, "single-line YAML scalar"},
-		{"comment-bearing value", "agent.workers", "codex # note", "must not contain a YAML comment"},
+		{"block mapping value", "project.name", "a: b", "single-line YAML scalar"},
+		{"multiline block mapping value", "project.name", "custom:\n  interactive_command: tool", "single-line YAML scalar"},
+		{"block sequence value", "project.name", "- codex\n- next", "single-line YAML scalar"},
+		{"block scalar indicator", "project.name", "|", "single-line YAML scalar"},
+		{"escaped multiline scalar", "project.name", `"codex\nnext"`, "single-line YAML scalar"},
+		{"comment-bearing value", "project.name", "codex # note", "must not contain a YAML comment"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := writeMutationFixture(t, original)
@@ -953,9 +899,9 @@ func TestMutationRegression_ScalarOnlySetRefusesWithoutWrite(t *testing.T) {
 
 func TestMutationRegression_QuoteHolesRefuseWithoutWrite(t *testing.T) {
 	t.Run("quoted key", func(t *testing.T) {
-		const original = "agent:\n    workers: claude\n"
+		const original = "project:\n    name: claude\n"
 		path := writeMutationFixture(t, original)
-		if _, err := Set(path, `"agent".workers`, "codex", "test"); err == nil {
+		if _, err := Set(path, `"project".name`, "codex", "test"); err == nil {
 			t.Fatal("Set accepted a quoted key")
 		}
 		if got := readMutationFixture(t, path); got != original {
@@ -965,20 +911,20 @@ func TestMutationRegression_QuoteHolesRefuseWithoutWrite(t *testing.T) {
 
 	t.Run("unterminated quoted live value is repairable", func(t *testing.T) {
 		const original = `# keep the file note
-agent:
-    workers: "claude # value data, not a comment
-    session: codex # keep the sibling note
+project:
+    name: "claude # value data, not a comment
+    description: codex # keep the sibling note
 `
 		path := writeMutationFixture(t, original)
-		if _, err := Unset(path, "agent.workers", "test"); err != nil {
+		if _, err := Unset(path, "project.name", "test"); err != nil {
 			t.Fatalf("Unset malformed quoted value: %v", err)
 		}
 
 		got := readMutationFixture(t, path)
 		live := strings.TrimRight(strings.SplitN(got, "# >>> fab reference", 2)[0], "\n")
 		const wantLive = `# keep the file note
-agent:
-    session: codex # keep the sibling note`
+project:
+    description: codex # keep the sibling note`
 		if live != wantLive {
 			t.Fatalf("unset did not remove the unterminated quoted value byte-exactly\n--- got ---\n%s\n--- want ---\n%s", live, wantLive)
 		}
@@ -990,16 +936,15 @@ agent:
 
 func TestMutationRegression_CommentsSurviveSetUnsetAndRepeatIsFrozen(t *testing.T) {
 	const original = `# user: keep the file-level note
-agent:
-    profiles:
-        review:
-            # user: keep the interior note
-            model: old-model # user: keep the inline note
-            effort: xhigh # user: keep the sibling note
+stage_hooks:
+    review:
+        # user: keep the interior note
+        pre: old-hook # user: keep the inline note
+        post: ./lint.sh # user: keep the sibling note
 `
 	path := writeMutationFixture(t, original)
 
-	if _, err := Set(path, "agent.profiles.review.model", "new-model", "test"); err != nil {
+	if _, err := Set(path, "stage_hooks.review.pre", "new-hook", "test"); err != nil {
 		t.Fatalf("first Set: %v", err)
 	}
 	first := readMutationFixture(t, path)
@@ -1014,14 +959,14 @@ agent:
 		}
 	}
 
-	if _, err := Set(path, "agent.profiles.review.model", "new-model", "test"); err != nil {
+	if _, err := Set(path, "stage_hooks.review.pre", "new-hook", "test"); err != nil {
 		t.Fatalf("second Set: %v", err)
 	}
 	if second := readMutationFixture(t, path); second != first {
 		t.Fatalf("setting the same value twice is not byte-identical\n--- first ---\n%s\n--- second ---\n%s", first, second)
 	}
 
-	if _, err := Unset(path, "agent.profiles.review.model", "test"); err != nil {
+	if _, err := Unset(path, "stage_hooks.review.pre", "test"); err != nil {
 		t.Fatalf("Unset: %v", err)
 	}
 	unset := readMutationFixture(t, path)
@@ -1035,7 +980,7 @@ agent:
 			t.Errorf("Unset lost comment %q\n--- got ---\n%s", comment, unset)
 		}
 	}
-	if !strings.Contains(unset, "effort: xhigh") {
+	if !strings.Contains(unset, "post: ./lint.sh") {
 		t.Fatalf("Unset dropped a sibling leaf\n--- got ---\n%s", unset)
 	}
 }
@@ -1045,8 +990,8 @@ agent:
 // above-fence region starts with the live override), with the managed fence
 // and the system-upgrade command spelling intact.
 func TestSystemMutation_ScopeScaffoldAndManagedFence(t *testing.T) {
-	path := filepath.Join(t.TempDir(), ".fab-kit", "config.yaml")
-	if _, err := SetSystem(path, "clis", "{custom: {interactive_command: tool}}", "test"); err == nil || !strings.Contains(err.Error(), "scalar leaf") {
+	path := filepath.Join(t.TempDir(), ".config", "fab-kit", "config.yaml")
+	if _, err := SetSystem(path, "dispatch", "{mode: pane}", "test"); err == nil || !strings.Contains(err.Error(), "scalar leaf") {
 		t.Fatalf("SetSystem collection key error = %v, want scalar-leaf refusal", err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -1059,14 +1004,14 @@ func TestSystemMutation_ScopeScaffoldAndManagedFence(t *testing.T) {
 		t.Fatalf("rejected system mutation created a file: %v", err)
 	}
 
-	if _, err := SetSystem(path, "agent.workers", "codex", "test"); err != nil {
+	if _, err := SetSystem(path, "dispatch.mode", "pane", "test"); err != nil {
 		t.Fatalf("SetSystem: %v", err)
 	}
 	got := readMutationFixture(t, path)
-	if !strings.HasPrefix(got, "agent:") {
+	if !strings.HasPrefix(got, "dispatch:") {
 		t.Fatalf("system mutation must open with the live override (header is fence-owned)\n--- got ---\n%s", got)
 	}
-	if !strings.Contains(got, "\n  workers: codex") {
+	if !strings.Contains(got, "\n  mode: pane") {
 		t.Fatalf("missing system override\n--- got ---\n%s", got)
 	}
 	inside := strings.SplitN(got, "# <<< end fab reference", 2)[0]
@@ -1092,19 +1037,19 @@ func TestSystemMutation_ScopeScaffoldAndManagedFence(t *testing.T) {
 }
 
 func TestSystemMutation_UnsetKnownAbsentIsByteStable(t *testing.T) {
-	const original = "# owned system comments\nagent:\n    workers: codex # keep me\n"
+	const original = "# owned system comments\ndispatch:\n    mode: pane # keep me\n"
 	path := writeMutationFixture(t, original)
-	if _, err := UnsetSystem(path, "agent.session", "test"); err != nil {
+	if _, err := UnsetSystem(path, "dispatch.column_width", "test"); err != nil {
 		t.Fatalf("UnsetSystem absent: %v", err)
 	}
 	if got := readMutationFixture(t, path); got != original {
 		t.Fatalf("absent unset changed bytes\n--- got ---\n%s", got)
 	}
-	if _, err := UnsetSystem(path, "agent.workers", "test"); err != nil {
+	if _, err := UnsetSystem(path, "dispatch.mode", "test"); err != nil {
 		t.Fatalf("UnsetSystem present: %v", err)
 	}
 	got := readMutationFixture(t, path)
-	if !strings.Contains(got, "# keep me") || strings.Contains(strings.SplitN(got, "# >>> fab reference", 2)[0], "workers:") {
+	if !strings.Contains(got, "# keep me") || strings.Contains(strings.SplitN(got, "# >>> fab reference", 2)[0], "mode:") {
 		t.Fatalf("system unset failed comment-preserving removal\n--- got ---\n%s", got)
 	}
 	if strings.Count(got, ">>> fab reference") != 1 || strings.Count(got, "<<< end fab reference") != 1 {
@@ -1206,8 +1151,10 @@ func TestSystemUpgrade_AdoptsReleasedHistoricalScaffoldsAfterRegistryDrift(t *te
 			if strings.Contains(got, "claude --dangerously-skip-permissions") {
 				t.Fatalf("historical claude command survived above the regenerated fence\n--- got ---\n%s", got)
 			}
-			if count := strings.Count(got, "#     interactive_command:"); count != 4 {
-				t.Fatalf("historical CLI commands were duplicated: got %d interactive commands, want 4\n--- got ---\n%s", count, got)
+			// The providers/clis advert is gone with fab's agent config: the recognised
+			// historical paragraph is discarded and nothing regenerates it.
+			if count := strings.Count(got, "#     interactive_command:"); count != 0 {
+				t.Fatalf("historical CLI commands survived adoption: got %d interactive commands, want 0\n--- got ---\n%s", count, got)
 			}
 		})
 	}
@@ -1227,10 +1174,10 @@ func TestSystemUpgrade_LineCompleteAccountingPreservesMixedAndEditedParagraphs(t
 		if !strings.Contains(got, preserved) {
 			t.Fatalf("mixed paragraph was not preserved whole\n--- got ---\n%s", got)
 		}
-		// The preserved historical copy still spells the key `providers`; the regenerated
-		// advert spells it `clis` — one of each.
-		if old, cur := strings.Count(got, "# Full prose: fab config explain providers"), strings.Count(got, "# Full prose: fab config explain clis"); old != 1 || cur != 1 {
-			t.Fatalf("mixed paragraph should remain beside the regenerated advert: got %d historical + %d regenerated copies, want 1 + 1\n--- got ---\n%s", old, cur, got)
+		// The preserved historical copy still spells the key `providers`; nothing
+		// regenerates that advert any more (fab's agent config is gone).
+		if old, cur := strings.Count(got, "# Full prose: fab config explain providers"), strings.Count(got, "# Full prose: fab config explain clis"); old != 1 || cur != 0 {
+			t.Fatalf("mixed paragraph should remain beside the regenerated advert: got %d historical + %d regenerated copies, want 1 + 0\n--- got ---\n%s", old, cur, got)
 		}
 	})
 
@@ -1247,10 +1194,10 @@ func TestSystemUpgrade_LineCompleteAccountingPreservesMixedAndEditedParagraphs(t
 		if !strings.Contains(got, edited) || !strings.Contains(got, editedValue) {
 			t.Fatalf("edited advert was not preserved as user content\n--- got ---\n%s", got)
 		}
-		// The preserved historical copy still spells the key `providers`; the regenerated
-		// advert spells it `clis` — one of each.
-		if old, cur := strings.Count(got, "# Full prose: fab config explain providers"), strings.Count(got, "# Full prose: fab config explain clis"); old != 1 || cur != 1 {
-			t.Fatalf("edited paragraph should remain beside the regenerated advert: got %d historical + %d regenerated copies, want 1 + 1\n--- got ---\n%s", old, cur, got)
+		// The preserved historical copy still spells the key `providers`; nothing
+		// regenerates that advert any more (fab's agent config is gone).
+		if old, cur := strings.Count(got, "# Full prose: fab config explain providers"), strings.Count(got, "# Full prose: fab config explain clis"); old != 1 || cur != 0 {
+			t.Fatalf("edited paragraph should remain beside the regenerated advert: got %d historical + %d regenerated copies, want 1 + 0\n--- got ---\n%s", old, cur, got)
 		}
 	})
 
@@ -1306,15 +1253,15 @@ func TestSystemMutation_LineCompleteAccountingPreservesWholeParagraph(t *testing
 			name:     "set system",
 			original: mixed + "\n",
 			mutate: func(path string) error {
-				_, err := SetSystem(path, "agent.workers", "codex", "2.30.0")
+				_, err := SetSystem(path, "dispatch.mode", "pane", "2.30.0")
 				return err
 			},
 		},
 		{
 			name:     "unset system",
-			original: mixed + "\n\nagent:\n  workers: codex\n",
+			original: mixed + "\n\ndispatch:\n  mode: pane\n",
 			mutate: func(path string) error {
-				_, err := UnsetSystem(path, "agent.workers", "2.30.0")
+				_, err := UnsetSystem(path, "dispatch.mode", "2.30.0")
 				return err
 			},
 		},
@@ -1330,21 +1277,21 @@ func TestSystemMutation_LineCompleteAccountingPreservesWholeParagraph(t *testing
 			if !strings.Contains(got, legacyV2198ToV2220ProvidersAdvert+"\n"+note) {
 				t.Fatalf("mutation did not preserve the mixed paragraph whole\n--- got ---\n%s", got)
 			}
-			// The preserved historical copy spells the key `providers`; the regenerated
-			// advert spells it `clis` — one of each.
-			if old, cur := strings.Count(got, "# Full prose: fab config explain providers"), strings.Count(got, "# Full prose: fab config explain clis"); old != 1 || cur != 1 {
-				t.Fatalf("mixed paragraph should remain beside the regenerated advert: got %d historical + %d regenerated copies, want 1 + 1\n--- got ---\n%s", old, cur, got)
+			// The preserved historical copy spells the key `providers`; nothing
+			// regenerates that advert any more (fab's agent config is gone).
+			if old, cur := strings.Count(got, "# Full prose: fab config explain providers"), strings.Count(got, "# Full prose: fab config explain clis"); old != 1 || cur != 0 {
+				t.Fatalf("mixed paragraph should remain beside the regenerated advert: got %d historical + %d regenerated copies, want 1 + 0\n--- got ---\n%s", old, cur, got)
 			}
 		})
 	}
 }
 
 func TestSystemUpgrade_AdoptsLegacyScaffoldPreservingLiveConfigAndComments(t *testing.T) {
-	path := filepath.Join(t.TempDir(), ".fab-kit", "config.yaml")
+	path := filepath.Join(t.TempDir(), ".config", "fab-kit", "config.yaml")
 	legacy := legacySystemScaffoldForTest(t) + `
 # work laptop only
-agent:
-  workers: codex # pinned for reviews
+dispatch:
+  mode: pane # pinned for this laptop
 `
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -1368,15 +1315,15 @@ agent:
 	if strings.Count(got, ">>> fab reference") != 1 || strings.Count(got, "<<< end fab reference") != 1 {
 		t.Fatalf("adoption must emit exactly one fence\n--- got ---\n%s", got)
 	}
-	for _, advert := range []string{"# dispatch:", "# clis:"} {
+	for _, advert := range []string{"# dispatch:"} {
 		if count := strings.Count(got, advert); count != 1 {
 			t.Errorf("adoption emitted %d copies of %q, want 1\n--- got ---\n%s", count, advert, got)
 		}
 	}
-	if !strings.Contains(got, "# work laptop only\nagent:\n  workers: codex # pinned for reviews") {
+	if !strings.Contains(got, "# work laptop only\ndispatch:\n  mode: pane # pinned for this laptop") {
 		t.Fatalf("adoption did not preserve the live block and attached comment verbatim\n--- got ---\n%s", got)
 	}
-	if strings.Index(got, "agent:\n  workers: codex") > strings.Index(got, "# >>> fab reference") {
+	if strings.Index(got, "dispatch:\n  mode: pane") > strings.Index(got, "# >>> fab reference") {
 		t.Fatalf("live system override was not hoisted above the fence\n--- got ---\n%s", got)
 	}
 	if strings.Contains(got, "stage_hooks") {
@@ -1406,7 +1353,7 @@ agent:
 }
 
 func TestSystemUpgrade_CheckAndParkingAreByteStable(t *testing.T) {
-	path := filepath.Join(t.TempDir(), ".fab-kit", "config.yaml")
+	path := filepath.Join(t.TempDir(), ".config", "fab-kit", "config.yaml")
 	const original = "dispatch:\n  mode: pane\n\nretired_preference:\n  nested: kept\n"
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -1455,7 +1402,7 @@ func TestSystemUpgrade_CheckAndParkingAreByteStable(t *testing.T) {
 // parkedHeaderRe recognizes both header forms, so a second run neither re-parks
 // nor churns the blocks.
 func TestSystemUpgrade_ParksProjectScopedKeyUnderOutOfScopeHeader(t *testing.T) {
-	path := filepath.Join(t.TempDir(), ".fab-kit", "config.yaml")
+	path := filepath.Join(t.TempDir(), ".config", "fab-kit", "config.yaml")
 	const original = "dispatch:\n  mode: pane\n\nstage_hooks:\n  apply:\n    post: make test\n\nretired_preference: 1\n"
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -1496,8 +1443,8 @@ func TestSystemUpgrade_ParksProjectScopedKeyUnderOutOfScopeHeader(t *testing.T) 
 }
 
 func TestSystemUpgrade_RefusesMalformedLiveConfigWithoutWriting(t *testing.T) {
-	path := filepath.Join(t.TempDir(), ".fab-kit", "config.yaml")
-	const malformed = "agent: [\n"
+	path := filepath.Join(t.TempDir(), ".config", "fab-kit", "config.yaml")
+	const malformed = "dispatch: [\n"
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1513,47 +1460,47 @@ func TestSystemUpgrade_RefusesMalformedLiveConfigWithoutWriting(t *testing.T) {
 }
 
 func TestMutation_FlowUnsetPrunesEmptyAncestors(t *testing.T) {
-	path := writeMutationFixture(t, "agent: {profiles: {review: {model: pinned}}}\n")
-	if _, err := Unset(path, "agent.profiles.review.model", "test"); err != nil {
+	path := writeMutationFixture(t, "stage_hooks: {review: {pre: pinned}}\n")
+	if _, err := Unset(path, "stage_hooks.review.pre", "test"); err != nil {
 		t.Fatalf("Unset flow leaf: %v", err)
 	}
 	got := readMutationFixture(t, path)
 	live := strings.SplitN(got, "# >>> fab reference", 2)[0]
-	if strings.Contains(live, "review") || strings.Contains(live, "profiles") {
+	if strings.Contains(live, "review") || strings.Contains(live, "stage_hooks") {
 		t.Fatalf("flow unset left empty override ancestors\n--- got ---\n%s", got)
 	}
 }
 
 func TestMutation_FlowMappingSplicesPreserveRawFormatting(t *testing.T) {
-	const original = "agent: { profiles: { review: { model: old-model, effort: xhigh } }, session: claude } # keep flow style\n"
+	const original = "stage_hooks: { review: { pre: old-hook, post: ./lint.sh }, apply: { pre: ./check.sh } } # keep flow style\n"
 	path := writeMutationFixture(t, original)
 
-	if _, err := Set(path, "agent.profiles.review.model", "new-model", "test"); err != nil {
+	if _, err := Set(path, "stage_hooks.review.pre", "new-hook", "test"); err != nil {
 		t.Fatalf("Set flow leaf: %v", err)
 	}
 	got := readMutationFixture(t, path)
-	wantLive := "agent: { profiles: { review: { model: new-model, effort: xhigh } }, session: claude } # keep flow style"
+	wantLive := "stage_hooks: { review: { pre: new-hook, post: ./lint.sh }, apply: { pre: ./check.sh } } # keep flow style"
 	if live := strings.TrimRight(strings.SplitN(got, "# >>> fab reference", 2)[0], "\n"); live != wantLive {
 		t.Fatalf("flow set normalized bytes outside the target value\n--- got ---\n%s\n--- want ---\n%s", live, wantLive)
 	}
 
-	if _, err := Unset(path, "agent.profiles.review.model", "test"); err != nil {
+	if _, err := Unset(path, "stage_hooks.review.pre", "test"); err != nil {
 		t.Fatalf("Unset flow leaf: %v", err)
 	}
 	got = readMutationFixture(t, path)
-	wantLive = "agent: { profiles: { review: { effort: xhigh } }, session: claude } # keep flow style"
+	wantLive = "stage_hooks: { review: { post: ./lint.sh }, apply: { pre: ./check.sh } } # keep flow style"
 	if live := strings.TrimRight(strings.SplitN(got, "# >>> fab reference", 2)[0], "\n"); live != wantLive {
 		t.Fatalf("flow unset normalized bytes outside the removed pair\n--- got ---\n%s\n--- want ---\n%s", live, wantLive)
 	}
 }
 
 func TestMutation_FlowMappingInsertionIsRaw(t *testing.T) {
-	path := writeMutationFixture(t, "agent: { workers: claude }\n")
-	if _, err := Set(path, "agent.session", "codex", "test"); err != nil {
+	path := writeMutationFixture(t, "dispatch: { mode: native }\n")
+	if _, err := Set(path, "dispatch.column_width", "42", "test"); err != nil {
 		t.Fatalf("Set missing flow leaf: %v", err)
 	}
 	got := readMutationFixture(t, path)
-	wantLive := "agent: { workers: claude, session: codex }"
+	wantLive := "dispatch: { mode: native, column_width: 42 }"
 	if live := strings.TrimRight(strings.SplitN(got, "# >>> fab reference", 2)[0], "\n"); live != wantLive {
 		t.Fatalf("flow insertion did not preserve the existing raw mapping\n--- got ---\n%s\n--- want ---\n%s", live, wantLive)
 	}
@@ -1562,31 +1509,31 @@ func TestMutation_FlowMappingInsertionIsRaw(t *testing.T) {
 func TestMutation_BlockScalarBodiesAreReplacedAndRemoved(t *testing.T) {
 	for _, indicator := range []string{"|", ">-"} {
 		t.Run(indicator, func(t *testing.T) {
-			original := "agent:\n" +
-				"    workers: " + indicator + " # keep scalar note\n" +
+			original := "project:\n" +
+				"    name: " + indicator + " # keep scalar note\n" +
 				"        claude\n" +
-				"        model: this is scalar content, not a key\n" +
-				"    session: claude\n"
+				"        description: this is scalar content, not a key\n" +
+				"    description: claude\n"
 
 			setPath := writeMutationFixture(t, original)
-			if _, err := Set(setPath, "agent.workers", "codex", "test"); err != nil {
+			if _, err := Set(setPath, "project.name", "codex", "test"); err != nil {
 				t.Fatalf("Set block scalar: %v", err)
 			}
 			setLive := strings.SplitN(readMutationFixture(t, setPath), "# >>> fab reference", 2)[0]
-			if !strings.Contains(setLive, "workers: codex # keep scalar note") ||
-				!strings.Contains(setLive, "session: claude") ||
+			if !strings.Contains(setLive, "name: codex # keep scalar note") ||
+				!strings.Contains(setLive, "    description: claude") ||
 				strings.Contains(setLive, "this is scalar content") || strings.Contains(setLive, "        claude") {
 				t.Fatalf("set did not replace the complete block-scalar body\n%s", setLive)
 			}
 
 			unsetPath := writeMutationFixture(t, original)
-			if _, err := Unset(unsetPath, "agent.workers", "test"); err != nil {
+			if _, err := Unset(unsetPath, "project.name", "test"); err != nil {
 				t.Fatalf("Unset block scalar: %v", err)
 			}
 			unsetLive := strings.SplitN(readMutationFixture(t, unsetPath), "# >>> fab reference", 2)[0]
 			if !strings.Contains(unsetLive, "# keep scalar note") ||
-				!strings.Contains(unsetLive, "session: claude") ||
-				strings.Contains(unsetLive, "workers:") ||
+				!strings.Contains(unsetLive, "    description: claude") ||
+				strings.Contains(unsetLive, "name:") ||
 				strings.Contains(unsetLive, "this is scalar content") || strings.Contains(unsetLive, "        claude") {
 				t.Fatalf("unset orphaned or retained block-scalar body bytes\n%s", unsetLive)
 			}
@@ -1610,121 +1557,64 @@ func TestMutation_UnsetRepairsWrongKindLiveValue(t *testing.T) {
 }
 
 func TestMutation_UnsetReadvertisesMissingSiblingField(t *testing.T) {
-	path := writeMutationFixture(t, "agent:\n    session: codex\n    workers: claude\n")
-	if _, err := Unset(path, "agent.workers", "test"); err != nil {
-		t.Fatalf("Unset agent.workers: %v", err)
+	path := writeMutationFixture(t, "dispatch:\n    column_width: 30\n    mode: pane\n")
+	if _, err := Unset(path, "dispatch.mode", "test"); err != nil {
+		t.Fatalf("Unset dispatch.mode: %v", err)
 	}
 
 	got := readMutationFixture(t, path)
 	live := strings.SplitN(got, "# >>> fab reference", 2)[0]
-	if !strings.Contains(live, "session: codex") || strings.Contains(live, "workers:") {
-		t.Fatalf("unset did not keep the live sibling while removing workers\n--- got ---\n%s", got)
+	if !strings.Contains(live, "column_width: 30") || strings.Contains(live, "mode:") {
+		t.Fatalf("unset did not keep the live sibling while removing mode\n--- got ---\n%s", got)
 	}
-	if !strings.Contains(got, "#   workers: claude") {
+	if !strings.Contains(got, "#   mode: "+config.DefaultDispatchMode) {
 		t.Fatalf("unset did not re-advertise the inherited sibling field\n--- got ---\n%s", got)
 	}
 	fence := strings.SplitN(got, "# >>> fab reference", 2)[1]
-	if strings.Contains(fence, "#   session:") {
+	if strings.Contains(fence, "#   column_width:") {
 		t.Fatalf("unset re-advertised the still-live sibling field\n--- got ---\n%s", got)
 	}
 }
 
 func TestMutation_SetAdvertisesOnlyMissingSiblingField(t *testing.T) {
 	path := writeMutationFixture(t, "")
-	if _, err := Set(path, "agent.workers", "codex", "test"); err != nil {
-		t.Fatalf("Set agent.workers: %v", err)
+	if _, err := Set(path, "dispatch.mode", "pane", "test"); err != nil {
+		t.Fatalf("Set dispatch.mode: %v", err)
 	}
 
 	got := readMutationFixture(t, path)
 	live := strings.SplitN(got, "# >>> fab reference", 2)[0]
-	if !strings.Contains(live, "workers: codex") || strings.Contains(live, "session:") {
-		t.Fatalf("set did not materialize only workers\n--- got ---\n%s", got)
+	if !strings.Contains(live, "mode: pane") || strings.Contains(live, "column_width:") {
+		t.Fatalf("set did not materialize only mode\n--- got ---\n%s", got)
 	}
 	fence := strings.SplitN(got, "# >>> fab reference", 2)[1]
-	if !strings.Contains(fence, "#   session: claude") {
+	if !strings.Contains(fence, "#   column_width: "+strconv.Itoa(config.DefaultDispatchColumnWidth)) {
 		t.Fatalf("set did not keep advertising the inherited sibling field\n--- got ---\n%s", got)
 	}
-	if strings.Contains(fence, "#   workers:") {
+	if strings.Contains(fence, "#   mode:") {
 		t.Fatalf("set re-advertised the live sibling field\n--- got ---\n%s", got)
-	}
-}
-
-func TestMutation_OpaqueCLINamesSetUnset(t *testing.T) {
-	for _, name := range []string{"123", "true", "on", "-local", "测试"} {
-		t.Run(name, func(t *testing.T) {
-			original, _ := render("", fieldsForTest(t), ProjectTarget(""), "test")
-			path := writeMutationFixture(t, original)
-			key := "clis." + name + ".interactive_command"
-			if _, err := Set(path, key, "tool", "test"); err != nil {
-				t.Fatalf("Set(%q): %v", key, err)
-			}
-			got := readMutationFixture(t, path)
-			serializedName := name
-			if name == "123" || name == "true" || name == "on" {
-				serializedName = strconv.Quote(name)
-			}
-			if !strings.Contains(got, serializedName+":") || !strings.Contains(got, "interactive_command: tool") {
-				t.Fatalf("Set(%q) did not materialize the CLI\n--- got ---\n%s", key, got)
-			}
-			cfg, err := config.LoadPath(path)
-			if err != nil {
-				t.Fatalf("LoadPath after Set(%q): %v", key, err)
-			}
-			cli, ok := cfg.GetCLI(name)
-			if !ok || cli.InteractiveCommand != "tool" {
-				t.Fatalf("Set(%q) was not effective after load: provider=%+v ok=%v", key, cli, ok)
-			}
-
-			if _, err := Unset(path, key, "test"); err != nil {
-				t.Fatalf("Unset(%q): %v", key, err)
-			}
-			if got := readMutationFixture(t, path); got != original {
-				t.Fatalf("Set/Unset(%q) did not restore the original bytes\n--- got ---\n%s\n--- want ---\n%s", key, got, original)
-			}
-		})
-	}
-}
-
-func TestMutation_UnencodableCLINamesRefuseWithoutWrite(t *testing.T) {
-	for _, key := range []string{
-		"clis.#local.interactive_command",
-		"clis.local:dev.interactive_command",
-		"clis. local.interactive_command",
-		"clis.local .interactive_command",
-		"clis.local\nname.interactive_command",
-	} {
-		t.Run(key, func(t *testing.T) {
-			const original = "agent:\n    workers: claude\n"
-			path := writeMutationFixture(t, original)
-			if _, err := Set(path, key, "tool", "test"); err == nil || !strings.Contains(err.Error(), "dotted config-key grammar") {
-				t.Fatalf("Set(%q) error = %v, want dotted-key-grammar refusal", key, err)
-			}
-			if got := readMutationFixture(t, path); got != original {
-				t.Fatalf("rejected CLI name changed the file\n--- got ---\n%s\n--- want ---\n%s", got, original)
-			}
-		})
 	}
 }
 
 func TestMutation_UnrelatedUnknownKeyStaysLiveAcrossSetUnset(t *testing.T) {
 	const original = `legacy_mode: true # unrelated user-owned key
-agent:
-    workers: claude
+dispatch:
+    mode: native
 `
 	path := writeMutationFixture(t, original)
 
-	setResult, err := Set(path, "agent.workers", "codex", "test")
+	setResult, err := Set(path, "dispatch.mode", "pane", "test")
 	if err != nil {
 		t.Fatalf("Set: %v", err)
 	}
-	assertUnknownMutationKeyLive(t, path, "codex")
+	assertUnknownMutationKeyLive(t, path, "pane")
 	for _, line := range setResult.Report {
 		if strings.Contains(line, "parked") {
 			t.Fatalf("Set reported unrelated reconciliation %q", line)
 		}
 	}
 
-	unsetResult, err := Unset(path, "agent.workers", "test")
+	unsetResult, err := Unset(path, "dispatch.mode", "test")
 	if err != nil {
 		t.Fatalf("Unset: %v", err)
 	}
@@ -1736,7 +1626,7 @@ agent:
 	}
 }
 
-func assertUnknownMutationKeyLive(t *testing.T, path, workers string) {
+func assertUnknownMutationKeyLive(t *testing.T, path, mode string) {
 	t.Helper()
 	got := readMutationFixture(t, path)
 	live := strings.SplitN(got, "# >>> fab reference", 2)[0]
@@ -1746,10 +1636,10 @@ func assertUnknownMutationKeyLive(t *testing.T, path, workers string) {
 	if strings.Contains(got, "#   legacy_mode: true") || strings.Contains(got, `parked removed field "legacy_mode"`) {
 		t.Fatalf("mutation parked the unrelated unknown live key\n--- got ---\n%s", got)
 	}
-	if workers != "" && !strings.Contains(live, "workers: "+workers) {
-		t.Fatalf("mutation did not set requested key to %q\n--- got ---\n%s", workers, got)
+	if mode != "" && !strings.Contains(live, "mode: "+mode) {
+		t.Fatalf("mutation did not set requested key to %q\n--- got ---\n%s", mode, got)
 	}
-	if workers == "" && strings.Contains(live, "workers:") {
+	if mode == "" && strings.Contains(live, "    mode:") {
 		t.Fatalf("mutation did not unset requested key\n--- got ---\n%s", got)
 	}
 }
@@ -1781,7 +1671,7 @@ func readMutationFixture(t *testing.T, path string) string {
 // once, INSIDE the fence anchors.
 func TestSystemShape_OpensWithLiveKeyAndHeaderInsideFence(t *testing.T) {
 	t.Run("live overrides present opens with a live key", func(t *testing.T) {
-		path := writeMutationFixture(t, "dispatch:\n  mode: pane\n\nagent:\n  session: claude\n  workers: kimi\n")
+		path := writeMutationFixture(t, "dispatch:\n  mode: pane\n  column_width: 30\n")
 		if _, err := Upgrade(SystemTarget(path), "2.30.0"); err != nil {
 			t.Fatalf("Upgrade: %v", err)
 		}
@@ -1789,7 +1679,7 @@ func TestSystemShape_OpensWithLiveKeyAndHeaderInsideFence(t *testing.T) {
 		if !strings.HasPrefix(got, "dispatch:") {
 			t.Fatalf("line 1 is not a live key\n--- got ---\n%s", got)
 		}
-		if !strings.Contains(got, "agent:\n  session: claude\n  workers: kimi") {
+		if !strings.Contains(got, "dispatch:\n  mode: pane\n  column_width: 30") {
 			t.Fatalf("live overrides not preserved verbatim\n--- got ---\n%s", got)
 		}
 		assertHeaderOnceInsideFence(t, got)
@@ -1819,7 +1709,7 @@ func TestSystemOwnership_EditedAboveFenceHeaderNeverDuplicated(t *testing.T) {
 	t.Run("edited current header: canonical copy appears once, inside the fence", func(t *testing.T) {
 		edited := strings.Replace(SystemScaffoldHeader,
 			"all repos on this machine", "all my repos (edited)", 1)
-		path := writeMutationFixture(t, edited+"\n\nagent:\n  workers: codex\n")
+		path := writeMutationFixture(t, edited+"\n\ndispatch:\n  mode: pane\n")
 		if _, err := Upgrade(SystemTarget(path), "2.30.0"); err != nil {
 			t.Fatalf("Upgrade: %v", err)
 		}
@@ -1834,12 +1724,12 @@ func TestSystemOwnership_EditedAboveFenceHeaderNeverDuplicated(t *testing.T) {
 	})
 
 	t.Run("user comment above the fence survives", func(t *testing.T) {
-		path := writeMutationFixture(t, "# work laptop only\nagent:\n  workers: codex # pinned\n")
+		path := writeMutationFixture(t, "# work laptop only\ndispatch:\n  mode: pane # pinned\n")
 		if _, err := Upgrade(SystemTarget(path), "2.30.0"); err != nil {
 			t.Fatalf("Upgrade: %v", err)
 		}
 		got := readMutationFixture(t, path)
-		if !strings.HasPrefix(got, "# work laptop only\nagent:") {
+		if !strings.HasPrefix(got, "# work laptop only\ndispatch:") {
 			t.Fatalf("user comment above the fence did not survive at the top\n--- got ---\n%s", got)
 		}
 	})
@@ -1869,7 +1759,7 @@ const testV2238HeaderAboveFence = `# ~/.fab-kit/config.yaml — system-level fab
 // `config show`-relevant YAML unchanged.
 func TestSystemRelocation_DiscardsPristineAboveFenceHeader(t *testing.T) {
 	path := writeMutationFixture(t,
-		testV2238HeaderAboveFence+"\n\ndispatch:\n  mode: pane\n\nagent:\n  session: claude\n  workers: kimi\n")
+		testV2238HeaderAboveFence+"\n\ndispatch:\n  mode: pane\n  column_width: 30\n")
 	if _, err := Upgrade(SystemTarget(path), "2.30.0"); err != nil {
 		t.Fatalf("Upgrade: %v", err)
 	}
@@ -1878,7 +1768,7 @@ func TestSystemRelocation_DiscardsPristineAboveFenceHeader(t *testing.T) {
 	if strings.Contains(got, testV2238HeaderAboveFence) {
 		t.Fatalf("the v2.23.8 above-fence header survived (two-copy outcome)\n--- got ---\n%s", got)
 	}
-	if !strings.HasPrefix(got, "dispatch:\n  mode: pane\n\nagent:\n  session: claude\n  workers: kimi") {
+	if !strings.HasPrefix(got, "dispatch:\n  mode: pane\n  column_width: 30") {
 		t.Fatalf("live keys were not byte-identical after relocation\n--- got ---\n%s", got)
 	}
 
@@ -1891,10 +1781,10 @@ func TestSystemRelocation_DiscardsPristineAboveFenceHeader(t *testing.T) {
 	}
 
 	// set/unset on a post-change file keep the fence intact and --check clean.
-	if _, err := SetSystem(path, "agent.workers", "claude", "2.30.0"); err != nil {
+	if _, err := SetSystem(path, "dispatch.reap_done", "false", "2.30.0"); err != nil {
 		t.Fatalf("SetSystem: %v", err)
 	}
-	if _, err := UnsetSystem(path, "agent.workers", "2.30.0"); err != nil {
+	if _, err := UnsetSystem(path, "dispatch.mode", "2.30.0"); err != nil {
 		t.Fatalf("UnsetSystem: %v", err)
 	}
 	clean, err := Check(SystemTarget(path), "2.30.0")

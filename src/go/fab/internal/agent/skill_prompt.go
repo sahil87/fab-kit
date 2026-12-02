@@ -3,7 +3,7 @@ package agent
 // SkillPrefix returns the explicit-skill-invocation prefix the receiving
 // CLI understands: "$" for the exact CLI name "codex", "/" for every
 // other name — built-in, custom, unknown, or empty. This is the single owner of
-// the rule; fab agent -o yaml exposes it as skill_prefix and the skill-bearing
+// the rule; gig exposes it as result.skill_prefix and the skill-bearing
 // launchers render through SkillPrompt.
 func SkillPrefix(cli string) string {
 	if cli == "codex" {
