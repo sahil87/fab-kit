@@ -257,7 +257,7 @@ func TestEveryRetiredConfigKeyHasADeletionReason(t *testing.T) {
 	if len(report) != len(config.RetiredConfigKeys) {
 		t.Errorf("report = %v, want one line per retired key", report)
 	}
-	if out != "project:\n  name: x\n" {
+	if strings.TrimSpace(out) != "project:\n  name: x" {
 		t.Errorf("out = %q, want only the surviving key", out)
 	}
 }

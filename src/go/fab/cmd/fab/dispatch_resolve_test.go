@@ -70,8 +70,14 @@ func TestDispatchResolve_ShippedRolesPassThroughAsRoles(t *testing.T) {
 			if got := lastWhoArgv(t, fake); got[1] != role {
 				t.Errorf("fab asked gig %q, want who %s", got, role)
 			}
-			if doc["selector"] != role || doc["kind"] != "role" || doc["role"] != role {
-				t.Errorf("selector/kind/role = %v/%v/%v, want %s/role/%s", doc["selector"], doc["kind"], doc["role"], role, role)
+			// `review` is both a stage and a shipped role; the stage name wins, so it
+			// reports kind: stage (the same gig role either way).
+			wantKind := "role"
+			if role == "review" {
+				wantKind = "stage"
+			}
+			if doc["selector"] != role || doc["kind"] != wantKind || doc["role"] != role {
+				t.Errorf("selector/kind/role = %v/%v/%v, want %s/%s/%s", doc["selector"], doc["kind"], doc["role"], role, wantKind, role)
 			}
 		})
 	}
