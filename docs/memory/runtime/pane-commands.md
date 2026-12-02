@@ -89,6 +89,8 @@ This doc covers the seven subcommands, the `--server` / `-L` persistent flag, an
 
 `fab pane process <pane> [--json]` detects the process tree running in a tmux pane via OS-level process inspection. **Dispatch-internal** — skill-facing process inspection rides `rk mux process` (see the Overview's dispatch-internal note). Source: `src/go/fab/cmd/fab/pane_process.go` (plus platform-specific `pane_process_linux.go` / `pane_process_darwin.go`).
 
+**Open item**: `agentBinaryNames` in `pane_process.go` (the agent-binary roster behind process classification) still derives its names from the legacy `clis` table (`agent.CLINames`/`agent.ResolveCLI`) rather than from gig; it moves to gig with the legacy resolver's removal.
+
 **Discovery**: Linux reads `/proc/<pid>/task/<tid>/children` recursively; macOS uses `ps -o pid,ppid,comm -ax` with PPID traversal, plus ONE batched `ps -axo pid=,args=` pass parsed into a PID→args map (pure `parsePSCmdlines` parser: pid is numeric-first, remainder is args — robust against comm-with-spaces) and joined by PID for full cmdlines — exactly two `ps` spawns total, no per-node lookups. A process exiting between the two passes degrades to cmdline `""` (the same value as a per-PID failure). Platform selection via Go build tags.
 
 **Classification** is parameterized by an agent-name set built once per command. The set is `claude`/`claude-code` plus the basenames of the quote-aware leading command words from every merged CLI's `interactive_command` (built-ins and project CLIs); true POSIX `NAME=value` prefixes are skipped, executable paths containing `=` remain commands, and known shells are excluded. A process matches `agent` by normalized `comm` first, then by the basenames of at most the first two `cmdline` tokens so interpreter-wrapped agents are recognized without scanning prompt arguments. Remaining `node` processes classify as `node`, `git`/`gh` as `git`, and all others as `other`. Project-config resolution is best-effort and degrades to the built-in CLI table. The classifier scans the process tree recursively, root included.
@@ -103,13 +105,13 @@ Platform-specific process discovery is tmux-server-independent — once the pane
 
 ### Subcommand: `fab pane open`
 
-`fab pane open --cli <name> [--role <role>] [-c <dir>] [--json]` (`--provider` is the hidden deprecated spelling of `--cli`: same behaviour, stderr warning `--provider is deprecated, use --cli`) resolves the named CLI's `interactive_command` — project config per-field merged over the built-in table, exactly as `fab agent` resolves it; outside a fab repo the built-in table alone applies — substitutes the `{model}`/`{effort}` fills via the standard precedence with the **CLI pinned at invocation time** (`agent.ResolveRoleWith` with the CLI override; `--role` selects whose fills apply, the `default` role otherwise — the opposite of `fab agent --cli`'s deliberate fill bypass), and spawns the composed command in a tmux pane, passing `pane.OpenPlainPane` the command wrapped by `spawn.WithInteractiveShell` — `${SHELL:-/bin/sh} -i -c '<cmd>'`, so rc-exported env such as CLI auth tokens is present — with no shell fallback (the pane dies with the agent; [agent-primitives.md](/runtime/agent-primitives.md) § Fab launches CLI commands under the user's interactive shell). It writes **no dispatch record and no `.fab-dispatch/` state**. Source: `src/go/fab/cmd/fab/pane_open.go`.
+`fab pane open --cli <name> [--role <role>] [-c <dir>] [--json]` (`--provider` is the hidden deprecated spelling of `--cli`: same behaviour, stderr warning `--provider is deprecated, use --cli`) asks gig for the agent that plays `--role` with the CLI pinned (`gig who <role> --cli <name> --json`, run in the pane's directory — `-c`, else the working directory; `--role` accepts a stage, a gig role or a one-release alias and defaults to `default`, an alias of `session`), composes gig's `start` argv shell-quoted with its env prefixes, and spawns that line in a tmux pane, passing `pane.OpenPlainPane` the command wrapped by `spawn.WithInteractiveShell` — `${SHELL:-/bin/sh} -i -c '<cmd>'`, so rc-exported env such as CLI auth tokens is present — with no shell fallback (the pane dies with the agent; [agent-primitives.md](/runtime/agent-primitives.md) § Fab launches CLI commands under the user's interactive shell). It writes **no dispatch record and no `.fab-dispatch/` state**. Source: `src/go/fab/cmd/fab/pane_open.go`.
 
 **Spawn shape**: a **plain split** of the current window when the invoker is itself a tmux pane on the target server (`$TMUX_PANE` set, no `--server`), an **unnamed new window** otherwise — no size, no title, no worker-column placement (placement and the `fab-{id}-{stage}` identity are dispatch policy — see [dispatch.md](/runtime/dispatch.md)).
 
 **Output**: `opened pane %N (CLI <name>)`, plus a `server: <name>` line when the socket is non-default. `--json` instead emits a single JSON object `{"pane": "%N", "cli": "<name>", "provider": "<name>", "server": null}` — `provider` is a deprecated duplicate of `cli` with the same value, kept for one minor release; `server` is `null` for the default socket via the `toNullable` contract. Plain-text output is byte-identical without `--json`.
 
-**Error behavior**: unknown CLI → the shared lookup error naming the available CLIs (exit 1); a CLI with no `interactive_command` → a hard error naming it (`configure clis.<name>.interactive_command`, exit 1 — the explicit-pane posture: no descent); unreachable tmux server or a failed spawn → **exit 3** (reachability is probed via `pane.ServerReachable` before anything is spawned).
+**Error behavior**: gig's own failure (e.g. an unknown CLI, which gig reports with the known set) → fab's error carrying gig's message (exit 1); a gig CLI definition with no `start` argv → a hard error pointing at `gig clis show <name>` (exit 1 — the explicit-pane posture: no descent); with gig absent from `PATH`, the Claude fallback answers with one stderr notice; unreachable tmux server or a failed spawn → **exit 3** (reachability is probed via `pane.ServerReachable` before anything is spawned).
 
 ### Subcommand: `fab pane ready`
 
@@ -273,10 +275,10 @@ All tmux-invoking functions accept a trailing `server string` parameter and buil
 **Rejected**: Ad-hoc `--no-record`/`--pane-id` flags on the dispatch verbs (muddies the five-state dispatch contract); a new sibling package (no import cycle exists to force one); worker-column placement on `fab pane open` (placement is pipeline policy and stays dispatch-owned — the primitive does a plain split).
 *Introduced by*: 260810-1lah-provider-generic-pane-verbs
 
-### `fab pane open` Pins the CLI and Applies the Standard Fill Precedence
-**Decision**: `--cli` pins the CLI at the top of the standard fill precedence (`agent.ResolveRoleWith` with the CLI override set); `--role` selects whose `{model}`/`{effort}` fills apply, defaulting to `default`.
-**Why**: A probe spawn wants the same resolved command a pipeline worker would get; `fab agent --cli`'s deliberate fill bypass composes a profile-free invocation the probe would then have to hand-tune.
-**Rejected**: Reusing `fab agent --cli`'s bypass semantics (contradicts the probe use case).
+### `fab pane open` Pins the CLI and Lets gig Fill the Role
+**Decision**: `--cli` is forwarded to gig as `gig who <role> --cli <name>`; `--role` selects whose model/effort gig fills in, defaulting to `default` (an alias of `session`).
+**Why**: A probe spawn wants the same resolved command a pipeline worker would get for that role; gig owns the fills, so the CLI pin and the role fills compose in one call.
+**Rejected**: Reusing `fab agent --cli`'s bare-form semantics (a bare `--cli` resolves `session`, with no role choice, which the probe use case needs).
 *Introduced by*: 260810-1lah-provider-generic-pane-verbs
 
 ### Capture/Process/Kill Demoted to Dispatch-Internal, Skill-Facing Use on rk's Twins
