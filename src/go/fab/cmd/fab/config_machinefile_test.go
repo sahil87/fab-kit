@@ -255,6 +255,34 @@ func TestInitSystemWritesTheNewPath(t *testing.T) {
 	}
 }
 
+// init --system with only the old machine file refuses instead of moving it:
+// moving first would leave nothing for init to scaffold, and --force would then
+// overwrite the moved settings. The old file stays put and no new file appears.
+func TestInitSystemRefusesWhenOnlyTheOldFileExists(t *testing.T) {
+	_, home := setupConfigRepo(t, "project:\n  name: test\n")
+	old := oldMachinePath(home)
+	if err := os.MkdirAll(filepath.Dir(old), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const body = "dispatch:\n  mode: pane\n"
+	if err := os.WriteFile(old, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, code := runFabCLI(t, "config", "init", "--system")
+	if code != 1 {
+		t.Errorf("exit = %d, want 1: %s", code, stderr)
+	}
+	if !strings.Contains(stderr, "fab config upgrade --system") {
+		t.Errorf("stderr must point at `fab config upgrade --system`, got: %s", stderr)
+	}
+	if got := mustRead(t, old); got != body {
+		t.Errorf("the old file must be left untouched, got:\n%s", got)
+	}
+	if fileExists(newMachinePath(home)) {
+		t.Error("init --system must not create the new file when it refuses")
+	}
+}
+
 func TestSystemTargetedCommandsFailActionablyWhenHomeIsUnset(t *testing.T) {
 	setupConfigRepo(t, "project:\n  name: test\n")
 	t.Setenv("HOME", "")
