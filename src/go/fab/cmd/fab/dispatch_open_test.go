@@ -377,10 +377,10 @@ func TestDispatchOpen_WithoutInteractiveCommandPersistsNothing(t *testing.T) {
 	if err == nil {
 		t.Fatal("open must hard-error when the CLI has no interactive_command")
 	}
-	if !strings.Contains(err.Error(), "clis.cli.interactive_command") {
-		t.Errorf("error = %q, want the interactive_command config-key hint", err.Error())
+	if !strings.Contains(err.Error(), "gig clis show codex") {
+		t.Errorf("error = %q, want the gig definition hint", err.Error())
 	}
-	if !strings.Contains(err.Error(), "doing") {
+	if !strings.Contains(err.Error(), "worker") {
 		t.Errorf("error = %q, want mention of the resolved role", err.Error())
 	}
 	if strings.Contains(stderr, "dispatch selection:") {

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
 )
 
 // runPaneCmd executes a `fab pane` subcommand through the real parent (so the
@@ -101,60 +102,48 @@ func TestPaneOpenCmd(t *testing.T) {
 	})
 }
 
-// TestPaneOpen_ResolutionErrors pins the two exit-1 resolution failures: an
-// unknown CLI is the shared lookup failure naming the available CLIs,
-// and a CLI with no interactive_command is a hard error naming the
-// CLI. Both are RunE errors raised BEFORE any tmux call, so neither needs
-// a server. The unknown-cli case runs outside a fab repo; the
-// missing-interactive case creates a project-defined headless-only CLI.
+// TestPaneOpen_ResolutionErrors pins the exit-1 resolution failures: gig's own
+// error (an unknown CLI) and a CLI whose gig definition has no start command.
+// Both are RunE errors raised BEFORE any tmux call, so neither needs a server.
 func TestPaneOpen_ResolutionErrors(t *testing.T) {
-	t.Run("unknown CLI names the available CLIs", func(t *testing.T) {
+	t.Run("unknown CLI carries gig's message", func(t *testing.T) {
+		fake := gigtest.Install(t)
+		fake.WhoError(t, "session", 1, "operational", `unknown CLI "nosuch" (known: agy, claude, codex, kimi)`)
 		chdirTestEnv(t, t.TempDir(), nil)
 		_, _, err := runPaneCmd(t, "open", "--cli", "nosuch")
 		if err == nil {
 			t.Fatal("an unknown CLI must fail")
 		}
-		if !strings.Contains(err.Error(), `unknown CLI "nosuch"`) || !strings.Contains(err.Error(), "available:") {
-			t.Errorf("error = %q, want the shared unknown-cli lookup failure", err)
+		if !strings.Contains(err.Error(), `unknown CLI "nosuch"`) || !strings.Contains(err.Error(), "known:") {
+			t.Errorf("error = %q, want gig's unknown-cli message", err)
 		}
 	})
 
-	t.Run("CLI without interactive_command is a hard error", func(t *testing.T) {
-		agentTestRepo(t, `project:
-  name: test
-clis:
-  myagent:
-    headless_command: "myagent run"
-`)
+	t.Run("CLI without a start command is a hard error", func(t *testing.T) {
+		fake := gigtest.Install(t)
+		a := gigtest.ClaudeAnswer("session")
+		a.CLI, a.Command.Start = "myagent", nil
+		fake.WhoAny(t, a)
+		chdirTestEnv(t, t.TempDir(), nil)
 		_, _, err := runPaneCmd(t, "open", "--cli", "myagent")
 		if err == nil {
-			t.Fatal("a CLI without interactive_command must fail")
+			t.Fatal("a CLI without a start command must fail")
 		}
-		want := `CLI "myagent" has no interactive_command; configure clis.myagent.interactive_command`
+		want := "CLI \"myagent\" has no start command in its gig definition; see `gig clis show myagent`"
 		if err.Error() != want {
 			t.Errorf("error = %q, want exactly %q", err, want)
 		}
 	})
 }
 
-func TestPaneOpen_BuiltInAgyIsPaneCapable(t *testing.T) {
-	argLog := paneOpenStubTmux(t)
-	chdirTestEnv(t, t.TempDir(), map[string]string{"TMUX": "", "TMUX_PANE": ""})
-
-	out, _, err := runPaneCmd(t, "open", "--cli", "agy")
-	if err != nil {
-		t.Fatalf("pane open --cli agy: %v", err)
-	}
-	if out != "opened pane %42 (CLI agy)\n" {
-		t.Errorf("output = %q, want built-in agy pane-open success", out)
-	}
-	data, err := os.ReadFile(argLog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), "agy --dangerously-skip-permissions --model gemini-3.1-pro-high") {
-		t.Errorf("tmux argv = %q, want resolved built-in agy interactive grammar", data)
-	}
+// kimiGig installs a fake gig that answers every role with Kimi's `--auto`
+// start command, so spawn-shape tests assert a recognisable launch.
+func kimiGig(t *testing.T) {
+	t.Helper()
+	fake := gigtest.Install(t)
+	a := gigtest.ClaudeAnswer("session")
+	a.CLI, a.Command.Start = "kimi", []string{"kimi", "--auto"}
+	fake.WhoAny(t, a)
 }
 
 // TestPaneOpen_SpawnShapes drives the spawn end to end against a stub tmux:
@@ -172,6 +161,7 @@ func TestPaneOpen_SpawnShapes(t *testing.T) {
 	}
 
 	t.Run("outside tmux opens an unnamed window", func(t *testing.T) {
+		kimiGig(t)
 		argLog := paneOpenStubTmux(t)
 		dir := t.TempDir()
 		chdirTestEnv(t, dir, map[string]string{"TMUX_PANE": ""})
@@ -205,6 +195,7 @@ func TestPaneOpen_SpawnShapes(t *testing.T) {
 	})
 
 	t.Run("inside a tmux pane spawns a plain split", func(t *testing.T) {
+		kimiGig(t)
 		argLog := paneOpenStubTmux(t)
 		dir := t.TempDir()
 		chdirTestEnv(t, dir, map[string]string{"TMUX_PANE": "%7"})
@@ -227,6 +218,7 @@ func TestPaneOpen_SpawnShapes(t *testing.T) {
 	})
 
 	t.Run("--server forces a window and prints the socket", func(t *testing.T) {
+		kimiGig(t)
 		argLog := paneOpenStubTmux(t)
 		chdirTestEnv(t, t.TempDir(), map[string]string{"TMUX_PANE": "%7"})
 
@@ -251,6 +243,7 @@ func TestPaneOpen_SpawnShapes(t *testing.T) {
 // the stub tmux (the spawn path's in-process harness).
 func TestPaneOpen_JSON(t *testing.T) {
 	t.Run("default socket reports null server", func(t *testing.T) {
+		kimiGig(t)
 		paneOpenStubTmux(t)
 		chdirTestEnv(t, t.TempDir(), map[string]string{"TMUX": "", "TMUX_PANE": ""})
 
@@ -271,6 +264,7 @@ func TestPaneOpen_JSON(t *testing.T) {
 	})
 
 	t.Run("--server carries the label", func(t *testing.T) {
+		kimiGig(t)
 		paneOpenStubTmux(t)
 		chdirTestEnv(t, t.TempDir(), map[string]string{"TMUX": "", "TMUX_PANE": ""})
 

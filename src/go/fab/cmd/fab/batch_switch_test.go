@@ -2,13 +2,10 @@ package main
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 )
 
 func TestAllChangeNames(t *testing.T) {
@@ -175,8 +172,8 @@ func TestBatchSwitchCmd_Structure(t *testing.T) {
 }
 
 // batchSwitchFixture creates a fab root with one change folder and a
-// fab/project/config.yaml carrying the given clis.claude.interactive_command
-// (the default tier's CLI), chdirs into it (via chdirTestEnv, TMUX set), and
+// fake gig whose `session` role starts with the given command line (see
+// installSessionGig), chdirs into it (via chdirTestEnv, TMUX set), and
 // returns the resolvable change name.
 func batchSwitchFixture(t *testing.T, interactiveCommand string) (root, change string) {
 	t.Helper()
@@ -185,14 +182,7 @@ func batchSwitchFixture(t *testing.T, interactiveCommand string) (root, change s
 	if err := os.MkdirAll(filepath.Join(root, "fab", "changes", change), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	projectDir := filepath.Join(root, "fab", "project")
-	if err := os.MkdirAll(projectDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	body := "clis:\n  claude:\n    interactive_command: \"" + interactiveCommand + "\"\n"
-	if err := os.WriteFile(filepath.Join(projectDir, "config.yaml"), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	installSessionGig(t, interactiveCommand)
 	chdirTestEnv(t, root, map[string]string{"TMUX": "/tmp/tmux-test/default,123,0"})
 	return root, change
 }
@@ -385,11 +375,10 @@ func TestRunBatchSwitch_Routing(t *testing.T) {
 func TestRunBatchSwitch_BranchNameIsFolderName(t *testing.T) {
 	root, change := batchSwitchFixture(t, "claude")
 	cfgPath := filepath.Join(root, "fab", "project", "config.yaml")
-	body, err := os.ReadFile(cfgPath)
-	if err != nil {
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(cfgPath, append(body, []byte("branch_prefix: \"feature/\"\n")...), 0o644); err != nil {
+	if err := os.WriteFile(cfgPath, []byte("branch_prefix: \"feature/\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// Branch missing locally and on origin → the positional (new-branch) arm, so
@@ -494,94 +483,31 @@ func TestRunBatchSwitch_WtFailureSurfacesStderr(t *testing.T) {
 	}
 }
 
-// TestRunBatchSwitch_SpawnCommandProfileInjection verifies that the worker spawn
-// command carries the `default` role's {model}/{effort} PROFILE — substituted into a
-// templated interactive_command (no literal braces reach tmux), or appended as
-// --model/--effort to a non-templated command. The expected fill is DERIVED from
-// the built-in `default` role, so a defaults.yaml bump does not reach this suite.
-func TestRunBatchSwitch_SpawnCommandProfileInjection(t *testing.T) {
-	t.Run("templated interactive_command substituted with the default profile", func(t *testing.T) {
-		_, change := batchSwitchFixture(t, "codex -m {model} -c model_reasoning_effort={effort}")
-		capture := stubBatchSwitchTmuxCapture(t)
-
-		cmd := batchSwitchCmd()
-		var out, errOut bytes.Buffer
-		cmd.SetOut(&out)
-		cmd.SetErr(&errOut)
-		if err := runBatchSwitch(cmd, []string{change}, false, false, false); err != nil {
-			t.Fatalf("expected nil error, got %v\nstderr: %s", err, errOut.String())
-		}
-
-		args, err := os.ReadFile(capture)
-		if err != nil {
-			t.Fatalf("reading tmux capture: %v", err)
-		}
-		got := capturedSpawnInner(t, args)
-		if strings.Contains(got, "{model}") || strings.Contains(got, "{effort}") {
-			t.Errorf("literal placeholder braces reached tmux:\n%s", got)
-		}
-		model, effort := roleFill(t, agent.RoleDefault)
-		if want := fmt.Sprintf("codex -m %s -c model_reasoning_effort=%s '/fab-switch", model, effort); !strings.Contains(got, want) {
-			t.Errorf("templated interactive_command not substituted with the default profile:\n%s", got)
-		}
-	})
-
-	t.Run("non-templated interactive_command has the profile appended", func(t *testing.T) {
-		_, change := batchSwitchFixture(t, "claude --dangerously-skip-permissions")
-		capture := stubBatchSwitchTmuxCapture(t)
-
-		cmd := batchSwitchCmd()
-		var out, errOut bytes.Buffer
-		cmd.SetOut(&out)
-		cmd.SetErr(&errOut)
-		if err := runBatchSwitch(cmd, []string{change}, false, false, false); err != nil {
-			t.Fatalf("expected nil error, got %v\nstderr: %s", err, errOut.String())
-		}
-
-		args, err := os.ReadFile(capture)
-		if err != nil {
-			t.Fatalf("reading tmux capture: %v", err)
-		}
-		model, effort := roleFill(t, agent.RoleDefault)
-		if want := fmt.Sprintf("claude --dangerously-skip-permissions --model %s --effort %s '/fab-switch", model, effort); !strings.Contains(capturedSpawnInner(t, args), want) {
-			t.Errorf("non-templated interactive_command missing the appended default profile:\n%s", string(args))
-		}
-	})
-}
-
-func TestRunBatchSwitch_WorkersOverride(t *testing.T) {
-	_, change := batchSwitchFixture(t, "claude")
+// TestRunBatchSwitch_SpawnCommandIsGigsStartArgv verifies that the worker spawn
+// command is gig's `session` start argv, shell-quoted, followed by the quoted
+// skill prompt — no literal placeholder braces reach tmux.
+func TestRunBatchSwitch_SpawnCommandIsGigsStartArgv(t *testing.T) {
+	_, change := batchSwitchFixture(t, "codex -m gpt-6-astra -c model_reasoning_effort=high")
 	capture := stubBatchSwitchTmuxCapture(t)
 
 	cmd := batchSwitchCmd()
-	if err := cmd.Flags().Set("workers", "co'dex; $(touch nope)"); err != nil {
-		t.Fatal(err)
-	}
 	var out, errOut bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&errOut)
 	if err := runBatchSwitch(cmd, []string{change}, false, false, false); err != nil {
-		t.Fatalf("batch switch --workers: %v\nstderr: %s", err, errOut.String())
+		t.Fatalf("expected nil error, got %v\nstderr: %s", err, errOut.String())
 	}
 
 	args, err := os.ReadFile(capture)
 	if err != nil {
 		t.Fatalf("reading tmux capture: %v", err)
 	}
-	model, effort := roleFill(t, agent.RoleDefault)
-	want := fmt.Sprintf("FAB_AGENT_WORKERS='co'\\''dex; $(touch nope)' claude --model %s --effort %s '/fab-switch", model, effort)
-	inner := capturedSpawnInner(t, args)
-	if !strings.Contains(inner, want) {
-		t.Errorf("tmux command missing safely quoted workers prefix %q:\n%s", want, args)
+	got := capturedSpawnInner(t, args)
+	if strings.Contains(got, "{model}") || strings.Contains(got, "{effort}") {
+		t.Errorf("literal placeholder braces reached tmux:\n%s", got)
 	}
-
-	// Interactive spawn grammar: the new-window shell-command argument (the
-	// LAST captured line of the single new-window call) is the agent command
-	// under the interactive-shell wrap, the shell fallback INSIDE the wrap as its tail, and
-	// the FAB_AGENT_WORKERS= prefix leading INSIDE it (capturedSpawnInner
-	// asserts the wrap + fallback grammar).
-	if !strings.HasPrefix(inner, "FAB_AGENT_WORKERS=") {
-		t.Errorf("FAB_AGENT_WORKERS= prefix must lead the wrapped command, inner = %q", inner)
+	if want := "codex -m gpt-6-astra -c model_reasoning_effort=high '/fab-switch"; !strings.Contains(got, want) {
+		t.Errorf("worker command is not gig's start argv + skill prompt:\n%s", got)
 	}
 }
 

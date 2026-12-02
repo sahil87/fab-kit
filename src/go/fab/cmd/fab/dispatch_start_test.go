@@ -10,10 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
-	"github.com/sahil87/fab-kit/src/go/fab/internal/spawn"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/shellparse"
 )
 
 // setupDispatchRepo builds a repo with one active change and a fake gig whose
@@ -30,8 +29,9 @@ func setupDispatchRepo(t *testing.T, dispatchCmd string) (repoRoot, id string) {
 // the resolved CLI's TWO commands, so the pane path (gig's `start`) and the
 // headless path (gig's `run`) can be exercised separately — including the case
 // that proves there is no cross-substitution in either direction (one set, the
-// other empty). Each command is run through `sh -c`. An empty pair leaves the
-// native-capable Claude answer resolved (which carries both commands).
+// other empty). Each command line is split into gig's argv with shell word rules.
+// An empty pair leaves the native-capable Claude answer resolved (which carries
+// both commands).
 func setupDispatchRepoWithCommands(t *testing.T, dispatchCmd, sessionCmd string) (repoRoot, id string) {
 	t.Helper()
 	repoRoot, id, _ = setupDispatchRepoGig(t, dispatchCmd, sessionCmd)
@@ -61,10 +61,10 @@ func setupDispatchRepoGig(t *testing.T, dispatchCmd, sessionCmd string) (repoRoo
 		worker.Command.Start, worker.Command.Run = nil, nil
 		worker.Can.Run = dispatchCmd != ""
 		if sessionCmd != "" {
-			worker.Command.Start = []string{"sh", "-c", sessionCmd}
+			worker.Command.Start = shellparse.Words(sessionCmd)
 		}
 		if dispatchCmd != "" {
-			worker.Command.Run = []string{"sh", "-c", dispatchCmd}
+			worker.Command.Run = shellparse.Words(dispatchCmd)
 		}
 	}
 	for _, role := range []string{"session", "review", "quick"} {
@@ -178,17 +178,10 @@ func TestDispatchStart_LaunchesAndPersistsState(t *testing.T) {
 	if rec.PID <= 0 || rec.PGID <= 0 {
 		t.Errorf("pid/pgid = %d/%d, want positive", rec.PID, rec.PGID)
 	}
-	// spawn.WithProfile appends the resolved --model/--effort to a non-templated
-	// command (append mode), so the persisted spawn_cmd carries the `doing` role's
-	// profile appended to the base command. The model is derived from the `doing`
-	// role's built-in default (pinned once in agent.TestDefaultRoleProfilesArePinned)
-	// so a model bump does not touch this test.
-	doingDefault, _ := agent.DefaultProfile(agent.RoleDoing)
-	if !strings.HasPrefix(rec.SpawnCmd, "sh -c 'exit 0'") {
-		t.Errorf("spawn_cmd = %q, want the base command as prefix", rec.SpawnCmd)
-	}
-	if !strings.Contains(rec.SpawnCmd, "--model "+doingDefault.Model) {
-		t.Errorf("spawn_cmd = %q, want the resolved `doing` role model appended", rec.SpawnCmd)
+	// The persisted spawn_cmd is gig's quoted run argv (no model/effort pair is
+	// appended by fab: gig already put them in the argv).
+	if rec.SpawnCmd != "sh -c 'exit 0'" {
+		t.Errorf("spawn_cmd = %q, want gig's quoted run argv", rec.SpawnCmd)
 	}
 }
 
@@ -356,10 +349,10 @@ func TestDispatchStart_HeadlessStillRequiresHeadlessCommand(t *testing.T) {
 
 	_, err := runStart(t, "prompt", "abcd", "apply")
 	if err == nil {
-		t.Fatal("expected an error: an interactive_command must not satisfy a headless start")
+		t.Fatal("expected an error: a start command must not satisfy a headless start")
 	}
-	if !strings.Contains(err.Error(), "clis.cli.headless_command") {
-		t.Errorf("error = %q, want the headless_command config-key hint", err.Error())
+	if !strings.Contains(err.Error(), "gig clis show codex") {
+		t.Errorf("error = %q, want the gig definition hint", err.Error())
 	}
 }
 

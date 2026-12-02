@@ -2,12 +2,12 @@ package main
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/shellquote"
 	"github.com/spf13/cobra"
 )
@@ -24,9 +24,18 @@ func TestSkillPromptLaunchers(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(root, "fab", "backlog.md"), []byte("- [ ] [ab12] 2026-09-08: "+content+"\n"), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				cfg := fmt.Sprintf("agent:\n  session: %s\nclis:\n  custom:\n    interactive_command: custom\n", cli)
-				if err := os.WriteFile(filepath.Join(root, "fab", "project", "config.yaml"), []byte(cfg), 0o644); err != nil {
-					t.Fatal(err)
+				// gig answers the session role with the CLI under test (and its skill
+				// prefix); "missing" is gig not being installed at all.
+				if cli == "missing" {
+					gigtest.Missing(t)
+				} else {
+					fake := gigtest.Install(t)
+					a := gigtest.ClaudeAnswer("session")
+					a.CLI, a.Command.Start, a.SkillPrefix = cli, []string{cli}, "/"
+					if cli == "codex" {
+						a.SkillPrefix = "$"
+					}
+					fake.Who(t, "session", a)
 				}
 				capture := filepath.Join(t.TempDir(), "window-command")
 				bin := t.TempDir()

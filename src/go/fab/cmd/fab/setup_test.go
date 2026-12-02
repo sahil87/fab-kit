@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/configupgrade"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
 )
 
 // setupCheckFixture builds a minimal fab repo (fab/project/config.yaml +
@@ -534,8 +535,15 @@ func TestSetupCheck_WarningsOnlyExits0(t *testing.T) {
 }
 
 func TestSetupCheck_FailureFindingExits1(t *testing.T) {
-	// agent.workers names agy, whose binary is absent — a real problem.
-	setupCheckFixture(t, "agent:\n  workers: agy\n", "claude")
+	// gig resolves the worker role to agy, whose binary is absent — a real problem.
+	setupCheckFixture(t, "project:\n  name: test\n", "claude")
+	fake := gigtest.Install(t)
+	for _, role := range []string{"session", "review", "quick"} {
+		fake.Who(t, role, gigtest.ClaudeAnswer(role))
+	}
+	worker := gigtest.ClaudeAnswer("worker")
+	worker.CLI, worker.Command.Start, worker.Command.Run = "agy", []string{"agy"}, []string{"agy", "run"}
+	fake.Who(t, "worker", worker)
 
 	code, out, errOut := runFab("setup", "check")
 	if code != 1 {

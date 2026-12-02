@@ -297,7 +297,7 @@ func TestCommandComposition(t *testing.T) {
 		Env: map[string]string{"B_KEY": "$B", "A_KEY": "$A"},
 	}
 	if got, want := gig.StartLine(a, []string{"-p", "two words"}),
-		`A_KEY="$A" B_KEY="$B" tool --name 'has space' '$HOME' 'it'\''s' -p 'two words'`; got != want {
+		`A_KEY="$A" B_KEY="$B" tool --name 'has space' '$HOME' 'it'\''s' '-p' 'two words'`; got != want {
 		t.Errorf("StartLine = %q, want %q", got, want)
 	}
 

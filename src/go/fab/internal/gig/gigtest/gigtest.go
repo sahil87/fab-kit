@@ -27,9 +27,6 @@ import (
 	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
 )
 
-// scrubbedPath is PATH with every gig-bearing directory shadowed; set by Main.
-var scrubbedPath = os.Getenv("PATH")
-
 // Main isolates PATH from the real gig for a whole test package and runs it.
 // Use it as `func TestMain(m *testing.M) { os.Exit(gigtest.Main(m)) }`, or call
 // it from an existing TestMain after the package's own setup.
@@ -40,8 +37,7 @@ func Main(m *testing.M) int {
 		return 1
 	}
 	defer os.RemoveAll(shadowRoot)
-	scrubbedPath = scrub(os.Getenv("PATH"), shadowRoot)
-	os.Setenv("PATH", scrubbedPath)
+	os.Setenv("PATH", scrub(os.Getenv("PATH"), shadowRoot))
 	return m.Run()
 }
 
@@ -73,10 +69,26 @@ func scrub(path, shadowRoot string) string {
 	return strings.Join(out, string(filepath.ListSeparator))
 }
 
+// withoutGig drops every PATH entry that holds a `gig` executable (a previously
+// installed fake), keeping the rest — tests stub other tools on PATH too.
+func withoutGig(path string) string {
+	var out []string
+	for _, dir := range filepath.SplitList(path) {
+		if dir == "" {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(dir, "gig")); err == nil {
+			continue
+		}
+		out = append(out, dir)
+	}
+	return strings.Join(out, string(filepath.ListSeparator))
+}
+
 // Missing makes gig absent from PATH for this test and points HOME at a temp dir.
 func Missing(t testing.TB) {
 	t.Helper()
-	t.Setenv("PATH", scrubbedPath)
+	t.Setenv("PATH", withoutGig(os.Getenv("PATH")))
 	t.Setenv("HOME", t.TempDir())
 	gig.ResetNotices()
 }
@@ -104,6 +116,7 @@ type Fake struct {
 //
 // A sibling <name>.exit holds the exit code and <name>.stderr the stderr text.
 const script = `#!/bin/sh
+PATH="$PATH:/usr/bin:/bin" # tests may run the fake under a minimal PATH
 d="${FAKEGIG_DIR:?FAKEGIG_DIR unset}"
 n=$(( $(cat "$d/count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$d/count"
@@ -153,7 +166,7 @@ func Install(t testing.TB) *Fake {
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatalf("gigtest: writing fake gig: %v", err)
 	}
-	t.Setenv("PATH", bin+string(filepath.ListSeparator)+scrubbedPath)
+	t.Setenv("PATH", bin+string(filepath.ListSeparator)+withoutGig(os.Getenv("PATH")))
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("FAKEGIG_DIR", state)
 	gig.ResetNotices()

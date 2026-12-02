@@ -110,7 +110,7 @@ func TestAgentExec_GigMissingFallsBackToClaudeWithOneNotice(t *testing.T) {
 	if rec.path != "/bin/sh" || len(rec.argv) != 3 || rec.argv[1] != "-c" {
 		t.Fatalf("fallback exec = %q %q, want /bin/sh -c <line>", rec.path, rec.argv)
 	}
-	want := "claude --permission-mode bypassPermissions -n " + filepath.Base(root) + " --resume 'two words'"
+	want := "claude --permission-mode bypassPermissions -n " + filepath.Base(root) + " '--resume' 'two words'"
 	if rec.argv[2] != want {
 		t.Errorf("fallback line = %q, want %q", rec.argv[2], want)
 	}
@@ -334,7 +334,7 @@ func TestAgentPrint_QuotedStartLineWithEnvAndPassthrough(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `MOONSHOT_API_KEY="$MOONSHOT_API_KEY" kimi --name 'a b' --note 'it'\''s' -p 'do $HOME; rm'` + "\n"
+	want := `MOONSHOT_API_KEY="$MOONSHOT_API_KEY" kimi --name 'a b' --note 'it'\''s' '-p' 'do $HOME; rm'` + "\n"
 	if out != want {
 		t.Errorf("--print = %q, want %q", out, want)
 	}

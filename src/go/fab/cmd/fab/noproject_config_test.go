@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/configscope"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
 )
 
 // The CONFIG-ONLY commands — `fab agent`, `fab resolve-agent`, `fab config show`
@@ -42,64 +43,80 @@ func noProjectDir(t *testing.T) string {
 	return home
 }
 
-// TestAgentPrint_NoProjectUsesBuiltins: with no fab/ and no system file, `fab
-// agent --print` composes the built-in claude command rather than erroring.
-func TestAgentPrint_NoProjectUsesBuiltins(t *testing.T) {
-	noProjectDir(t)
+// noProjectGig is noProjectDir with a fake gig installed first (Install resets
+// HOME; noProjectDir then points it at the isolated system-layer home).
+func noProjectGig(t *testing.T) (home string, fake *gigtest.Fake) {
+	t.Helper()
+	fake = gigtest.Install(t)
+	for _, role := range []string{"session", "worker", "review", "quick"} {
+		fake.Who(t, role, gigtest.ClaudeAnswer(role))
+	}
+	fake.CLIShow(t, "claude", gig.CLIDef{Name: "claude", Start: []string{"claude"}, Run: []string{"claude", "-p"}, Prompt: "stdin"})
+	return noProjectDir(t), fake
+}
+
+// TestAgentPrint_NoProjectResolvesThroughGig: with no fab/, `fab agent --print`
+// asks gig for the session role rather than erroring.
+func TestAgentPrint_NoProjectResolvesThroughGig(t *testing.T) {
+	_, fake := noProjectGig(t)
 
 	out, err := runAgentPrint(t)
 	if err != nil {
 		t.Fatalf("agent --print with no fab/ project: %v — a config-only command must not fail closed", err)
 	}
-	model, effort := roleFill(t, agent.RoleDefault)
-	if want := builtinClaudeCommand(model, effort); out != want {
-		t.Errorf("output = %q, want the built-in default %q", out, want)
+	if want := "claude --permission-mode bypassPermissions -n proj --model opus --effort high\n"; out != want {
+		t.Errorf("output = %q, want gig's session start line %q", out, want)
+	}
+	if roles := whoRoles(t, fake); len(roles) != 1 || roles[0] != "session" {
+		t.Errorf("gig asked for %v, want [session]", roles)
 	}
 }
 
-// TestAgentPrint_NoProjectHonorsSystemLayer: the system file still wins outside a
-// project — the regression this whole change exists to prevent. A nil-config
-// fallback would silently discard it and quietly hand back built-in defaults.
-func TestAgentPrint_NoProjectHonorsSystemLayer(t *testing.T) {
-	home := noProjectDir(t)
+// TestAgentPrint_NoProjectIgnoresSystemAgentKeys: the system file's agent.*
+// keys no longer choose agents — gig does — and a notice says so.
+func TestAgentPrint_NoProjectIgnoresSystemAgentKeys(t *testing.T) {
+	home, _ := noProjectGig(t)
 	writeSystemConfig(t, home, "agent:\n  session: codex\n")
 
-	out, err := runAgentPrint(t)
-	if err != nil {
-		t.Fatalf("agent --print: %v", err)
-	}
-	if !strings.HasPrefix(out, "codex ") {
-		t.Errorf("output = %q, want the system layer's codex session command outside a project", out)
-	}
-}
-
-// TestAgentPrint_NoProjectEnvOutranksSystem: tier ORDER survives the degradation,
-// not just tier presence.
-func TestAgentPrint_NoProjectEnvOutranksSystem(t *testing.T) {
-	home := noProjectDir(t)
-	writeSystemConfig(t, home, "agent:\n  session: codex\n")
-	t.Setenv("FAB_AGENT_SESSION", "claude")
-
-	out, err := runAgentPrint(t)
+	out, stderr, err := runAgentCapture(t, "--print")
 	if err != nil {
 		t.Fatalf("agent --print: %v", err)
 	}
 	if !strings.HasPrefix(out, "claude ") {
-		t.Errorf("output = %q, want env's claude to outrank the system layer's codex", out)
+		t.Errorf("output = %q, want gig's claude, not the system layer's codex", out)
+	}
+	if !strings.Contains(stderr, "~/.fab-kit/config.yaml") || !strings.Contains(stderr, "are ignored") {
+		t.Errorf("stderr = %q, want the legacy-key notice naming the system config", stderr)
+	}
+}
+
+// TestAgentYAML_NoProjectHonorsSystemDispatchMode: the system layer still
+// supplies dispatch.mode outside a project — the tier degradation the
+// config-only commands rely on.
+func TestAgentYAML_NoProjectHonorsSystemDispatchMode(t *testing.T) {
+	home, _ := noProjectGig(t)
+	writeSystemConfig(t, home, "dispatch:\n  mode: headless\n")
+
+	out, _, err := runAgentCapture(t, "-o", "yaml")
+	if err != nil {
+		t.Fatalf("agent -o yaml: %v", err)
+	}
+	d, ok := yamlKeys(t, out)["dispatch"].(map[string]any)
+	if !ok || d["rung"] != "headless" {
+		t.Errorf("dispatch = %v, want the system layer's headless rung; doc:\n%s", yamlKeys(t, out)["dispatch"], out)
 	}
 }
 
 // TestResolveAgent_NoProjectResolves: `fab resolve-agent` is config-only too.
 func TestResolveAgent_NoProjectResolves(t *testing.T) {
-	home := noProjectDir(t)
-	writeSystemConfig(t, home, "agent:\n  workers: codex\n")
+	noProjectGig(t)
 
 	out, err := runResolveAgentCmd(t, "apply")
 	if err != nil {
 		t.Fatalf("resolve-agent apply with no fab/ project: %v", err)
 	}
-	if !strings.Contains(out, "provider=codex") {
-		t.Errorf("output = %q, want provider=codex from the system layer outside a project", out)
+	if !strings.Contains(out, "provider=claude") {
+		t.Errorf("output = %q, want provider=claude from gig outside a project", out)
 	}
 }
 
