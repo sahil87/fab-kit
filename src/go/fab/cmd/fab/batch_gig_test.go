@@ -114,3 +114,26 @@ func TestRunBatchNew_GigMissingUsesClaudeFallback(t *testing.T) {
 		t.Errorf("fallback worker command = %q", inner)
 	}
 }
+
+// The skill prefix comes from gig's answer, not fab's own CLI-name table: a gig
+// CLI that extends codex under another name still receives `$`.
+func TestRunBatchNew_UsesGigSkillPrefix(t *testing.T) {
+	chdirBatchNewFixture(t, testBacklog)
+	t.Setenv("TMUX", "/tmp/tmux-fake/default,123,0")
+	fake := gigtest.Install(t)
+	a := gigtest.CodexAnswer("session")
+	a.CLI = "codex-azure"
+	a.Command.Start[0] = "codex"
+	fake.Who(t, "session", a)
+	wtDir := t.TempDir()
+	capture := filepath.Join(t.TempDir(), "tmux-args")
+	stubBatchNewBinaries(t, "echo "+wtDir, `printf '%s\n' "$@" >> `+capture+`; exit 0`)
+
+	if _, stderr, err := runBatchNewCmd(t, "90g5"); err != nil {
+		t.Fatalf("batch new: %v\n%s", err, stderr)
+	}
+	args, _ := os.ReadFile(capture)
+	if inner := capturedSpawnInner(t, args); !strings.Contains(inner, "'$fab-new") {
+		t.Errorf("gig's skill_prefix `$` not used for CLI codex-azure:\n%s", inner)
+	}
+}
