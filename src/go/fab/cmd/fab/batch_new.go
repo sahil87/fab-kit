@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
@@ -29,7 +28,7 @@ func batchNewCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&listFlag, "list", false, "Show pending backlog items and their IDs")
 	cmd.Flags().BoolVar(&allFlag, "all", false, "Open tabs for all pending backlog items")
-	cmd.Flags().String("workers", "", "set FAB_AGENT_WORKERS in each launched tab")
+	cmd.Flags().String("workers", "", "ignored for one release (prints a notice): `gig preset` chooses worker agents now")
 
 	return cmd
 }
@@ -88,14 +87,11 @@ func runBatchNew(cmd *cobra.Command, args []string, listFlag, allFlag bool) erro
 		ids = args
 	}
 
-	// Compose the worker spawn command from the default role's CLI
-	// interactive_command with the default role's {model}/{effort} profile SUBSTITUTED
-	// (workers finally spawn WITH a profile). The composed command is interpolated
-	// into a tmux new-window shell command; substitution resolves all placeholders
-	// so no literal braces reach tmux.
-	configPath := filepath.Join(fabRoot, "project", "config.yaml")
-	spawnCmd, cli := defaultRoleSpawnCommand(configPath)
-	workers, workersSet := workersOverride(cmd)
+	// Each worker's session command is composed from gig's `session` answer for
+	// its own worktree (see sessionSpawnCommand) and interpolated into a tmux
+	// new-window shell command.
+	noteWorkersFlagIfSet(cmd)
+	client := gigClientFor(cmd, "")
 
 	// Process each ID. Launch failures (wt create, tmux new-window) are
 	// reported per item with a failure count and a non-zero exit when any
@@ -136,13 +132,19 @@ func runBatchNew(cmd *cobra.Command, args []string, listFlag, allFlag bool) erro
 		}
 		wtPath := strings.TrimSpace(wtOut)
 
+		spawnCmd, cli, err := sessionSpawnCommand(client, wtPath)
+		if err != nil {
+			fmt.Fprintf(errW, "  [%s] FAILED: %v (worktree already created at %s)\n", id, err, wtPath)
+			failed++
+			continue
+		}
+
 		// Open tmux window. The worktree already exists at this point, so a
 		// launch failure names it as the recovery/cleanup hint.
 		shellCmd := fmt.Sprintf("%s %s", spawnCmd, shellquote.Single(agent.SkillPrompt(cli, "fab-new", content)))
-		shellCmd = withWorkersEnv(shellCmd, workers, workersSet)
 		// Interactive spawn: the shell fallback keeps the pane (and its cwd)
 		// alive as the user's interactive shell after the agent exits; both it
-		// and the env prefix run INSIDE the interactive-shell wrap (rc-exported
+		// and gig's env prefix run INSIDE the interactive-shell wrap (rc-exported
 		// env such as CLI auth tokens; see spawn.WithInteractiveShell).
 		shellCmd = spawn.WithInteractiveShell(spawn.WithShellFallback(shellCmd))
 		if _, stderr, err := pane.RunCmd("tmux", "new-window", "-n", "fab-"+id, "-c", wtPath, shellCmd); err != nil {

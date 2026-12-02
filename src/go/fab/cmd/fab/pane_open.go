@@ -7,9 +7,8 @@ import (
 	"path/filepath"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
-	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
-	"github.com/sahil87/fab-kit/src/go/fab/internal/resolve"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/spawn"
 	"github.com/spf13/cobra"
 )
@@ -20,10 +19,9 @@ func paneOpenCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "open --cli <name>",
 		Short: "Spawn a CLI's interactive command in a tmux pane (no dispatch record)",
-		Long: "Resolve a CLI's interactive_command — project config per-field merged over\n" +
-			"the built-in CLI table, exactly as `fab agent` resolves it — substitute the\n" +
-			"{model}/{effort} fills via the standard precedence with the CLI pinned at\n" +
-			"invocation time, and spawn the composed command in a tmux pane. The new pane's id\n" +
+		Long: "Ask gig for the agent that plays --role with the CLI pinned\n" +
+			"(`gig who <role> --cli <name>`, as `fab agent --cli` does), and spawn gig's\n" +
+			"quoted `start` command in a tmux pane. The new pane's id\n" +
 			"is printed on stdout (plus the socket label when --server is non-default).\n\n" +
 			"When run from inside a tmux pane ($TMUX_PANE set, no --server) the spawn is a\n" +
 			"plain split of the current window; otherwise it is a new unnamed window. No\n" +
@@ -34,8 +32,8 @@ func paneOpenCmd() *cobra.Command {
 			"duplicate \"provider\" key for one minor release) instead of the text\n" +
 			"report (server is null for the default socket). Probe the pane with\n" +
 			"`fab pane ready`, then hand it a prompt with `fab pane deliver`.\n\n" +
-			"Exit codes: 0 spawned; 1 resolution/operational failure (unknown CLI, no\n" +
-			"interactive_command); 3 tmux failure (unreachable server, failed spawn).",
+			"Exit codes: 0 spawned; 1 resolution/operational failure (gig's error, no\n" +
+			"start command in the CLI's gig definition); 3 tmux failure (unreachable server, failed spawn).",
 		Example: `  fab pane open --cli kimi
   fab pane open --cli claude --role fast -c /path/to/repo
   fab pane open --cli kimi --server work --json`,
@@ -51,8 +49,8 @@ func paneOpenCmd() *cobra.Command {
 			return runPaneOpen(cmd, cli, role, dir, jsonFlag)
 		},
 	}
-	addCLIFlag(cmd, &cli, &provider, "CLI whose interactive_command is spawned (required)")
-	cmd.Flags().StringVar(&role, "role", agent.RoleDefault, "role whose {model}/{effort} fills apply")
+	addCLIFlag(cmd, &cli, &provider, "CLI whose gig `start` command is spawned (required)")
+	cmd.Flags().StringVar(&role, "role", agent.RoleDefault, "role whose model/effort gig fills in (a stage, gig role or one-release alias)")
 	cmd.Flags().StringVarP(&dir, "cwd", "c", "", "working directory for the new pane (default: current directory)")
 	cmd.Flags().BoolVar(&jsonFlag, "json", false, "Emit structured JSON output")
 	// --cli is required, but not through cobra's MarkFlagRequired: that would
@@ -76,36 +74,9 @@ func runPaneOpen(cmd *cobra.Command, cli, role, dir string, jsonFlag bool) error
 	server, _ := cmd.Flags().GetString("server")
 	serverSet := cmd.Flags().Changed("server")
 
-	cfg := &config.Config{}
-	if fabRoot, err := resolve.FabRoot(); err == nil {
-		loaded, err := config.Load(fabRoot)
-		if err != nil {
-			return err
-		}
-		cfg = loaded
-	}
-
-	// The CLI is pinned at invocation time (the top rung of the fill
-	// precedence); --role selects whose model/effort fills apply.
-	profile, err := agent.ResolveRoleWith(cfg, role, agent.Overrides{CLI: cli, CLISet: true})
-	if err != nil {
-		return err
-	}
-	prov, known := agent.ResolveCLI(cfg, cli)
-	if !known {
-		return unknownCLIError(cfg, cli)
-	}
-	if prov.InteractiveCommand == "" {
-		return fmt.Errorf("CLI %q has no interactive_command; configure clis.%s.interactive_command", cli, cli)
-	}
-	resolvedCmd := spawn.WithProfile(prov.InteractiveCommand, profile.Model, profile.Effort)
-
-	// Reachability before spawn: a dead socket must never half-launch.
-	if err := pane.ServerReachable(server); err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Error: %s\n", err)
-		os.Exit(3)
-	}
-
+	// The CLI is pinned at invocation time (`gig who <role> --cli C`); --role
+	// selects whose model/effort gig fills in. The resolved `start` argv is
+	// launched, quoted, with gig's env prefix.
 	if dir == "" {
 		wd, err := os.Getwd()
 		if err != nil {
@@ -116,6 +87,21 @@ func runPaneOpen(cmd *cobra.Command, cli, role, dir string, jsonFlag bool) error
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
 		return err
+	}
+	role, _ = agent.GigRole(role)
+	answer, err := gigClientFor(cmd, "").Who(absDir, role, gig.Overrides{CLI: cli, CLISet: true})
+	if err != nil {
+		return err
+	}
+	resolvedCmd := gig.StartLine(answer, nil)
+	if resolvedCmd == "" {
+		return fmt.Errorf("CLI %q has no start command in its gig definition; see `gig clis show %s`", cli, cli)
+	}
+
+	// Reachability before spawn: a dead socket must never half-launch.
+	if err := pane.ServerReachable(server); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Error: %s\n", err)
+		os.Exit(3)
 	}
 
 	// A pane id is meaningless cross-socket, so --server always opens a window;

@@ -12,6 +12,7 @@ import (
 	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/resolve"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/spawn"
@@ -128,7 +129,7 @@ func addLaunchFlags(cmd *cobra.Command, role paneRole) *launchFlags {
 // Resolving both here is also what gives `restart` and `open` the split behavior
 // for free — they share this method, so the subcommands cannot drift on either
 // decision.
-func (f *launchFlags) resolveMode(cmd *cobra.Command, cfg *config.Config, prov config.CLIConfig, native dispatch.NativeAvailability) (dispatch.Mode, dispatch.AutoReason, paneTarget, error) {
+func (f *launchFlags) resolveMode(cmd *cobra.Command, cfg *config.Config, answer gig.Answer, native dispatch.NativeAvailability) (dispatch.Mode, dispatch.AutoReason, paneTarget, error) {
 	serverSet := cmd.Flags().Changed("server")
 
 	if f.role == paneRejected {
@@ -151,7 +152,7 @@ func (f *launchFlags) resolveMode(cmd *cobra.Command, cfg *config.Config, prov c
 	}
 	mode, reason, err := dispatch.SelectMode(f.paneMode, f.headlessMode,
 		cmd.Flags().Changed("timeout"), serverSet, cfg.GetDispatchMode(), native,
-		prov.InteractiveCommand != "", prov.HeadlessCommand != "", tmux)
+		len(answer.Command.Start) > 0, answer.Can.Run, tmux)
 	if err != nil {
 		return "", "", paneTarget{}, err
 	}
@@ -217,7 +218,7 @@ func dispatchStartCmd() *cobra.Command {
 		Use:   "start <change> <stage>",
 		Short: "Launch a HEADLESS stage worker (pane mode's entry is `fab dispatch open`)",
 		Long: "Launch a detached headless stage worker from the prompt on stdin.\n\n" +
-			"`start` composes only the resolved CLI's headless_command. Pane mode has\n" +
+			"`start` composes only the resolved CLI's headless `run` command from gig. Pane mode has\n" +
 			"its own entry — `fab dispatch open`, followed by `fab dispatch ready` and\n" +
 			"`fab dispatch deliver` — because a pane worker is spawned and delivered to in\n" +
 			"two steps with an agent-driven readiness gate between them. A configuration\n" +
@@ -271,14 +272,14 @@ func promptFromStdin(cmd *cobra.Command, _, _ string) ([]byte, bool, error) {
 	return prompt, true, nil
 }
 
-// runDispatchLaunch resolves the stage's role → CLI, refuses if a dispatch
+// runDispatchLaunch asks gig which agent plays the stage's role, refuses if a dispatch
 // for this (change, stage) is already running, obtains the prompt from the given
 // promptSource, resolves the mode, then launches the worker and persists
 // {stage}.yaml:
 //
-//	dispatch.ModeHeadless — the CLI's headless_command, detached via the
+//	dispatch.ModeHeadless — gig's `run` command, detached via the
 //	                        `sh -c` wrapper; tmux-independent (launchHeadless)
-//	dispatch.ModePane     — the CLI's interactive_command, interactive in a tmux
+//	dispatch.ModePane     — gig's `start` command, interactive in a tmux
 //	                        pane the user can watch and steer — split into the
 //	                        dispatching agent's own window, or in a new window
 //	                        when the dispatcher has no pane to split (launchPane)
@@ -313,28 +314,31 @@ func runDispatchLaunch(cmd *cobra.Command, changeArg, stage string, flags *launc
 	repoRoot := filepath.Dir(fabRoot)
 	dir := dispatch.DirFor(repoRoot, id)
 
-	// Resolve the stage's role → CLI, substituting {model}/{effort} via
-	// internal/spawn — the same path fab resolve-agent uses. CLI fields are
-	// independent capability data; SelectMode applies the configured policy.
+	// Ask gig which agent plays the stage's role here: one answer per launch feeds
+	// both the mode ladder (its capabilities) and the composed command. The
+	// capabilities are independent data; SelectMode applies the configured policy.
 	cfg, err := config.Load(fabRoot)
 	if err != nil {
 		return err
 	}
-	profile, err := agent.Resolve(cfg, stage)
+	role, ok := agent.GigRoleForStage(stage)
+	if !ok {
+		return fmt.Errorf("unknown stage %q (valid: %s)", stage, strings.Join(agent.StageNames(), ", "))
+	}
+	answer, err := gigClientFor(cmd, repoRoot).Who(repoRoot, role, gig.Overrides{})
 	if err != nil {
 		return err
 	}
-	prov, _ := agent.ResolveCLI(cfg, profile.CLI)
-	native := dispatch.NativeAvailabilityFor(prov.Native, agent.HasNativeModel(profile.Model))
-	mode, reason, target, err := flags.resolveMode(cmd, cfg, prov, native)
+	native := dispatch.NativeAvailabilityFor(answer.Can.Native, agent.HasNativeModel(answer.Model))
+	mode, reason, target, err := flags.resolveMode(cmd, cfg, answer, native)
 	if err != nil {
 		// Only a genuinely empty ladder gets the capability framing. resolveMode's
 		// other refusals — a retired pane flag, the --pane/--timeout conflict — are
-		// already actionable on their own, and wrapping them in "configure
-		// clis.X.…" would point the caller at a config key that has nothing to
+		// already actionable on their own, and wrapping them in "see the gig
+		// definition" would point the caller at something that has nothing to
 		// do with what they typed.
 		if errors.Is(err, dispatch.ErrNoMode) {
-			return noDispatchCapabilityError(profile, native, cfg.GetDispatchMode(), err)
+			return noDispatchCapabilityError(answer.CLI, answer.Model, native, cfg.GetDispatchMode(), err)
 		}
 		return err
 	}
@@ -342,7 +346,7 @@ func runDispatchLaunch(cmd *cobra.Command, changeArg, stage string, flags *launc
 		fmt.Fprintf(cmd.ErrOrStderr(), "dispatch selection: %s\n", reason)
 	}
 	if mode == dispatch.ModeNative {
-		return nativeDispatchError(stage, profile.CLI)
+		return nativeDispatchError(stage, answer.CLI)
 	}
 
 	// The placement inputs from CONFIG (the others are env-derived, resolved in
@@ -357,7 +361,7 @@ func runDispatchLaunch(cmd *cobra.Command, changeArg, stage string, flags *launc
 	// under automatic selection, can still descend against the failed probe.
 	// Composition is deferred until the final rung is known.
 	if mode == dispatch.ModePane {
-		if fallback := validatePane(prov, flags.server, stage, profile.CLI); fallback != nil {
+		if fallback := validatePane(answer, flags.server, stage); fallback != nil {
 			// Asymmetric by selection source: explicit pane propagates the error;
 			// automatic pane descends again with the current probe result.
 			if reason == dispatch.ReasonExplicit {
@@ -368,14 +372,14 @@ func runDispatchLaunch(cmd *cobra.Command, changeArg, stage string, flags *launc
 				tmux = dispatch.TmuxUnreachable
 			}
 			mode, reason, err = dispatch.SelectMode(false, false, false, false,
-				cfg.GetDispatchMode(), native, prov.InteractiveCommand != "",
-				prov.HeadlessCommand != "", tmux)
+				cfg.GetDispatchMode(), native, len(answer.Command.Start) > 0,
+				answer.Can.Run, tmux)
 			if err != nil {
-				return noDispatchCapabilityError(profile, native, cfg.GetDispatchMode(), err)
+				return noDispatchCapabilityError(answer.CLI, answer.Model, native, cfg.GetDispatchMode(), err)
 			}
 			fmt.Fprintf(cmd.ErrOrStderr(), "dispatch selection: %s\n", reason)
 			if mode == dispatch.ModeNative {
-				return nativeDispatchError(stage, profile.CLI)
+				return nativeDispatchError(stage, answer.CLI)
 			}
 		}
 	}
@@ -388,15 +392,14 @@ func runDispatchLaunch(cmd *cobra.Command, changeArg, stage string, flags *launc
 	// route to the verb that opens one. `restart` and `open` accept it instead and
 	// land on the spawn-only path.
 	if mode == dispatch.ModePane && flags.role == paneRejected {
-		return paneDispatchError(stage, profile.CLI)
+		return paneDispatchError(stage, answer.CLI)
 	}
 
 	// The mode is final now, so exactly one mode-specific command is composed.
-	baseCmd, err := modeCommand(mode, prov, stage, profile.CLI)
+	resolvedCmd, err := modeCommand(mode, answer, stage)
 	if err != nil {
 		return err
 	}
-	resolvedCmd := spawn.WithProfile(baseCmd, profile.Model, profile.Effort)
 
 	// Refuse-if-running: a live prior dispatch for this exact (change, stage)
 	// must be killed first. A completed prior attempt (done/failed/orphaned) is
@@ -513,22 +516,22 @@ type paneFallback struct {
 //
 //	(a) the tmux server does not answer — a stale $TMUX inherited from a killed
 //	    server, or no tmux at all (ServerReachable's actionable error).
-//	(b) tmux answered, but the resolved CLI carries no interactive_command —
-//	    there is no interactive invocation to open a window on.
+//	(b) tmux answered, but the resolved CLI's gig definition has no start
+//	    command — there is no interactive invocation to open a window on.
 //
 // Shape (b) is normally filtered by SelectMode for automatic selection, but is
 // checked here for explicit pane and as a defensive invariant. Headless performs
 // no tmux probe.
-func validatePane(prov config.CLIConfig, server, stage, cliName string) *paneFallback {
+func validatePane(answer gig.Answer, server, stage string) *paneFallback {
 	if probeErr := pane.ServerReachable(server); probeErr != nil {
 		return &paneFallback{
 			tmuxUnavailable: true,
 			err:             probeErr,
 		}
 	}
-	if prov.InteractiveCommand == "" {
+	if len(answer.Command.Start) == 0 {
 		return &paneFallback{
-			err: missingCommandError(stage, cliName, "interactive_command"),
+			err: missingCommandError(stage, answer, "start"),
 		}
 	}
 	return nil
@@ -539,45 +542,44 @@ func nativeDispatchError(stage, cli string) error {
 		stage, cli, stage)
 }
 
-// modeCommand picks the CLI command field the requested mode composes and
-// errors with the matching config-key hint when it is absent.
+// modeCommand composes the launch command for the final mode from gig's answer:
+// pane opens an interactive SESSION with the quoted `start` argv (the same
+// command `fab agent` prints, so pane mode needs no extra definition field);
+// headless runs ONE task with the quoted `run` argv plus prompt delivery per the
+// answer's prompt mode. gig's env rides as a prefix. The two commands are
+// deliberately NOT merged and never fall back to each other (they are different
+// invocations of the same binary). It errors when the mode's command is absent.
 //
-// Under `dispatch start` the pane branch's absent-field error is diagnosed EARLIER
-// by validatePane for explicit pane and defensively after selection, which
-// raises the identical missingCommandError. The check is kept here too: it is this
-// function's own contract that a mode never composes an empty command, and both
-// paths share one message so they cannot drift.
-//
-// The two fields are deliberately NOT merged and never fall back to each other
-// (they are different invocations of the same binary — see the `clis:`
-// contract): headless runs ONE headless task via headless_command, pane mode
-// opens an interactive SESSION via interactive_command — the same string `fab agent`
-// composes, which is why pane mode needs no new CLI config field.
-func modeCommand(mode dispatch.Mode, prov config.CLIConfig, stage, cliName string) (string, error) {
-	field, cmdStr := "headless_command", prov.HeadlessCommand
+// Under `dispatch start` the pane branch's absent-command error is diagnosed
+// EARLIER by validatePane for explicit pane and defensively after selection,
+// which raises the identical missingCommandError. The check is kept here too: it
+// is this function's own contract that a mode never composes an empty command, and
+// both paths share one message so they cannot drift.
+func modeCommand(mode dispatch.Mode, answer gig.Answer, stage string) (string, error) {
+	slot, line := "run", gig.RunLine(answer, nil)
 	if mode == dispatch.ModePane {
-		field, cmdStr = "interactive_command", prov.InteractiveCommand
+		slot, line = "start", gig.StartLine(answer, nil)
 	}
-	if cmdStr == "" {
-		return "", missingCommandError(stage, cliName, field)
+	if line == "" {
+		return "", missingCommandError(stage, answer, slot)
 	}
-	return cmdStr, nil
+	return line, nil
 }
 
 // missingCommandError renders the actionable "this CLI cannot dispatch this
-// stage" error naming the stage, its resolved role, the CLI, and the exact
-// config key to set. It lives in one place because two callers raise it —
+// stage" error naming the stage, its resolved gig role, the CLI, and the gig
+// definition to fix. It lives in one place because two callers raise it —
 // modeCommand (at composition) and validatePane (shape (b), which must diagnose
-// the missing interactive_command before composition) — and the two must not drift.
-func missingCommandError(stage, cliName, field string) error {
-	role, _ := agent.RoleForStage(stage)
-	return fmt.Errorf("stage %q resolves to role %q (CLI %q), which has no %s; configure clis.%s.%s to dispatch this stage",
-		stage, role, cliName, field, cliName, field)
+// the missing start command before composition) — and the two must not drift.
+func missingCommandError(stage string, answer gig.Answer, slot string) error {
+	role, _ := agent.GigRoleForStage(stage)
+	return fmt.Errorf("stage %q resolves to role %q (CLI %q), whose gig definition has no %s command; see `gig clis show %s` to dispatch this stage",
+		stage, role, answer.CLI, slot, answer.CLI)
 }
 
 // launchPane opens the interactive worker in a tmux pane and records the pane
-// identity on rec. It delivers NO PROMPT: nothing is appended to the composed
-// interactive_command — pure launch grammar, run under the user's interactive
+// identity on rec. It delivers NO PROMPT: nothing is appended to gig's composed
+// `start` command — pure launch grammar, run under the user's interactive
 // shell (spawn.WithInteractiveShell).
 //
 // Prompt delivery is a separate, VERIFIED step (`fab dispatch deliver`, behind

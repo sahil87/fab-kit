@@ -2,6 +2,7 @@ package setupcheck
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -10,6 +11,7 @@ import (
 	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
 )
 
 // ProbeEnvironment reports the machine facts the config's viability depends
@@ -242,40 +244,33 @@ func maskedCapabilities(override, embedded config.CLIConfig) []string {
 }
 
 // ProbeDispatchMode reports whether the configured dispatch.mode preference is
-// viable against the environment and the resolved workers-depth CLI's
-// capabilities, reusing internal/dispatch.SelectMode itself so the descent
-// reasons are the EXACT strings a real dispatch would produce ("pane
+// viable against the environment and the capabilities of the CLI gig resolves
+// for the `worker` role, reusing internal/dispatch.SelectMode itself so the
+// descent reasons are the EXACT strings a real dispatch would produce ("pane
 // unavailable: no tmux", "pane unavailable: no interactive_command", "native
 // unavailable", "native unavailable: model has no native alias"). A working
-// descent is Warn (the config will silently not do
-// what was asked); no reachable rung at all is Fail. The workers-depth
-// (agent.workers) CLI is the probe subject because stage dispatch is
-// where the ladder runs.
+// descent is Warn (the config will silently not do what was asked); no reachable
+// rung at all is Fail. The worker role is the probe subject because stage dispatch
+// is where the ladder runs. With gig missing the probe reads the Claude fallback.
 func ProbeDispatchMode(cfg *config.Config, tmuxEnv string) []Finding {
 	preference := cfg.GetDispatchMode()
 
-	profile, err := agent.ResolveRole(cfg, agent.RoleDoing)
+	answer, err := gig.Client{Stderr: io.Discard}.Who("", agent.GigRoleWorker, gig.Overrides{})
 	if err != nil {
 		return []Finding{{
 			Check: "dispatch", Severity: Warn, Subject: "dispatch.mode",
-			Detail: fmt.Sprintf("could not resolve the workers-depth CLI: %v", err),
+			Detail: fmt.Sprintf("could not resolve the worker role through gig: %v", err),
 		}}
 	}
-	prov, known := agent.ResolveCLI(cfg, profile.CLI)
-	if !known {
-		return []Finding{{
-			Check: "dispatch", Severity: Fail, Subject: profile.CLI,
-			Detail: fmt.Sprintf("CLI %q (resolved for workers-depth roles) is not defined — no built-in or configured CLIs entry matches", profile.CLI),
-		}}
-	}
+	profile := struct{ CLI, Model string }{answer.CLI, answer.Model}
 
 	tmux := dispatch.TmuxAbsent
 	if tmuxEnv != "" {
 		tmux = dispatch.TmuxAvailable
 	}
-	native := dispatch.NativeAvailabilityFor(prov.Native, agent.HasNativeModel(profile.Model))
+	native := dispatch.NativeAvailabilityFor(answer.Can.Native, agent.HasNativeModel(profile.Model))
 	mode, reason, err := dispatch.SelectMode(false, false, false, false, preference,
-		native, prov.InteractiveCommand != "", prov.HeadlessCommand != "", tmux)
+		native, len(answer.Command.Start) > 0, answer.Can.Run, tmux)
 	switch {
 	case err != nil:
 		return []Finding{{

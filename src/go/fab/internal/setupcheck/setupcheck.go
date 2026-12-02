@@ -22,11 +22,13 @@ package setupcheck
 
 import (
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/shellparse"
 )
 
@@ -170,7 +172,7 @@ func LeadingExecutable(command string) string {
 // configured-and-present CLI earns an OK finding, so the report shows the
 // positive check alongside the roster table.
 func ProbeCLIs(cfg *config.Config, lookPath LookPathFunc) ([]CLIProbe, []Finding) {
-	configured := configuredCLIRoles(cfg)
+	configured := configuredCLIRoles()
 
 	var probes []CLIProbe
 	var findings []Finding
@@ -235,24 +237,25 @@ func ProbeCLIs(cfg *config.Config, lookPath LookPathFunc) ([]CLIProbe, []Finding
 	return probes, findings
 }
 
-// configuredCLIRoles maps each CLI a role actually resolves to → the
-// list of role names resolving to it (rendered as "agent role(s): doing,
-// review" in findings). This is the RESOLVED view — depth knobs and
-// agent.profiles overrides included — so a CLI named only via
-// agent.profiles.review.cli is still "configured".
-func configuredCLIRoles(cfg *config.Config) map[string]string {
+// configuredCLIRoles maps each CLI gig resolves a shipped role to → the list of
+// gig roles resolving to it (rendered as "gig role(s): review, worker" in
+// findings). It is the RESOLVED view — presets, hooks and repo files included —
+// because gig answers it; the retired agent.* and clis keys play no part. A role
+// gig cannot answer is skipped.
+func configuredCLIRoles() map[string]string {
+	client := gig.Client{Stderr: io.Discard}
 	roles := make(map[string][]string)
-	for _, role := range agent.RoleNames() {
-		profile, err := agent.ResolveRole(cfg, role)
-		if err != nil || profile.CLI == "" {
+	for _, role := range []string{agent.GigRoleSession, agent.GigRoleWorker, agent.GigRoleReview, agent.GigRoleQuick} {
+		answer, err := client.Who("", role, gig.Overrides{})
+		if err != nil || answer.CLI == "" {
 			continue
 		}
-		roles[profile.CLI] = append(roles[profile.CLI], role)
+		roles[answer.CLI] = append(roles[answer.CLI], role)
 	}
 	out := make(map[string]string, len(roles))
 	for name, rs := range roles {
 		sort.Strings(rs)
-		out[name] = "agent role(s): " + strings.Join(rs, ", ")
+		out[name] = "gig role(s): " + strings.Join(rs, ", ")
 	}
 	return out
 }
