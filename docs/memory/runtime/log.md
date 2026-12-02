@@ -3,10 +3,15 @@
 
 ## 2026-12-02
 - **Update** [agent-primitives](/runtime/agent-primitives.md) — Agent resolution and launch are gig-backed: stage→gig-role map and aliases, Claude fallback, inert legacy agent keys, gig argv composition for pane/headless/batch, presets/models passthrough; F2 follow-ups recorded (6lnw)
+- **Update** [agent-primitives](/runtime/agent-primitives.md) — Removed fab's agent config from memory: gig-only resolution, new fab dispatch resolve, fab agent/resolve-agent exit-2 stubs, retired-key deletion and machine config at ~/.config/fab-kit/ (8ixj)
 - **Update** [clis-and-profiles](/runtime/clis-and-profiles.md) — Agent resolution and launch are gig-backed: stage→gig-role map and aliases, Claude fallback, inert legacy agent keys, gig argv composition for pane/headless/batch, presets/models passthrough; F2 follow-ups recorded (6lnw)
+- **Update** [clis-and-profiles](/runtime/clis-and-profiles.md) — Removed fab's agent config from memory: gig-only resolution, new fab dispatch resolve, fab agent/resolve-agent exit-2 stubs, retired-key deletion and machine config at ~/.config/fab-kit/ (8ixj)
 - **Update** [dispatch](/runtime/dispatch.md) — Agent resolution and launch are gig-backed: stage→gig-role map and aliases, Claude fallback, inert legacy agent keys, gig argv composition for pane/headless/batch, presets/models passthrough; F2 follow-ups recorded (6lnw)
+- **Update** [dispatch](/runtime/dispatch.md) — Removed fab's agent config from memory: gig-only resolution, new fab dispatch resolve, fab agent/resolve-agent exit-2 stubs, retired-key deletion and machine config at ~/.config/fab-kit/ (8ixj)
 - **Update** [operator](/runtime/operator.md) — Agent resolution and launch are gig-backed: stage→gig-role map and aliases, Claude fallback, inert legacy agent keys, gig argv composition for pane/headless/batch, presets/models passthrough; F2 follow-ups recorded (6lnw)
+- **Update** [operator](/runtime/operator.md) — Removed fab's agent config from memory: gig-only resolution, new fab dispatch resolve, fab agent/resolve-agent exit-2 stubs, retired-key deletion and machine config at ~/.config/fab-kit/ (8ixj)
 - **Update** [pane-commands](/runtime/pane-commands.md) — Agent resolution and launch are gig-backed: stage→gig-role map and aliases, Claude fallback, inert legacy agent keys, gig argv composition for pane/headless/batch, presets/models passthrough; F2 follow-ups recorded (6lnw)
+- **Update** [pane-commands](/runtime/pane-commands.md) — Removed fab's agent config from memory: gig-only resolution, new fab dispatch resolve, fab agent/resolve-agent exit-2 stubs, retired-key deletion and machine config at ~/.config/fab-kit/ (8ixj)
 
 ## 2026-09-08
 - **Update** [agent-primitives](/runtime/agent-primitives.md) — Codex built-in fills refreshed to the installed catalog: gpt-6-astra on default/doing, a dense six-role map (author and critic on different models), never ultra; specs, skills, and memory swept (wcib)

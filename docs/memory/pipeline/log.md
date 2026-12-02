@@ -3,6 +3,7 @@
 
 ## 2026-12-02
 - **Update** [execution-skills](/pipeline/execution-skills.md) — Agent resolution and launch are gig-backed: stage→gig-role map and aliases, Claude fallback, inert legacy agent keys, gig argv composition for pane/headless/batch, presets/models passthrough; F2 follow-ups recorded (6lnw)
+- **Update** [execution-skills](/pipeline/execution-skills.md) — Removed fab's agent config from memory: gig-only resolution, new fab dispatch resolve, fab agent/resolve-agent exit-2 stubs, retired-key deletion and machine config at ~/.config/fab-kit/ (8ixj)
 
 ## 2026-09-02
 - **Update** [execution-skills](/pipeline/execution-skills.md) — CLI-adapter dispatch step 1 now branches on the labelled dispatch.rung (pane → open→gate→deliver, headless → start); start's pane-refusal kept as defense-in-depth, start-probe discovery prose removed (0i4x)
