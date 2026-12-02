@@ -184,10 +184,11 @@ func resolveAgentInvocation(cmd *cobra.Command, m agentMode) error {
 		Selector:     selector,
 		Kind:         kind,
 		Role:         role,
-		Dir:          workingDir(m.Repo),
+		Dir:          m.Repo, // "" = the current directory
 		Overrides:    m.Overrides,
 		Headless:     m.Headless,
 		Passthrough:  m.Passthrough,
+		Template:     m.Template || m.Output != "",
 		Dispatch:     m.Output != "",
 		DispatchMode: cfg.GetDispatchMode(),
 		TmuxEnv:      os.Getenv("TMUX"),

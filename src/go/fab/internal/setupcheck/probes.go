@@ -262,20 +262,18 @@ func ProbeDispatchMode(cfg *config.Config, tmuxEnv string) []Finding {
 			Detail: fmt.Sprintf("could not resolve the worker role through gig: %v", err),
 		}}
 	}
-	profile := struct{ CLI, Model string }{answer.CLI, answer.Model}
-
 	tmux := dispatch.TmuxAbsent
 	if tmuxEnv != "" {
 		tmux = dispatch.TmuxAvailable
 	}
-	native := dispatch.NativeAvailabilityFor(answer.Can.Native, agent.HasNativeModel(profile.Model))
+	native := dispatch.NativeAvailabilityFor(answer.Can.Native, agent.HasNativeModel(answer.Model))
 	mode, reason, err := dispatch.SelectMode(false, false, false, false, preference,
 		native, len(answer.Command.Start) > 0, answer.Can.Run, tmux)
 	switch {
 	case err != nil:
 		return []Finding{{
 			Check: "dispatch", Severity: Fail, Subject: "dispatch.mode",
-			Detail: fmt.Sprintf("dispatch.mode %q has no reachable rung for CLI %q: %v", preference, profile.CLI, err),
+			Detail: fmt.Sprintf("dispatch.mode %q has no reachable rung for CLI %q: %v", preference, answer.CLI, err),
 		}}
 	case string(mode) != preference:
 		return []Finding{{

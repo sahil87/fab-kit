@@ -20,9 +20,36 @@ const (
 // launch wrapper redirects the prompt file into stdin, so `$(cat)` yields it.
 const catPrompt = `"$(cat)"`
 
-// EnvPrefix renders env as `NAME="$REF" ` assignments (sorted), each value kept
-// inside double quotes so a `$NAME` reference expands in the shell that runs the
-// command — after its rc files loaded. Empty env renders as "".
+var (
+	envNameRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	envValueRE = regexp.MustCompile(`^\$[A-Za-z_][A-Za-z0-9_]*$`)
+)
+
+// ValidateEnv checks gig's env contract: names are shell identifiers and values
+// are `$NAME` references. Anything else is refused, because the value is later
+// expanded by a shell.
+func ValidateEnv(env map[string]string) error {
+	names := make([]string, 0, len(env))
+	for n := range env {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if !envNameRE.MatchString(n) {
+			return fmt.Errorf("gig answered with env name %q, which is not a shell identifier; update gig or fab", n)
+		}
+		if !envValueRE.MatchString(env[n]) {
+			return fmt.Errorf("gig answered with env %s=%q, which is not a $NAME reference; update gig or fab", n, env[n])
+		}
+	}
+	return nil
+}
+
+// EnvPrefix renders env as `NAME="$REF" ` assignments (sorted), each reference
+// kept inside double quotes so it expands in the shell that runs the command —
+// after its rc files loaded. Empty env renders as "". A value that is not a
+// `$NAME` reference is never left to expand: it is single-quoted literally (the
+// client refuses such answers before they get here — see ValidateEnv).
 func EnvPrefix(env map[string]string) string {
 	if len(env) == 0 {
 		return ""
@@ -34,7 +61,11 @@ func EnvPrefix(env map[string]string) string {
 	sort.Strings(names)
 	var b strings.Builder
 	for _, n := range names {
-		fmt.Fprintf(&b, "%s=%q ", n, env[n])
+		if envValueRE.MatchString(env[n]) {
+			fmt.Fprintf(&b, "%s=\"%s\" ", n, env[n])
+		} else {
+			fmt.Fprintf(&b, "%s=%s ", n, shellquote.Single(env[n]))
+		}
 	}
 	return b.String()
 }

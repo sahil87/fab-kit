@@ -21,6 +21,7 @@ type resolutionRequest struct {
 	Overrides    gig.Overrides
 	Headless     bool
 	Passthrough  []string
+	Template     bool   // fetch the unsubstituted template (`gig clis show`): only -o yaml and -t need it
 	Dispatch     bool   // project the dispatch rung
 	DispatchMode string // dispatch.mode preference
 	TmuxEnv      string
@@ -47,7 +48,6 @@ func composeAgentResolution(client gig.Client, request resolutionRequest) (agent
 		Effort:   answer.Effort,
 		Command:  command,
 
-		Template: definitionTemplate(client, request.Dir, answer, request.Headless),
 		FillMode: agent.FillModeTemplate,
 		Source: agent.Source{
 			CLI:    answer.SourceFor("cli"),
@@ -56,6 +56,9 @@ func composeAgentResolution(client gig.Client, request resolutionRequest) (agent
 		},
 		Preset:      answer.Preset,
 		SkillPrefix: answer.SkillPrefix,
+	}
+	if request.Template {
+		resolution.Template = definitionTemplate(client, request.Dir, answer, request.Headless)
 	}
 	if resolution.Role == "" {
 		resolution.Role = request.Role // the fallback answer names no role

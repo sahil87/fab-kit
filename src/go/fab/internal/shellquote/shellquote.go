@@ -15,7 +15,9 @@ func Single(value string) string {
 // command lines commonly leave bare — it has no glob, expansion, brace or
 // separator character.
 func Word(value string) string {
-	if value == "" {
+	// A leading `=` is zsh's EQUALS expansion (`=ls` → the path of ls), so such a
+	// word is quoted even though `=` is safe elsewhere in a word.
+	if value == "" || value[0] == '=' {
 		return Single(value)
 	}
 	for _, r := range value {

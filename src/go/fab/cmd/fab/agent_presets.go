@@ -47,7 +47,7 @@ func delegateToGig(cmd *cobra.Command, repo, notice string, args []string) error
 	stderr := cmd.ErrOrStderr()
 	client := gigClientFor(cmd, repo)
 	fmt.Fprintln(stderr, notice)
-	code, err := client.Passthrough(workingDir(repo), args, cmd.InOrStdin(), cmd.OutOrStdout(), stderr)
+	code, err := client.Passthrough(repo, args, cmd.InOrStdin(), cmd.OutOrStdout(), stderr)
 	if err != nil {
 		return err
 	}

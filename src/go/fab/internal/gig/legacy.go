@@ -16,8 +16,9 @@ import (
 var legacyConfigKeys = []string{"agent", "agent_presets", "clis"}
 
 // legacyEnvPrefixes mark environment variables of the retired agent layer
-// (FAB_AGENT_PRESET, FAB_AGENT_WORKERS, FAB_AGENT_PROFILES_..., FAB_CLIS_...).
-var legacyEnvPrefixes = []string{"FAB_AGENT", "FAB_CLIS", "FAB_PROVIDERS"}
+// (FAB_AGENT_PRESET, FAB_AGENT_WORKERS, FAB_AGENT_PROFILES_..., FAB_CLIS_...); the
+// underscore keeps the unrelated FAB_AGENTS (the `fab sync` target override) out.
+var legacyEnvPrefixes = []string{"FAB_AGENT_", "FAB_CLIS", "FAB_PROVIDERS"}
 
 const legacySystemConfig = "~/.fab-kit/config.yaml"
 

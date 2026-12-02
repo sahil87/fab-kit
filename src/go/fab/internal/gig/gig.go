@@ -144,6 +144,20 @@ func (o Overrides) flags() []string {
 	return out
 }
 
+// supplied names the override flags that were given, for messages.
+func (o Overrides) supplied() []string {
+	var names []string
+	for _, f := range []struct {
+		flag string
+		set  bool
+	}{{flagPre, o.PresetSet}, {flagCLI, o.CLISet}, {flagModel, o.ModelSet}, {flagEff, o.EffortSet}} {
+		if f.set {
+			names = append(names, f.flag)
+		}
+	}
+	return names
+}
+
 // Client runs gig. Stderr receives gig's warnings and fab's own notices.
 type Client struct {
 	Stderr io.Writer
@@ -199,6 +213,10 @@ type envelope struct {
 func (c Client) Who(dir, role string, o Overrides) (Answer, error) {
 	if _, ok := Installed(); !ok {
 		noticeOnce(c.Stderr, "missing", MissingNotice)
+		if names := o.supplied(); len(names) > 0 {
+			noticeOnce(c.Stderr, "overrides-ignored", fmt.Sprintf(
+				"fab: gig is not installed; ignoring %s (they only apply when gig resolves the role)", strings.Join(names, ", ")))
+		}
 		return Fallback(dir), nil
 	}
 	args := append([]string{cmdWho, role}, o.flags()...)
@@ -206,6 +224,9 @@ func (c Client) Who(dir, role string, o Overrides) (Answer, error) {
 	var a Answer
 	env, err := c.call(dir, args, &a)
 	if err != nil {
+		return Answer{}, err
+	}
+	if err := ValidateEnv(a.Env); err != nil {
 		return Answer{}, err
 	}
 	a.Sources, a.Warnings = env.Sources, env.Warnings

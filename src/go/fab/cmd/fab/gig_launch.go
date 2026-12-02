@@ -65,9 +65,6 @@ type exitCodeError struct{ code int }
 
 func (e *exitCodeError) Error() string { return fmt.Sprintf("gig exited with status %d", e.code) }
 
-// ExitCode is the status fab exits with.
-func (e *exitCodeError) ExitCode() int { return e.code }
-
 // exitCodeOf reports the status carried by err, if it carries one.
 func exitCodeOf(err error) (int, bool) {
 	var e *exitCodeError
@@ -76,10 +73,6 @@ func exitCodeOf(err error) (int, bool) {
 	}
 	return 0, false
 }
-
-// workingDir is the directory a command's gig calls run in: --repo when given,
-// else the current directory ("" lets exec.Command use it).
-func workingDir(repo string) string { return repo }
 
 // chdirForExec moves the process into repo before a process-replacing exec, so
 // the exec'd agent starts there ("" keeps the current directory).
