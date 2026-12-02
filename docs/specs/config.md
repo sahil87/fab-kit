@@ -73,7 +73,7 @@ lists replace, scalars replace).
 Every default that has a canonical Go symbol is referenced from it, not copied: the stage names via
 `agent.StageNames()` and the `dispatch` defaults. Those symbols are projections of one values file,
 not independent constants: the built-in tier's values — the five `dispatch` defaults (`mode: native`,
-`column_width: 45`, `min_cols: 50`, `min_rows: 20`, `reap_done: true`) — live in the `dispatch:` block of
+`column_width: 45`, `min_cols: 50`, `min_rows: 18`, `reap_done: true`) — live in the `dispatch:` block of
 `src/go/fab/defaults.yaml`, embedded into the binary via `go:embed` and parsed once by `internal/config`
 itself. They reach the exported `DefaultDispatchMode` / `DefaultDispatchColumnWidth` /
 `DefaultDispatchMinCols` / `DefaultDispatchMinRows` / `DefaultDispatchReapDone` package vars, which carry no
@@ -99,7 +99,7 @@ resolver consumes; distinguishing an empty list from an empty map from an empty 
 Go-side implementation detail that carries no cascade meaning and would make `--json` emit
 `null`/`[]`/`{}`/`""` inconsistently for the same "no default" concept. So a **non-null** `default`
 always denotes a real built-in value (today: `dispatch.mode`'s `native`,
-`dispatch.column_width`'s `45`, `dispatch.min_cols`' `50`, `dispatch.min_rows`' `20`, and `dispatch.reap_done`'s `true`); every other row is `null`.
+`dispatch.column_width`'s `45`, `dispatch.min_cols`' `50`, `dispatch.min_rows`' `18`, and `dispatch.reap_done`'s `true`); every other row is `null`.
 **The five `dispatch` rows are
 the convention's boundary cases and are deliberately not `null`**: mode is a real string default,
 `native`; for width an absent YAML int is indistinguishable from `0` (which the accessor reads as
