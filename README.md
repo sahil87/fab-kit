@@ -147,6 +147,8 @@ This generates `fab/project/constitution.md` and other project configuration fil
 
 Once setup completes, run `/fab-discuss` to load project context and orient before your first change (or `/fab-incognito` to rethink the fab process itself without loading project memory).
 
+**Choosing which agent runs what.** fab asks `gig` which agent CLI, model and effort plays each role (`session`, `worker`, `review`, `quick`) and launches what it returns — `fab agent`, `fab dispatch` and `fab batch` all go through it. Pick presets with `gig preset` (`fab agent presets` and `fab agent models` just point at `gig preset ls` and `gig models`). Without `gig` installed every role falls back to Claude Code with its default model, after a one-line notice. The old `agent.*`, `agent_presets` and `clis` config keys are ignored.
+
 #### Onboarding an existing repo with prior docs
 
 If your project already has documentation (Notion pages, Linear specs, READMEs, design docs), bootstrap memory from them before your first change:
