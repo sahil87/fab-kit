@@ -387,7 +387,7 @@ Common to all forms:
   | `source` | Nested `cli` (followed by a deprecated duplicate `provider`), `model` and `effort`: the first gig answer layer (`flag`, `hook`, `config`, `repo`, `preset`, `cli`) whose `set` names that field; empty when none does. |
   | `preset` | The preset gig applied — **omitted when gig applied none**. Sits right after `source`. |
   | `dispatch` | Omitted exactly when the native rung is selected; otherwise contains labelled `rung: pane\|headless` and its quoted `command`, followed by `reason` with the semicolon-joined descent causes when any rung was skipped. |
-  | `skill_prefix` | Explicit-skill-invocation prefix for the resolved CLI, as gig reports it: `$` for `codex`, `/` for every other CLI. Always present and always the last key. Skill consumers compose `<skill_prefix><skill>[ <args>]`; `_cli-agents.md` § Skill Prompts owns receiver selection and quoting. |
+  | `skill_prefix` | Explicit-skill-invocation prefix for the resolved CLI, as gig's CLI definition reports it (the shipped `codex` uses `$`, the others `/`); `fab batch` uses the same value for its worker prompt. Always present and always the last key. Skill consumers compose `<skill_prefix><skill>[ <args>]`; `_cli-agents.md` § Skill Prompts owns receiver selection and quoting. |
 
   YAML output alone derives dispatch. It implies print, accepts only `yaml`, and is mutually exclusive with `--print` and `-t`.
 - **`--provider <name>` (deprecated, hidden)**: the pre-2.31 spelling of `--cli`, kept for one minor release. It behaves exactly as `--cli` and prints `--provider is deprecated, use --cli` on stderr; supplying both flags with different values is a usage error.

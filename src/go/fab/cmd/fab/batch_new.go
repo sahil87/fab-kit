@@ -132,7 +132,7 @@ func runBatchNew(cmd *cobra.Command, args []string, listFlag, allFlag bool) erro
 		}
 		wtPath := strings.TrimSpace(wtOut)
 
-		spawnCmd, cli, err := sessionSpawnCommand(client, wtPath)
+		spawnCmd, skillPrefix, err := sessionSpawnCommand(client, wtPath)
 		if err != nil {
 			fmt.Fprintf(errW, "  [%s] FAILED: %v (worktree already created at %s)\n", id, err, wtPath)
 			failed++
@@ -141,7 +141,7 @@ func runBatchNew(cmd *cobra.Command, args []string, listFlag, allFlag bool) erro
 
 		// Open tmux window. The worktree already exists at this point, so a
 		// launch failure names it as the recovery/cleanup hint.
-		shellCmd := fmt.Sprintf("%s %s", spawnCmd, shellquote.Single(agent.SkillPrompt(cli, "fab-new", content)))
+		shellCmd := fmt.Sprintf("%s %s", spawnCmd, shellquote.Single(agent.SkillPromptWithPrefix(skillPrefix, "fab-new", content)))
 		// Interactive spawn: the shell fallback keeps the pane (and its cwd)
 		// alive as the user's interactive shell after the agent exits; both it
 		// and gig's env prefix run INSIDE the interactive-shell wrap (rc-exported

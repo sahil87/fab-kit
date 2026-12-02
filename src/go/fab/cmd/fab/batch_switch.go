@@ -135,14 +135,14 @@ func runBatchSwitch(cmd *cobra.Command, args []string, listFlag, allFlag, quietF
 		}
 		wtPath := strings.TrimSpace(wtOut)
 
-		spawnCmd, cli, err := sessionSpawnCommand(client, wtPath)
+		spawnCmd, skillPrefix, err := sessionSpawnCommand(client, wtPath)
 		if err != nil {
 			fmt.Fprintf(errW, "Error: %v for '%s', skipping (worktree already created at %s)\n", err, match, wtPath)
 			continue
 		}
 
 		// Open tmux window
-		shellCmd := fmt.Sprintf("%s %s", spawnCmd, shellquote.Single(agent.SkillPrompt(cli, "fab-switch", match)))
+		shellCmd := fmt.Sprintf("%s %s", spawnCmd, shellquote.Single(agent.SkillPromptWithPrefix(skillPrefix, "fab-switch", match)))
 		// Interactive spawn: the shell fallback keeps the pane (and its cwd)
 		// alive as the user's interactive shell after the agent exits; both it
 		// and gig's env prefix run INSIDE the interactive-shell wrap (rc-exported
