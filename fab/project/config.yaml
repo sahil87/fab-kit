@@ -57,7 +57,7 @@ true_impact_exclude:
 #   mode: native
 #   column_width: 45
 #   min_cols: 50
-#   min_rows: 20
+#   min_rows: 18
 #   reap_done: true
 #
 # stage_hooks — optional per-stage pre/post shell commands honored by

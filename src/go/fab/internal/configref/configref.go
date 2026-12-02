@@ -442,7 +442,7 @@ checklist:
 			// absent/zero/negative resolve to the default.
 			Default:     config.DefaultDispatchMinRows,
 			Kind:        configvalue.KindInt,
-			Description: "Geometry floor, in rows, for pane-mode split placement: a stacking split yields half the sibling pane's height (tmux even-splits an unsized `-v`), and a pane shorter than this floor opens as a manually-sized detached window instead of splitting. A dimension exactly at the floor passes. Scope both — settable once machine-wide, where it outranks the project file. Default 20.",
+			Description: "Geometry floor, in rows, for pane-mode split placement: a stacking split yields half the sibling pane's height (tmux even-splits an unsized `-v`), and a pane shorter than this floor opens as a manually-sized detached window instead of splitting. A dimension exactly at the floor passes. Scope both — settable once machine-wide, where it outranks the project file. Default 18.",
 			Scope:       ScopeBoth,
 			Advertise:   true,
 			// Rendered inline in the dispatch.mode Segment, same as

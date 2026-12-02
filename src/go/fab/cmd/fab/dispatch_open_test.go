@@ -853,7 +853,7 @@ func TestDispatchOpen_NoTmuxPaneKeepsTheNewWindowShape(t *testing.T) {
 
 // TestDispatchOpen_BelowFloorDemotesToSizedWindow is the geometry floor end-to-end
 // (the motivating case): a dispatcher in an 80x24 window would carve a 36-column
-// worker at the default 45% — below the 50x20 floor — so the launch must NOT split.
+// worker at the default 45% — below the 50x18 floor — so the launch must NOT split.
 // The worker opens in its own DETACHED window pinned to the manual 200x50 size, the
 // demotion warning names the measured geometry, the computed column, the floor, and
 // the action, and the record carries the pane identity exactly as the window shape

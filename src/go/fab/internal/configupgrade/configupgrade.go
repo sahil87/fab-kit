@@ -166,9 +166,11 @@ var knownGeneratedSystemParagraphDigests = map[string]struct{}{
 	"264976f8cdf453e6782a52451d6b45b4f0ffb0deaa0aaca1a600f9558a8a2f48": {},
 	// Dispatch advert with the column_width 40 / min_cols 60 defaults (PR #654).
 	"372e807b3f7aa2e3def89a213565f4966d88d9314be343cda07bf4ece603ab27": {},
-	// Current dispatch advert with the column_width 45 / min_cols 50 defaults
-	// (260909-tdij).
+	// Dispatch advert with the column_width 45 / min_cols 50 / min_rows 20
+	// defaults (260909-tdij).
 	"e4a2622f4043fb0f0c459f51eab6711005c273fd711a89e415ad359e42aec582": {},
+	// Current dispatch advert with the min_rows 18 default (261202-7l6i).
+	"c3fe6809b62deb19b95c78df07badbc3384400c029a22f54e036fb94d23792c8": {},
 	// Providers advert with the claude Opus rows on claude-opus-5 (260908-wcib
 	// through v2.28.3).
 	"1890978e77061f64dddd12fc7c19759b5fee1c3196f061ce1b13d5bd1a35107f": {},

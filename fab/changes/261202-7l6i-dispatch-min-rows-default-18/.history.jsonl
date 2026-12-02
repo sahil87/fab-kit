@@ -1,0 +1,7 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-02T20:37:02Z"}
+{"args":"Lower the built-in default of dispatch.min_rows from 20 to 18 so a stacked review pane splits under a ~39-row apply pane (apply is held open through review); nothing else about the geometry floor changes.","cmd":"fab-new","event":"command","ts":"2026-12-02T20:37:02Z"}
+{"delta":"+4.8","event":"confidence","score":4.8,"trigger":"calc-score","ts":"2026-12-02T20:38:25Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-02T20:39:09Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-02T20:39:57Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-02T20:40:04Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-02T20:43:09Z"}

@@ -35,8 +35,8 @@ func TestDefaultsFileDispatchBlockIsPinned(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := defaults.Dispatch
-	if d.Mode != "native" || d.ColumnWidth != 45 || d.MinCols != 50 || d.MinRows != 20 {
-		t.Errorf("dispatch defaults = %+v, want mode native, column_width 45, min_cols 50, min_rows 20", d)
+	if d.Mode != "native" || d.ColumnWidth != 45 || d.MinCols != 50 || d.MinRows != 18 {
+		t.Errorf("dispatch defaults = %+v, want mode native, column_width 45, min_cols 50, min_rows 18", d)
 	}
 	if d.ReapDone == nil || !*d.ReapDone {
 		t.Errorf("dispatch.reap_done = %v, want a non-nil true (an absent key must stay distinguishable from false)", d.ReapDone)

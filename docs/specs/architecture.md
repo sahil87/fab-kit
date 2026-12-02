@@ -246,7 +246,7 @@ checklist:
 # left/right separator is never touched again. Out-of-range values (and an absent
 # key, indistinguishable from 0) resolve to the default. Scope `both`.
 #
-# dispatch.min_cols / dispatch.min_rows (optional, defaults 50/20) — the GEOMETRY
+# dispatch.min_cols / dispatch.min_rows (optional, defaults 50/18) — the GEOMETRY
 # FLOOR for the split shape: the planned worker pane is priced from the window
 # geometry before splitting, and a pane below either bound opens as a manually-sized
 # detached window instead (with a reason-naming warning). A dimension exactly at the
@@ -263,7 +263,7 @@ dispatch:
   mode: native
   column_width: 45
   min_cols: 50
-  min_rows: 20
+  min_rows: 18
   reap_done: true
 
 # Optional pre/post shell commands honored by `fab status` (pre gates `start`,
