@@ -77,7 +77,7 @@ If a config file carries a retired key, or a `FAB_AGENT_*` / `FAB_CLIS` / `FAB_P
 `src/kit/migrations/2.31.2-to-2.32.0.md` SHALL have Summary, Pre-check, Changes (`fab config upgrade --all`) and Verification sections as the intake specifies.
 
 #### R12: Machine config path `~/.config/fab-kit/config.yaml`
-The system config path MUST be `filepath.Join($HOME, ".config", "fab-kit", "config.yaml")` (no `$XDG_CONFIG_HOME`; pinned by a test); `~/.fab-kit/versions/` does not move. Read cascade for one release: new present ⇒ read new only (say once, if old also present, that the old is ignored); new absent and old present ⇒ read old and say once to run `fab config upgrade --system`; neither ⇒ none. `fab config show --origin|--json` report the path actually read. `fab config upgrade --system|--all` moves old→new (mkdir 0755; rename with copy+remove fallback), then reconciles in place; with both present it reconciles only the new file, leaves the old untouched, reports it; a second run prints no move line. `fab config set|unset|init --system` and the wizard's system tier write the new path, moving first when only the old exists. Unset `$HOME` makes system-targeted commands fail with `fab: $HOME is not set; cannot locate ~/.config/fab-kit/config.yaml`, while the read cascade stays fail-open.
+The system config path MUST be `filepath.Join($HOME, ".config", "fab-kit", "config.yaml")` (no `$XDG_CONFIG_HOME`; pinned by a test); `~/.fab-kit/versions/` does not move. Read cascade for one release: new present ⇒ read new only (say once, if old also present, that the old is ignored); new absent and old present ⇒ read old and say once to run `fab config upgrade --system`; neither ⇒ none. `fab config show --origin|--json` report the path actually read. `fab config upgrade --system|--all` moves old→new (mkdir 0755; rename with copy+remove fallback), then reconciles in place; with both present it reconciles only the new file, leaves the old untouched, reports it; a second run prints no move line. `fab config set|unset --system` and the wizard's system tier write the new path, moving first when only the old exists; `fab config init --system` refuses when only the old exists and points at `fab config upgrade --system`. <!-- clarified: review re-pass — init refuses rather than move-then-scaffold (scaffolding after a move finds the file present; --force would overwrite moved settings) --> Unset `$HOME` makes system-targeted commands fail with `fab: $HOME is not set; cannot locate ~/.config/fab-kit/config.yaml`, while the read cascade stays fail-open.
 
 - **GIVEN** only `~/.fab-kit/config.yaml` exists
 - **WHEN** `fab config upgrade --system` runs
@@ -145,24 +145,24 @@ The eight kit skill files (`_cli-agents.md`, `_cli-fab-pane.md`, `_cli-fab.md`, 
 
 ### Phase 2: Core implementation
 
-- [x] T007 Add `fab dispatch resolve` (`cmd/fab/dispatch_resolve.go`), slim `cmd/fab/resolution.go`, drop `gigRoleAliases`, make `GigRole` stage-or-shipped-role only (`internal/agent/gigroles.go`) <!-- R1 R2 R3 R4 R5 -->
+- [x] T007 Add `fab dispatch resolve` (`cmd/fab/dispatch_resolve.go`), slim `cmd/fab/resolution.go`, drop `gigRoleAliases`, make `GigRole` stage-or-shipped-role only (`internal/agent/gigroles.go`) <!-- R1 R2 R3 R4 R5 --> <!-- rework: GigRole must let a stage name win (review → kind: stage per intake §1 / _cli-fab-pane.md / stage-models.md); revert the feat-commit edit to TestDispatchResolve_EachStageAsksGigForItsMappedRole -->
 - [x] T008 Replace `fab agent` / `fab resolve-agent` with hidden exit-2 stubs; delete `agent.go`, `agent_presets.go`, `agent_models.go`, `resolve_agent.go`, `agent.Resolution`, their tests; update `dispatch_start.go`/`dispatch_restart.go` error text <!-- R6 R7 -->
 - [x] T009 Delete the resolver in `internal/agent/agent.go` (keep model-alias helpers + dispatch-defaults init push), `internal/config/preset.go`, provider→cli machinery in `deprecated.go`, `internal/agentmodels/`, `internal/spawn` role resolution / template fill, config fields/getters/env layer, registry rows in `internal/configref` and `configscope`, `defaults.yaml` blocks <!-- R8 -->
 - [x] T010 Clean `cmd/fab/config.go`, `config_show_json.go`, `config_validate.go`, `workers.go`, `setup.go`, `setup_wizard.go`, `pane_process.go`, `pane_open.go`, `internal/setupcheck/*` of the removed keys; drop wizard agent questions <!-- R8 -->
-- [x] T011 Retarget `internal/gig/legacy.go` notice (points at `fab config upgrade`), new-path probe <!-- R9 -->
-- [x] T012 Add the retired-keys deletion to `internal/configupgrade` (report lines, atomic, idempotent, fence regenerated) <!-- R10 -->
-- [x] T013 Move the machine config: `systemConfigPath` → `~/.config/fab-kit/config.yaml`, read cascade + once-notices, upgrade `--system/--all` move, system writers move-then-write, unset-`$HOME` error, headers/help strings <!-- R12 -->
+- [x] T011 Retarget `internal/gig/legacy.go` notice (points at `fab config upgrade`), new-path probe <!-- R9 --> <!-- rework: notice should name `fab config upgrade --all` (or --system) when the machine file carries the key -->
+- [x] T012 Add the retired-keys deletion to `internal/configupgrade` (report lines, atomic, idempotent, fence regenerated) <!-- R10 --> <!-- rework: one canonical retired-key list (e.g. internal/config) shared by configupgrade and gig/legacy.go, or a test asserting equality -->
+- [x] T013 Move the machine config: `systemConfigPath` → `~/.config/fab-kit/config.yaml`, read cascade + once-notices, upgrade `--system/--all` move, system writers move-then-write, unset-`$HOME` error, headers/help strings <!-- R12 --> <!-- rework: align documented unset-$HOME message (_cli-fab.md:415) with the real `ERROR: $HOME is not set; …` output -->
 - [x] T014 Add `src/kit/migrations/2.31.2-to-2.32.0.md` <!-- R11 -->
 
 ### Phase 3: Skills and docs
 
-- [x] T015 [P] Move the eight kit skills to `fab dispatch resolve`; add `### fab dispatch resolve` to `_cli-fab-pane.md`; remove `fab agent`/`fab resolve-agent` from `_cli-fab.md`; drop `clis:`/`agent.*` prose from `_preamble.md` <!-- R13 -->
+- [x] T015 [P] Move the eight kit skills to `fab dispatch resolve`; add `### fab dispatch resolve` to `_cli-fab-pane.md`; remove `fab agent`/`fab resolve-agent` from `_cli-fab.md`; drop `clis:`/`agent.*` prose from `_preamble.md` <!-- R13 --> <!-- rework: dispatch resolve `result` is the schema-1 keys fab knows — say so instead of VERBATIM in the code comment and _cli-fab-pane.md -->
 - [x] T016 [P] Update `docs/specs/config.md`, `stage-models.md` (rewrite), `glossary.md`, `architecture.md`, `harness-adapters.md`, `skills.md`, `operator.md`, `index.md` <!-- R13 -->
 - [x] T017 [P] Update `docs/site/skill.md` + `src/go/fab/cmd/fab/skill.md`, `README.md`, help-dump / examples goldens, and regenerate this repo's `fab/project/config.yaml` reference fence <!-- R13 -->
 
 ### Phase 4: Verify
 
-- [x] T018 Sibling sweep greps (`fab agent`, `resolve-agent`, `agent.session`, `agent.workers`, `agent_presets`, `clis:`, `~/.fab-kit/config.yaml`) and `go build ./... && go vet ./... && go test ./...` in `src/go/fab` and `src/go/fab-kit` <!-- R7 R8 R13 -->
+- [x] T018 Sibling sweep greps (`fab agent`, `resolve-agent`, `agent.session`, `agent.workers`, `agent_presets`, `clis:`, `~/.fab-kit/config.yaml`) and `go build ./... && go vet ./... && go test ./...` in `src/go/fab` and `src/go/fab-kit` <!-- R7 R8 R13 --> <!-- rework: sweep missed _cli-fab-pane.md:359 (~/.fab-kit/config.yaml) and the 'including `fab agent`' clause in fab/project/constitution.md:33, code-quality.md:19, code-review.md:51 (wording-only constitution edit, dated governance comment, no version bump) -->
 
 ## Execution Order
 

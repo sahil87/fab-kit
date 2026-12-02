@@ -120,7 +120,7 @@ gig's `start` and `run` commands are **never merged and never substitute for eac
 
 ### fab dispatch resolve — `fab dispatch resolve <stage|role> [-o yaml] [--cli <name>] [--model <id>] [--effort <level>]`
 
-Pure query — no side effects, no `.fab-dispatch/` state, no `<change>` argument. It is the structured query the pipeline skills run **immediately before every dispatch** (`_preamble.md` § Per-Stage Model Resolution): it returns the stage's gig role, **gig's own answer** for that role, and fab's **dispatch rung** — the decision of *how* to dispatch the stage, which is fab's, made from `dispatch.mode` and the CLI's capabilities. **Which agent plays the role is gig's decision** (`gig preset`, a repo `gig.yaml`, a context hook), never fab config; fab runs `gig who <role> --json` in the current directory and echoes `result` **verbatim** — no validation against any CLI's accepted set (CLI neutrality).
+Pure query — no side effects, no `.fab-dispatch/` state, no `<change>` argument. It is the structured query the pipeline skills run **immediately before every dispatch** (`_preamble.md` § Per-Stage Model Resolution): it returns the stage's gig role, **gig's own answer** for that role, and fab's **dispatch rung** — the decision of *how* to dispatch the stage, which is fab's, made from `dispatch.mode` and the CLI's capabilities. **Which agent plays the role is gig's decision** (`gig preset`, a repo `gig.yaml`, a context hook), never fab config; fab runs `gig who <role> --json` in the current directory and echoes gig's schema-1 `result` keys unchanged — no validation against any CLI's accepted set (CLI neutrality).
 
 **Selector.** One positional, required — a pipeline **stage**, mapped through the fixed stage → gig role map (fab policy, not overridable), or one of gig's four shipped **roles**, passed through as itself:
 
@@ -133,7 +133,7 @@ Pure query — no side effects, no `.fab-dispatch/` state, no `<change>` argumen
 | `ship` | `quick` |
 | `review-pr` | `worker` |
 
-The roles `session`, `worker`, `review` and `quick` resolve as themselves (`kind: role`); this is how `/fab-proceed`'s prefix steps resolve — `session` for the `_intake` procedure, `quick` for `/fab-switch` and `/git-branch`. Anything else — including the retired aliases `default`, `operator`, `doing`, `fast` — exits **2**, naming the valid stages and roles.
+The roles `session`, `worker`, `review` and `quick` resolve as themselves (`kind: role`) — except `review`, which is also a stage name and reports `kind: stage` because a stage name wins (it asks gig for the same `review` role either way); this is how `/fab-proceed`'s prefix steps resolve — `session` for the `_intake` procedure, `quick` for `/fab-switch` and `/git-branch`. Anything else — including the retired aliases `default`, `operator`, `doing`, `fast` — exits **2**, naming the valid stages and roles.
 
 **Flags.** `--cli <name>`, `--model <id>` and `--effort <level>` are forwarded to `gig who` **only when supplied** (so `--model=` explicitly clears the model). `--cli` is query-only: `fab dispatch start` re-asks gig without override flags, so it can never move a stage onto another CLI. `-o yaml` selects the structured document; any other `-o` value is a usage error (exit 2).
 

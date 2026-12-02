@@ -391,8 +391,9 @@ cascade so nothing breaks before the file is moved:
 `fab config show --origin` / `--json` report the path actually read as the system layer's origin detail.
 An unset `$HOME` keeps the read cascade fail-open (no system layer), while system-targeted commands
 (`set|unset|init --system`, `upgrade --system|--all`) fail with `ERROR: $HOME is not set; cannot locate
-~/.config/fab-kit/config.yaml`. System writers (`set`/`unset`/`init --system`) first move the old file when
-only it exists, so settings never split across two files. Retired keys and `FAB_AGENT_*` variables still
+~/.config/fab-kit/config.yaml`. System writers `set`/`unset --system` first move the old file when only it exists, so settings never
+split across two files; `init --system` instead refuses there and points at `fab config upgrade --system`
+(scaffolding after a move would find the file already present, and `--force` would overwrite the moved settings). Retired keys and `FAB_AGENT_*` variables still
 produce a once-per-process notice (`internal/gig/legacy.go`) pointing at `gig preset` and
 `fab config upgrade`; a machine config holding only `dispatch.*` prints no notice.
 
