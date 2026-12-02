@@ -140,13 +140,13 @@ Relevance judgment is performed by the invoking agent inline — no external cla
 
 ### Subagent Dispatch (Prefix Steps)
 
-Each prefix step SHALL dispatch a `general-purpose` subagent with the standard context per `_preamble.md` § Subagent Dispatch. Resolve and surface the assigned role immediately before dispatch, then use the YAML `model_alias`/`effort` native seams. A resolved `dispatch:` mapping (selected by the shared `dispatch.mode` capability ladder) is visible but not taken: role names are not pipeline stages accepted by `fab dispatch start`, and prefix steps have no `{stage}-result.yaml` contract. The prefix skill never executes `dispatch.command`.
+Each prefix step SHALL dispatch a `general-purpose` subagent with the standard context per `_preamble.md` § Subagent Dispatch. Resolve and surface the assigned role immediately before dispatch, then use the YAML `model_alias`/`effort` native seams. A resolved `dispatch:` mapping (selected by the shared `dispatch.mode` capability ladder) is visible but not taken: gig role names are not pipeline stages accepted by `fab dispatch start`, and prefix steps have no `{stage}-result.yaml` contract. The prefix skill never executes `dispatch.command`.
 
 | Prefix step | Resolve command |
 |-------------|-----------------|
-| `_intake` Create-Intake Procedure | `fab agent default -o yaml` |
-| `/fab-switch` | `fab agent fast -o yaml` |
-| `/git-branch` | `fab agent fast -o yaml` |
+| `_intake` Create-Intake Procedure | `fab agent session -o yaml` |
+| `/fab-switch` | `fab agent quick -o yaml` |
+| `/git-branch` | `fab agent quick -o yaml` |
 
 The final `/fab-fff` invocation owns pipeline-stage dispatch under `_preamble.md` § CLI-Adapter Dispatch.
 

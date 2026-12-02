@@ -19,9 +19,10 @@ shape; this tells you *which* command to reach for and how the pieces compose.
   workflow; the actual editing is still your job, driven by the skills fab deploys.
 - Do **not** invoke fab in a repo with no `fab/` directory for project-state commands: they
   fail closed with `ERROR: fab/ directory not found`. Config-free commands still work —
-  `fab agent`, `fab agent models`, `fab agent presets`, `fab resolve-agent`, `fab config show` and `fab config explain`
+  `fab agent`, `fab resolve-agent`, `fab config show` and `fab config explain`
   resolve the **project-free cascade** there (`env > system > built-in defaults`, project tier dropped),
-  so a machine-wide `~/.fab-kit/config.yaml` still applies. Bare `config` writes stay
+  so a machine-wide `~/.fab-kit/config.yaml` still applies; agent choice itself comes from `gig`
+  (`fab agent presets` and `fab agent models` just delegate to `gig preset ls` / `gig models`). Bare `config` writes stay
   project-gated, while the `--system` forms of `set`, `unset`, `init`, and `upgrade`
   target `~/.fab-kit/config.yaml` without requiring a fab repo. `upgrade --all` still
   requires a project because it reconciles both tiers.
@@ -41,7 +42,7 @@ One line per capability, keyed to its command:
 - **Resolution** — `fab resolve [--id|--folder|--dir|--status|--pane] [--or-none] [<change>]`
   converts a change reference to canonical output (`--or-none`: no change resolves → prints
   `(none)`, exit 0 — the probe form; real errors still fail); `fab agent <stage> -o yaml`
-  resolves the structured per-stage profile. Deprecated `fab resolve-agent <stage>` keeps its
+  asks `gig` for the stage's agent and prints the structured profile. Deprecated `fab resolve-agent <stage>` keeps its
   compatibility line projection.
 - **Dispatch** — `fab dispatch {start,open,ready,deliver,restart,status,wait,logs,kill,reap,clean}`
   runs a stage as a worker (the cross-harness CLI adapter), in two modes with two entries:

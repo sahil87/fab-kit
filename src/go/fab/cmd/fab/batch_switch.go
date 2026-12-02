@@ -37,7 +37,7 @@ func batchSwitchCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&listFlag, "list", false, "Show available changes")
 	cmd.Flags().BoolVar(&allFlag, "all", false, "Open tabs for all changes")
 	cmd.Flags().BoolVarP(&quietFlag, "quiet", "q", false, "Suppress per-change progress output")
-	cmd.Flags().String("workers", "", "set FAB_AGENT_WORKERS in each launched tab")
+	cmd.Flags().String("workers", "", "ignored for one release (prints a notice): `gig preset` chooses worker agents now")
 
 	return cmd
 }
@@ -91,13 +91,11 @@ func runBatchSwitch(cmd *cobra.Command, args []string, listFlag, allFlag, quietF
 		changes = args
 	}
 
-	// Compose the worker spawn command from the default role's CLI
-	// interactive_command with the default role's {model}/{effort} profile SUBSTITUTED
-	// (workers finally spawn WITH a profile). Substitution resolves all
-	// placeholders so no literal braces reach the tmux new-window shell command.
-	configPath := filepath.Join(fabRoot, "project", "config.yaml")
-	spawnCmd, cli := defaultRoleSpawnCommand(configPath)
-	workers, workersSet := workersOverride(cmd)
+	// Each worker's session command is composed from gig's `session` answer for
+	// its own worktree (see sessionSpawnCommand) and interpolated into a tmux
+	// new-window shell command.
+	noteWorkersFlagIfSet(cmd)
+	client := gigClientFor(cmd, "")
 
 	// Process each change
 	for _, change := range changes {
@@ -137,12 +135,17 @@ func runBatchSwitch(cmd *cobra.Command, args []string, listFlag, allFlag, quietF
 		}
 		wtPath := strings.TrimSpace(wtOut)
 
+		spawnCmd, skillPrefix, err := sessionSpawnCommand(client, wtPath)
+		if err != nil {
+			fmt.Fprintf(errW, "Error: %v for '%s', skipping (worktree already created at %s)\n", err, match, wtPath)
+			continue
+		}
+
 		// Open tmux window
-		shellCmd := fmt.Sprintf("%s %s", spawnCmd, shellquote.Single(agent.SkillPrompt(cli, "fab-switch", match)))
-		shellCmd = withWorkersEnv(shellCmd, workers, workersSet)
+		shellCmd := fmt.Sprintf("%s %s", spawnCmd, shellquote.Single(agent.SkillPromptWithPrefix(skillPrefix, "fab-switch", match)))
 		// Interactive spawn: the shell fallback keeps the pane (and its cwd)
 		// alive as the user's interactive shell after the agent exits; both it
-		// and the env prefix run INSIDE the interactive-shell wrap (rc-exported
+		// and gig's env prefix run INSIDE the interactive-shell wrap (rc-exported
 		// env such as CLI auth tokens; see spawn.WithInteractiveShell).
 		shellCmd = spawn.WithInteractiveShell(spawn.WithShellFallback(shellCmd))
 		exec.Command("tmux", "new-window", "-n", match, "-c", wtPath, shellCmd).Run()

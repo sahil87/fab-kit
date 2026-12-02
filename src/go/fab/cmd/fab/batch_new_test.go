@@ -2,14 +2,13 @@ package main
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/backlog"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
 )
 
 const testBacklog = `# Backlog
@@ -337,20 +336,24 @@ func TestRunBatchNew_LaunchFailures(t *testing.T) {
 	})
 }
 
-// writeBatchNewConfig writes fab/project/config.yaml under an existing fixture
-// root (from chdirBatchNewFixture) with the given clis.claude.interactive_command
-// (the `default` role's CLI), so defaultRoleSpawnCommand reads it instead of
-// falling back to DefaultSpawnCommand.
-func writeBatchNewConfig(t *testing.T, root, interactiveCommand string) {
+// writeBatchNewConfig installs a fake gig whose `session` role starts with the
+// given command line (split on spaces), so the worker spawn command is gig's
+// answer rather than a config-derived template. root is unused: gig answers
+// regardless of the repo's config, which the tests no longer write.
+func writeBatchNewConfig(t *testing.T, _ string, startCommand string) {
 	t.Helper()
-	projectDir := filepath.Join(root, "fab", "project")
-	if err := os.MkdirAll(projectDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	body := "clis:\n  claude:\n    interactive_command: \"" + interactiveCommand + "\"\n"
-	if err := os.WriteFile(filepath.Join(projectDir, "config.yaml"), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	installSessionGig(t, startCommand)
+}
+
+// installSessionGig installs a fake gig answering `session` with Claude whose
+// start argv is startCommand split on spaces.
+func installSessionGig(t *testing.T, startCommand string) *gigtest.Fake {
+	t.Helper()
+	fake := gigtest.Install(t)
+	a := gigtest.ClaudeAnswer("session")
+	a.Command.Start = strings.Fields(startCommand)
+	fake.Who(t, "session", a)
+	return fake
 }
 
 // stubBatchNewTmuxCapture stubs `wt` (echoing a worktree path) and a `tmux`
@@ -366,84 +369,28 @@ func stubBatchNewTmuxCapture(t *testing.T) string {
 	return capture
 }
 
-// TestRunBatchNew_SpawnCommandProfileInjection verifies that the worker spawn
-// command carries the `default` role's {model}/{effort} PROFILE — substituted into
-// a templated interactive_command (no literal braces reach tmux), or appended as
-// --model/--effort to a non-templated command. The expected fill is DERIVED from
-// the built-in `default` role, so a defaults.yaml bump does not reach this suite.
-func TestRunBatchNew_SpawnCommandProfileInjection(t *testing.T) {
-	t.Run("templated interactive_command substituted with the default profile", func(t *testing.T) {
-		root := chdirBatchNewFixture(t, testBacklog)
-		writeBatchNewConfig(t, root, "codex -m {model} -c model_reasoning_effort={effort}")
-		t.Setenv("TMUX", "/tmp/tmux-fake/default,123,0")
-		capture := stubBatchNewTmuxCapture(t)
-
-		if _, stderr, err := runBatchNewCmd(t, "90g5"); err != nil {
-			t.Fatalf("expected nil error, got %v\nstderr: %s", err, stderr)
-		}
-
-		args, err := os.ReadFile(capture)
-		if err != nil {
-			t.Fatalf("reading tmux capture: %v", err)
-		}
-		got := capturedSpawnInner(t, args)
-		if strings.Contains(got, "{model}") || strings.Contains(got, "{effort}") {
-			t.Errorf("literal placeholder braces reached tmux:\n%s", got)
-		}
-		model, effort := roleFill(t, agent.RoleDefault)
-		if want := fmt.Sprintf("codex -m %s -c model_reasoning_effort=%s '/fab-new", model, effort); !strings.Contains(got, want) {
-			t.Errorf("templated interactive_command not substituted with the default profile:\n%s", got)
-		}
-	})
-
-	t.Run("non-templated interactive_command has the profile appended", func(t *testing.T) {
-		root := chdirBatchNewFixture(t, testBacklog)
-		writeBatchNewConfig(t, root, "claude --dangerously-skip-permissions")
-		t.Setenv("TMUX", "/tmp/tmux-fake/default,123,0")
-		capture := stubBatchNewTmuxCapture(t)
-
-		if _, stderr, err := runBatchNewCmd(t, "90g5"); err != nil {
-			t.Fatalf("expected nil error, got %v\nstderr: %s", err, stderr)
-		}
-
-		args, err := os.ReadFile(capture)
-		if err != nil {
-			t.Fatalf("reading tmux capture: %v", err)
-		}
-		model, effort := roleFill(t, agent.RoleDefault)
-		if want := fmt.Sprintf("claude --dangerously-skip-permissions --model %s --effort %s '/fab-new", model, effort); !strings.Contains(capturedSpawnInner(t, args), want) {
-			t.Errorf("non-templated interactive_command missing the appended default profile:\n%s", string(args))
-		}
-	})
-}
-
-func TestRunBatchNew_WorkersOverride(t *testing.T) {
+// TestRunBatchNew_SpawnCommandIsGigsStartArgv verifies that the worker spawn
+// command is gig's `session` start argv, shell-quoted, followed by the quoted
+// skill prompt — no literal placeholder braces reach tmux.
+func TestRunBatchNew_SpawnCommandIsGigsStartArgv(t *testing.T) {
 	root := chdirBatchNewFixture(t, testBacklog)
-	writeBatchNewConfig(t, root, "claude")
+	writeBatchNewConfig(t, root, "codex -m gpt-6-astra -c model_reasoning_effort=high")
 	t.Setenv("TMUX", "/tmp/tmux-fake/default,123,0")
 	capture := stubBatchNewTmuxCapture(t)
 
-	if _, stderr, err := runBatchNewCmd(t, "--workers", "co'dex; $(touch nope)", "90g5"); err != nil {
-		t.Fatalf("batch new --workers: %v\nstderr: %s", err, stderr)
+	if _, stderr, err := runBatchNewCmd(t, "90g5"); err != nil {
+		t.Fatalf("expected nil error, got %v\nstderr: %s", err, stderr)
 	}
 	args, err := os.ReadFile(capture)
 	if err != nil {
 		t.Fatalf("reading tmux capture: %v", err)
 	}
-	model, effort := roleFill(t, agent.RoleDefault)
-	want := fmt.Sprintf("FAB_AGENT_WORKERS='co'\\''dex; $(touch nope)' claude --model %s --effort %s '/fab-new", model, effort)
-	inner := capturedSpawnInner(t, args)
-	if !strings.Contains(inner, want) {
-		t.Errorf("tmux command missing safely quoted workers prefix %q:\n%s", want, args)
+	got := capturedSpawnInner(t, args)
+	if strings.Contains(got, "{model}") || strings.Contains(got, "{effort}") {
+		t.Errorf("literal placeholder braces reached tmux:\n%s", got)
 	}
-
-	// Interactive spawn grammar: the new-window shell-command argument (the
-	// LAST captured line of the single new-window call) is the agent command
-	// under the interactive-shell wrap, the shell fallback INSIDE the wrap as its tail, and
-	// the FAB_AGENT_WORKERS= prefix leading INSIDE it (capturedSpawnInner
-	// asserts the wrap + fallback grammar).
-	if !strings.HasPrefix(inner, "FAB_AGENT_WORKERS=") {
-		t.Errorf("FAB_AGENT_WORKERS= prefix must lead the wrapped command, inner = %q", inner)
+	if want := "codex -m gpt-6-astra -c model_reasoning_effort=high '/fab-new"; !strings.Contains(got, want) {
+		t.Errorf("worker command is not gig's start argv + skill prompt:\n%s", got)
 	}
 }
 

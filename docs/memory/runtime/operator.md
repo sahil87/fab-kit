@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "What fab still owns of the operator after its handover to HexoKit: the `operator` agent role resolved by `fab agent operator -o yaml`, the kept spawn-contract surfaces (`fab pane`, `fab dispatch`, `fab status set-base-branch`, `/fab-new` / `/fab-proceed` prompts), and fab's operator state file left on disk for `rk operator adopt`. The `fab operator` verbs, the `/fab-operator` skill (project and user level) and `autopilot.merge_mode` are gone."
+description: "What fab still owns of the operator after its handover to HexoKit: the `operator` selector (a one-release alias of gig's `session` role) resolved by `fab agent operator -o yaml`, the kept spawn-contract surfaces (`fab pane`, `fab dispatch`, `fab status set-base-branch`, `/fab-new` / `/fab-proceed` prompts), and fab's operator state file left on disk for `rk operator adopt`. The `fab operator` verbs, the `/fab-operator` skill (project and user level) and `autopilot.merge_mode` are gone."
 ---
 # Operator
 
@@ -16,7 +16,7 @@ The operator — the long-lived coordination session that tracks agents across t
 
 | Surface | What the operator uses it for |
 |---------|-------------------------------|
-| `fab agent operator -o yaml [--headless]` | Resolves the **operator** role (Tier 1, session depth) — CLI, model, effort, composed command — so `rk operator` launches the session with the project's configured profile. The role is one of six fixed slots; see [clis-and-profiles.md](/runtime/clis-and-profiles.md) |
+| `fab agent operator -o yaml [--headless]` | Resolves the `operator` selector — a one-release alias of gig's `session` role — to CLI, model, effort and composed command from gig's answer (the built-in Claude fallback when gig is missing), so `rk operator` launches the session with the agent gig chooses for `session`. See [clis-and-profiles.md](/runtime/clis-and-profiles.md) |
 | `fab pane map`, `fab pane capture`, `fab pane open/ready/deliver` | Pane observation and CLI-generic spawn/deliver primitives; see [pane-commands.md](/runtime/pane-commands.md) and [agent-primitives.md](/runtime/agent-primitives.md) |
 | `fab dispatch *` | The stage-dispatch machinery the operator's spawned agents run on; see [dispatch.md](/runtime/dispatch.md) |
 | `fab status set-base-branch <change> <branch>` | Records a change's dependency branch (stacked-PR topology) in `.status.yaml`; see [pipeline/schemas.md](/pipeline/schemas.md) |
@@ -38,8 +38,8 @@ fab's former operator state file, `$XDG_STATE_HOME/fab/operator/<slug>.yaml`, is
 
 ### Operator Ownership Lives in HexoKit; fab Keeps Only the Contract Surfaces
 
-**Decision**: fab deletes the operator command family, the operator skill, and the operator-only configuration, keeping the `operator` agent role plus the pane / dispatch / base-branch primitives HexoKit's operator calls.
-**Why**: Two repos owning one operator made the seam the historical source of breakage; HexoKit shipped the whole replacement (state engine, check, Operator Tasks, chat skill, loop, Go autopilot). `rk operator` launches via `fab agent operator -o yaml`, so the role is a live dependency, while the verbs and skill were dead weight.
+**Decision**: fab deletes the operator command family, the operator skill, and the operator-only configuration, keeping the `operator` selector (aliased to gig's `session` role) plus the pane / dispatch / base-branch primitives HexoKit's operator calls.
+**Why**: Two repos owning one operator made the seam the historical source of breakage; HexoKit shipped the whole replacement (state engine, check, Operator Tasks, chat skill, loop, Go autopilot). `rk operator` launches via `fab agent operator -o yaml`, so the selector is a live dependency until HexoKit resolves `session` itself, while the verbs and skill were dead weight.
 **Rejected**: Keeping fab's operator indefinitely as a fallback (two operators alive, the seam the move exists to remove; HexoKit is a hard prerequisite of the operator anyway); keeping a deprecation shim for `fab operator` (a removed command should fail as unknown, not silently delegate).
 *Introduced by*: 261117-egu4-delete-fab-operator
 
@@ -63,3 +63,10 @@ fab's former operator state file, `$XDG_STATE_HOME/fab/operator/<slug>.yaml`, is
 **Why**: `rk operator adopt` reads it on its own path logic, and leaving it untouched keeps an adoption or rollback possible after the verbs are gone.
 **Rejected**: Deleting it at upgrade (loses un-imported items irrecoverably); keeping a read path in fab (retains code whose only consumer left).
 *Introduced by*: 261117-egu4-delete-fab-operator
+
+### `operator` Is Aliased to `session` for One Release
+
+**Decision**: `fab agent operator` resolves gig's `session` role; the `operator` selector joins `default` (also `session`), `doing`/`hydrate` (`worker`) and `fast` (`quick`) in the one-release alias table.
+**Why**: HexoKit resolves its operator via `fab agent operator -o yaml` until its own gig migration; the session depth matches the operator's prior semantics.
+**Rejected**: Passing `operator` through to gig, where it would resolve as an unregistered role (a worker) with a warning.
+*Introduced by*: 261202-6lnw-fab-resolves-agents-through-gig

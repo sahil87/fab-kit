@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
 )
 
 // stubLookPath returns a LookPathFunc resolving exactly the given executables.
@@ -43,10 +44,27 @@ func TestLeadingExecutable(t *testing.T) {
 	}
 }
 
-func TestProbeCLIs_MissingConfiguredCLIFails(t *testing.T) {
-	cfg := &config.Config{
-		Agent: config.AgentConfig{Workers: "agy"}, // session stays default claude
+// gigRolesOn installs a fake gig answering the four shipped roles: worker on
+// workerCLI, everything else on Claude. Returns the fake.
+func gigRolesOn(t *testing.T, workerCLI string) *gigtest.Fake {
+	t.Helper()
+	fake := gigtest.Install(t)
+	for _, role := range []string{"session", "review", "quick"} {
+		fake.Who(t, role, gigtest.ClaudeAnswer(role))
 	}
+	worker := gigtest.ClaudeAnswer("worker")
+	if workerCLI != "claude" {
+		worker.CLI = workerCLI
+		worker.Command.Start = []string{workerCLI, "--auto"}
+		worker.Command.Run = []string{workerCLI, "run"}
+	}
+	fake.Who(t, "worker", worker)
+	return fake
+}
+
+func TestProbeCLIs_MissingConfiguredCLIFails(t *testing.T) {
+	gigRolesOn(t, "agy") // session stays Claude; the worker role plays on agy
+	cfg := &config.Config{}
 	probes, findings := ProbeCLIs(cfg, stubLookPath("claude", "kimi"))
 
 	var agy CLIProbe
@@ -63,7 +81,7 @@ func TestProbeCLIs_MissingConfiguredCLIFails(t *testing.T) {
 		}
 	}
 	if !agy.Configured {
-		t.Error("agy probe should be Configured (agent.workers names it)")
+		t.Error("agy probe should be Configured (gig resolves the worker role to it)")
 	}
 	if len(agy.Missing) != 1 || agy.Missing[0] != "agy" {
 		t.Errorf("agy Missing = %v, want [agy] — the nested sh -c wrapper must resolve to agy", agy.Missing)
@@ -74,7 +92,7 @@ func TestProbeCLIs_MissingConfiguredCLIFails(t *testing.T) {
 		if f.Check != "clis" {
 			continue
 		}
-		if f.Subject == "agy" && f.Severity == Fail && strings.Contains(f.Detail, "agent role(s)") {
+		if f.Subject == "agy" && f.Severity == Fail && strings.Contains(f.Detail, "gig role(s): worker") {
 			failFound = true
 		}
 		// codex is neither configured nor on PATH → informational only.
@@ -91,6 +109,42 @@ func TestProbeCLIs_MissingConfiguredCLIFails(t *testing.T) {
 	}
 	if !infoFound {
 		t.Error("expected an Info finding for unconfigured-and-missing codex")
+	}
+}
+
+func TestProbeCLIs_GigOnlyCLIEntersRosterAndIsFlaggedWhenMissing(t *testing.T) {
+	fake := gigRolesOn(t, "claude")
+	worker := gigtest.ClaudeAnswer("worker")
+	worker.CLI = "foo" // defined only in ~/.config/gig/clis/foo.yaml
+	worker.Command.Start = []string{"foo-agent", "--auto"}
+	worker.Command.Run = []string{"foo-agent", "run"}
+	worker.Can.Native = false
+	fake.Who(t, "worker", worker)
+
+	probes, findings := ProbeCLIs(&config.Config{}, stubLookPath("claude"))
+	var foo *CLIProbe
+	for i := range probes {
+		if probes[i].Name == "foo" {
+			foo = &probes[i]
+		}
+	}
+	if foo == nil {
+		t.Fatalf("gig-resolved CLI missing from the roster: %+v", probes)
+	}
+	if !foo.Configured || !foo.Interactive || !foo.Headless || foo.Native {
+		t.Errorf("foo probe = %+v, want configured with start+run, non-native", *foo)
+	}
+	if len(foo.Missing) != 1 || foo.Missing[0] != "foo-agent" {
+		t.Errorf("foo Missing = %v, want [foo-agent]", foo.Missing)
+	}
+	var failed bool
+	for _, f := range findings {
+		if f.Subject == "foo" && f.Severity == Fail && strings.Contains(f.Detail, "gig role(s): worker") {
+			failed = true
+		}
+	}
+	if !failed {
+		t.Errorf("expected a Fail finding for the missing gig-only CLI, got %+v", findings)
 	}
 }
 
@@ -123,8 +177,12 @@ func TestProbeCLIs_ConfiguredNativeOnlyCLIOKDetail(t *testing.T) {
 	// A configured CLI with no commands (native-only) has no executables
 	// to resolve; its OK finding must say so rather than render an empty list
 	// ("…:  on PATH").
+	fake := gigRolesOn(t, "mytool")
+	nativeOnly := gigtest.ClaudeAnswer("worker")
+	nativeOnly.CLI = "mytool"
+	nativeOnly.Command = gig.Command{}
+	fake.Who(t, "worker", nativeOnly)
 	cfg := &config.Config{
-		Agent: config.AgentConfig{Workers: "mytool"},
 		CLIs: map[string]config.CLIConfig{
 			"mytool": {Native: true},
 		},
@@ -299,17 +357,28 @@ func TestProbeOverrideMasking(t *testing.T) {
 
 func TestProbeDispatchMode(t *testing.T) {
 	t.Run("viable native default is OK", func(t *testing.T) {
+		gigRolesOn(t, "claude")
 		findings := ProbeDispatchMode(&config.Config{}, "")
 		if len(findings) != 1 || findings[0].Severity != OK {
-			t.Errorf("default native mode with claude capabilities should be OK, got %+v", findings)
+			t.Errorf("default native mode with a native-capable worker should be OK, got %+v", findings)
 		}
 	})
 
-	t.Run("alias-less doing model warns with the native descent reason", func(t *testing.T) {
-		cfg := &config.Config{Agent: config.AgentConfig{Profiles: map[string]config.RoleProfile{
-			agent.RoleDoing: {Model: "glm-latest[1m]"},
-		}}}
-		findings := ProbeDispatchMode(cfg, "")
+	t.Run("the probe asks gig for the worker role", func(t *testing.T) {
+		fake := gigRolesOn(t, "claude")
+		ProbeDispatchMode(&config.Config{}, "")
+		calls := fake.WhoCalls(t)
+		if len(calls) != 1 || calls[0].Argv[1] != "worker" {
+			t.Errorf("who calls = %+v, want exactly one for the worker role", calls)
+		}
+	})
+
+	t.Run("alias-less worker model warns with the native descent reason", func(t *testing.T) {
+		fake := gigRolesOn(t, "claude")
+		a := gigtest.ClaudeAnswer("worker")
+		a.Model = "glm-latest[1m]"
+		fake.Who(t, "worker", a)
+		findings := ProbeDispatchMode(&config.Config{}, "")
 		want := `dispatch.mode "native" would descend at dispatch time: mode: headless (descended: native unavailable: model has no native alias)`
 		if len(findings) != 1 || findings[0].Severity != Warn || findings[0].Detail != want {
 			t.Errorf("alias-less native descent = %+v, want one Warn with detail %q", findings, want)
@@ -317,6 +386,7 @@ func TestProbeDispatchMode(t *testing.T) {
 	})
 
 	t.Run("pane without tmux warns with the ladder's own reason", func(t *testing.T) {
+		gigRolesOn(t, "claude")
 		cfg := &config.Config{Dispatch: config.DispatchConfig{Mode: "pane"}}
 		findings := ProbeDispatchMode(cfg, "")
 		if len(findings) != 1 || findings[0].Severity != Warn {
@@ -328,24 +398,40 @@ func TestProbeDispatchMode(t *testing.T) {
 	})
 
 	t.Run("no reachable rung fails", func(t *testing.T) {
-		cfg := &config.Config{
-			Dispatch: config.DispatchConfig{Mode: "headless"},
-			Agent:    config.AgentConfig{Workers: "mytool"},
-			CLIs: map[string]config.CLIConfig{
-				"mytool": {InteractiveCommand: "mytool -i"}, // no headless_command
-			},
-		}
+		fake := gigRolesOn(t, "claude")
+		a := gigtest.CodexAnswer("worker")
+		a.Command.Start, a.Command.Run, a.Can.Run = nil, nil, false
+		fake.Who(t, "worker", a)
+		cfg := &config.Config{Dispatch: config.DispatchConfig{Mode: "headless"}}
 		findings := ProbeDispatchMode(cfg, "")
 		if len(findings) != 1 || findings[0].Severity != Fail {
-			t.Errorf("headless preference with a headless-less CLI should fail, got %+v", findings)
+			t.Errorf("a worker with no start and can.run=false should fail, got %+v", findings)
 		}
 	})
 
-	t.Run("undefined knob CLI fails", func(t *testing.T) {
+	t.Run("old agent keys do not choose the probed CLI", func(t *testing.T) {
+		gigRolesOn(t, "claude")
 		cfg := &config.Config{Agent: config.AgentConfig{Workers: "ghost"}}
 		findings := ProbeDispatchMode(cfg, "")
-		if len(findings) != 1 || findings[0].Severity != Fail || findings[0].Subject != "ghost" {
-			t.Errorf("undefined workers CLI should be a Fail finding naming it, got %+v", findings)
+		if len(findings) != 1 || findings[0].Severity != OK {
+			t.Errorf("agent.workers is ignored; gig's claude worker is viable, got %+v", findings)
+		}
+	})
+
+	t.Run("gig missing probes the Claude fallback", func(t *testing.T) {
+		gigtest.Missing(t)
+		findings := ProbeDispatchMode(&config.Config{}, "")
+		if len(findings) != 1 || findings[0].Severity != OK {
+			t.Errorf("fallback claude is native-capable, got %+v", findings)
+		}
+	})
+
+	t.Run("gig failure is a Warn, not a crash", func(t *testing.T) {
+		fake := gigRolesOn(t, "claude")
+		fake.WhoError(t, "worker", 1, "operational", "preset \"x\" is not defined")
+		findings := ProbeDispatchMode(&config.Config{}, "")
+		if len(findings) != 1 || findings[0].Severity != Warn || !strings.Contains(findings[0].Detail, "preset") {
+			t.Errorf("findings = %+v, want one Warn carrying gig's message", findings)
 		}
 	})
 }

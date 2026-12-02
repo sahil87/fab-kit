@@ -16,7 +16,14 @@ func SkillPrefix(cli string) string {
 // Arguments are prompt text, not shell syntax, and are preserved verbatim.
 // Callers embedding the result in a shell command must quote it separately.
 func SkillPrompt(cli, skill, arguments string) string {
-	prompt := SkillPrefix(cli) + skill
+	return SkillPromptWithPrefix(SkillPrefix(cli), skill, arguments)
+}
+
+// SkillPromptWithPrefix renders <prefix><skill>[ <arguments>] with a prefix the
+// caller already holds — gig's skill_prefix for the CLI that will run — so a gig
+// CLI under a name this package does not know still gets the right prefix.
+func SkillPromptWithPrefix(prefix, skill, arguments string) string {
+	prompt := prefix + skill
 	if arguments != "" {
 		prompt += " " + arguments
 	}

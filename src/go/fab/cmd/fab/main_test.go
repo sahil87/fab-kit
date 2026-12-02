@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/configscope"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
 )
 
 // TestMain isolates the external config layers for the whole cmd/fab test package
@@ -64,7 +65,10 @@ func TestMain(m *testing.M) {
 		}
 		os.Setenv("PATH", rkDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
-	code := m.Run()
+	// No test may reach the real gig (plan Rule 2): gigtest.Main scrubs PATH of
+	// every directory holding a gig binary, then runs the package. Tests that
+	// need gig install a fake (gigtest.Install) or assert its absence.
+	code := gigtest.Main(m)
 	os.RemoveAll(home)
 	if rkDir != "" {
 		os.RemoveAll(rkDir)

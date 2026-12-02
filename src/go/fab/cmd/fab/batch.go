@@ -1,42 +1,36 @@
 package main
 
 import (
+	"fmt"
+	"os"
+
 	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
-	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
-	"github.com/sahil87/fab-kit/src/go/fab/internal/spawn"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
 	"github.com/spf13/cobra"
 )
 
-// defaultRoleSpawnCommand composes the worker session command for `fab batch
-// new`/`switch`: the default role's CLI interactive_command (falling back
-// to spawn.DefaultSpawnCommand when absent)
-// with the default role's {model}/{effort} SUBSTITUTED via internal/spawn. Workers
-// spawn WITH a profile (the former placeholder-stripping print path is gone).
-// Substitution resolves every placeholder, so no literal {model}/{effort} braces
-// reach tmux.
+// sessionSpawnCommand composes the worker session command for `fab batch
+// new`/`switch`: gig's `session` role resolved in the worker's own worktree (so
+// gig's `{dir}` and repo-file lookup name that worktree), rendered as the quoted
+// `start` argv with its env prefix. The caller adds the tmux wrap, the skill
+// prompt and the `; exec $SHELL` fallback. skillPrefix is gig's skill_prefix for
+// the CLI that will run, so the receiving harness gets the prefix it understands.
 //
-// `default` is a Tier-1 (session) role, so which CLI it lands on is the
-// agent.session knob's call — a batch worker is an agent the user talks to.
-// The returned CLI identifies the command actually launched, including fallback.
-func defaultRoleSpawnCommand(configPath string) (command, cli string) {
-	cfg, err := config.LoadPath(configPath)
-	if err != nil {
-		cfg = nil // nil-safe accessors below deliver the built-in fallbacks
+// The worktree already exists when this runs (wt created it). A dir that is not a
+// directory — only a stubbed wt in tests — resolves from the current directory.
+func sessionSpawnCommand(client gig.Client, dir string) (command, skillPrefix string, err error) {
+	if info, statErr := os.Stat(dir); statErr != nil || !info.IsDir() {
+		dir = ""
 	}
-
-	// RoleDefault is always a known role (drift-guarded), so ResolveRole only
-	// errors on a truly unknown role — impossible for the constant RoleDefault.
-	command, profile, err := roleSessionCommand(cfg, agent.RoleDefault)
+	answer, err := client.Who(dir, agent.GigRoleSession, gig.Overrides{})
 	if err != nil {
-		profile, _ = agent.DefaultProfile(agent.RoleDefault)
+		return "", "", err
 	}
-
-	cli = profile.CLI
+	command = gig.StartLine(answer, nil)
 	if command == "" {
-		command = spawn.WithProfile(spawn.DefaultSpawnCommand, profile.Model, profile.Effort)
-		cli = "claude"
+		return "", "", fmt.Errorf("the session role resolves to CLI %q, whose gig definition has no start command; see `gig clis show %s`", answer.CLI, answer.CLI)
 	}
-	return command, cli
+	return command, answer.SkillPrefix, nil
 }
 
 func batchCmd() *cobra.Command {

@@ -10,28 +10,37 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
-	"github.com/sahil87/fab-kit/src/go/fab/internal/spawn"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/shellparse"
 )
 
-// setupDispatchRepo builds a repo with one active change and a config whose
-// `doing` role (apply's role) points at a CLI carrying a headless_command,
-// then chdirs into it so resolve.FabRoot() resolves. When dispatchCmd is empty,
-// the resolved CLI is the native-capable built-in claude. Returns the repo
-// root and the 4-char change ID.
+// setupDispatchRepo builds a repo with one active change and a fake gig whose
+// `worker` role (apply's role) answers with a CLI carrying a `run` command, then
+// chdirs into it so resolve.FabRoot() resolves. When dispatchCmd is empty, the
+// resolved CLI is the native-capable Claude answer. Returns the repo root and
+// the 4-char change ID.
 func setupDispatchRepo(t *testing.T, dispatchCmd string) (repoRoot, id string) {
 	t.Helper()
 	return setupDispatchRepoWithCommands(t, dispatchCmd, "")
 }
 
 // setupDispatchRepoWithCommands is setupDispatchRepo with independent control of
-// the resolved CLI's TWO command fields, so the pane path (interactive_command)
-// and the headless path (headless_command) can be exercised separately —
-// including the case that proves there is no cross-substitution in either direction
-// (one field set, the other empty). An empty pair leaves the built-in claude
-// CLI resolved (which carries native and both command capabilities).
+// the resolved CLI's TWO commands, so the pane path (gig's `start`) and the
+// headless path (gig's `run`) can be exercised separately — including the case
+// that proves there is no cross-substitution in either direction (one set, the
+// other empty). Each command line is split into gig's argv with shell word rules.
+// An empty pair leaves the native-capable Claude answer resolved (which carries
+// both commands).
 func setupDispatchRepoWithCommands(t *testing.T, dispatchCmd, sessionCmd string) (repoRoot, id string) {
+	t.Helper()
+	repoRoot, id, _ = setupDispatchRepoGig(t, dispatchCmd, sessionCmd)
+	return repoRoot, id
+}
+
+// setupDispatchRepoGig is setupDispatchRepoWithCommands that also returns the
+// fake gig, for tests that assert what fab asked it or that re-canned an answer.
+func setupDispatchRepoGig(t *testing.T, dispatchCmd, sessionCmd string) (repoRoot, id string, fake *gigtest.Fake) {
 	t.Helper()
 	// Neutralize $TMUX so pane-preference tests are HERMETIC: a test suite run from
 	// inside a tmux pane would otherwise treat pane as available. Tests that
@@ -40,16 +49,29 @@ func setupDispatchRepoWithCommands(t *testing.T, dispatchCmd, sessionCmd string)
 	t.Setenv("TMUX", "")
 	// $TMUX_PANE is the second env signal — it picks the pane SHAPE (split the
 	// dispatcher's window vs. open a new one). Neutralized for the same hermeticity
-	// reason: a suite run from inside a tmux pane would otherwise inherit a real
-	// pane id and every pane test's expected shape would depend on where the suite
-	// runs. Tests that exercise the split path set it themselves.
+	// reason.
 	t.Setenv("TMUX_PANE", "")
-	// $HOME is the SYSTEM config layer (~/.fab-kit/config.yaml), which the cascade
-	// merges under the project file. Isolated for the same hermeticity reason as the
-	// two env signals above: a developer's own `dispatch:` block (a column width, a
-	// CLIs entry) would otherwise reach into these tests and change a resolved
-	// command or a pane's expected geometry.
-	t.Setenv("HOME", t.TempDir())
+	// gigtest.Install points $HOME at a fresh temp dir, which is also the SYSTEM
+	// config layer (~/.fab-kit/config.yaml): a developer's own `dispatch:` block
+	// would otherwise change a resolved command or a pane's expected geometry.
+	fake = gigtest.Install(t)
+	worker := gigtest.ClaudeAnswer("worker")
+	if dispatchCmd != "" || sessionCmd != "" {
+		worker = gigtest.CodexAnswer("worker")
+		worker.Command.Start, worker.Command.Run = nil, nil
+		worker.Can.Run = dispatchCmd != ""
+		if sessionCmd != "" {
+			worker.Command.Start = shellparse.Words(sessionCmd)
+		}
+		if dispatchCmd != "" {
+			worker.Command.Run = shellparse.Words(dispatchCmd)
+		}
+	}
+	for _, role := range []string{"session", "review", "quick"} {
+		fake.Who(t, role, gigtest.ClaudeAnswer(role))
+	}
+	fake.Who(t, "worker", worker)
+
 	repoRoot = t.TempDir()
 	folder := "260310-abcd-my-change"
 	id = "abcd"
@@ -67,25 +89,6 @@ func setupDispatchRepoWithCommands(t *testing.T, dispatchCmd, sessionCmd string)
 	if sessionCmd != "" {
 		body += "dispatch:\n  mode: pane\n"
 	}
-	if dispatchCmd != "" || sessionCmd != "" {
-		// A cli CLI carries the command field(s); the doing role points at it.
-		body += "clis:\n  cli:\n"
-		if dispatchCmd != "" {
-			body += "    headless_command: \"" + dispatchCmd + "\"\n"
-		}
-		if sessionCmd != "" {
-			body += "    interactive_command: \"" + sessionCmd + "\"\n"
-		}
-		// The role profile PINS the `doing` role's built-in model/effort explicitly.
-		// Model and effort come from the RESOLVED CLI's own per-role fills, and
-		// `cli` is a project-defined CLI with none, so an unpinned role would
-		// resolve them empty. Pinning the same values the built-in carries keeps
-		// every dispatch test's expectation ("the resolved `doing` profile rides the
-		// spawn command") true and still derived from the canonical defaults, so a
-		// model bump does not touch these tests.
-		doingDefault, _ := agent.DefaultProfile(agent.RoleDoing)
-		body += "agent:\n  profiles:\n    doing: { cli: cli, model: " + doingDefault.Model + ", effort: " + doingDefault.Effort + " }\n"
-	}
 	mustWrite(t, filepath.Join(projectDir, "config.yaml"), body)
 
 	origWd, err := os.Getwd()
@@ -96,7 +99,7 @@ func setupDispatchRepoWithCommands(t *testing.T, dispatchCmd, sessionCmd string)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chdir(origWd) })
-	return repoRoot, id
+	return repoRoot, id, fake
 }
 
 // waitDispatchDone blocks until the detached worker for dir/stage has written
@@ -175,17 +178,10 @@ func TestDispatchStart_LaunchesAndPersistsState(t *testing.T) {
 	if rec.PID <= 0 || rec.PGID <= 0 {
 		t.Errorf("pid/pgid = %d/%d, want positive", rec.PID, rec.PGID)
 	}
-	// spawn.WithProfile appends the resolved --model/--effort to a non-templated
-	// command (append mode), so the persisted spawn_cmd carries the `doing` role's
-	// profile appended to the base command. The model is derived from the `doing`
-	// role's built-in default (pinned once in agent.TestDefaultRoleProfilesArePinned)
-	// so a model bump does not touch this test.
-	doingDefault, _ := agent.DefaultProfile(agent.RoleDoing)
-	if !strings.HasPrefix(rec.SpawnCmd, "sh -c 'exit 0'") {
-		t.Errorf("spawn_cmd = %q, want the base command as prefix", rec.SpawnCmd)
-	}
-	if !strings.Contains(rec.SpawnCmd, "--model "+doingDefault.Model) {
-		t.Errorf("spawn_cmd = %q, want the resolved `doing` role model appended", rec.SpawnCmd)
+	// The persisted spawn_cmd is gig's quoted run argv (no model/effort pair is
+	// appended by fab: gig already put them in the argv).
+	if rec.SpawnCmd != "sh -c 'exit 0'" {
+		t.Errorf("spawn_cmd = %q, want gig's quoted run argv", rec.SpawnCmd)
 	}
 }
 
@@ -353,10 +349,10 @@ func TestDispatchStart_HeadlessStillRequiresHeadlessCommand(t *testing.T) {
 
 	_, err := runStart(t, "prompt", "abcd", "apply")
 	if err == nil {
-		t.Fatal("expected an error: an interactive_command must not satisfy a headless start")
+		t.Fatal("expected an error: a start command must not satisfy a headless start")
 	}
-	if !strings.Contains(err.Error(), "clis.cli.headless_command") {
-		t.Errorf("error = %q, want the headless_command config-key hint", err.Error())
+	if !strings.Contains(err.Error(), "gig clis show codex") {
+		t.Errorf("error = %q, want the gig definition hint", err.Error())
 	}
 }
 
@@ -590,90 +586,12 @@ func TestDispatchStart_PanePreferenceNoInteractiveCommand_Integration(t *testing
 	}
 }
 
-// TestModeCommand_AgyComposesBothModes pins the built-in at the dispatch seam.
-// Its first-run trust wall is handled between open and deliver by the readiness
-// gate, so both CLI command forms are valid capabilities.
-func TestModeCommand_AgyComposesBothModes(t *testing.T) {
-	prov, ok := agent.ResolveCLI(nil, "agy")
-	if !ok {
-		t.Fatal("built-in agy CLI must resolve with no config")
-	}
-
-	for _, tc := range []struct {
-		mode dispatch.Mode
-		want string
-	}{
-		{dispatch.ModeHeadless, agent.DefaultAgyHeadlessCommand},
-		{dispatch.ModePane, agent.DefaultAgyInteractiveCommand},
-	} {
-		got, err := modeCommand(tc.mode, prov, "apply", "agy")
-		if err != nil {
-			t.Errorf("%s dispatch for the agy built-in must compose: %v", tc.mode, err)
-			continue
-		}
-		if got != tc.want {
-			t.Errorf("%s dispatch composes %q, want the shipped %s grammar %q", tc.mode, got, tc.mode, tc.want)
-		}
-	}
-}
-
-// TestModeCommand_KimiComposesBothModes is the flip side since 260810-ki9v: kimi's
-// interactive first run and input echo WERE probed (2026-08-10, kimi 0.34.0 — the
-// trust wall is an ordinary readiness-gate judgment round, and its side-bordered
-// input box verifies under the gate's box-drawing-tolerant squeeze), so it ships an
-// interactive_command and BOTH rungs compose from the shipped defaults.
-//
-// Asserted at the same seam as the agy case above, because this is where a
-// regression would show as a stage silently descending to headless again.
-//
-// modeCommand returns the CLI's TEMPLATE — substitution is the caller's next
-// step (dispatchStart's spawn.WithProfile) — so the rung assertions compare against
-// the shipped grammar, and the launched form is checked through WithProfile after.
-func TestModeCommand_KimiComposesBothModes(t *testing.T) {
-	prov, ok := agent.ResolveCLI(nil, "kimi")
-	if !ok {
-		t.Fatal("built-in kimi CLI must resolve with no config")
-	}
-
-	for _, tc := range []struct {
-		mode dispatch.Mode
-		want string
-	}{
-		{dispatch.ModeHeadless, agent.DefaultKimiHeadlessCommand},
-		{dispatch.ModePane, agent.DefaultKimiInteractiveCommand},
-	} {
-		got, err := modeCommand(tc.mode, prov, "apply", "kimi")
-		if err != nil {
-			t.Errorf("%s dispatch for the kimi built-in must compose: %v", tc.mode, err)
-			continue
-		}
-		if got != tc.want {
-			t.Errorf("%s dispatch composes %q, want the shipped %s grammar %q", tc.mode, got, tc.mode, tc.want)
-		}
-	}
-
-	// The pane rung's LAUNCHED form: kimi ships no fills, so the role resolves an
-	// empty model and the token-drop takes `-m` with its placeholder, leaving the
-	// fixed --auto. That is the invocation a pane worker actually opens with, and
-	// the one the 2026-08-10 probe ran.
-	paneCmd, err := modeCommand(dispatch.ModePane, prov, "apply", "kimi")
-	if err != nil {
-		t.Fatalf("pane dispatch for the kimi built-in must compose: %v", err)
-	}
-	if got, want := spawn.WithProfile(paneCmd, "", ""), "kimi --auto"; got != want {
-		t.Errorf("the launched kimi pane command = %q, want %q (the empty model must drop the -m pair)", got, want)
-	}
-}
-
 func TestDispatchStart_NativeWithoutAliasDescendsHeadless(t *testing.T) {
-	repoRoot, id := setupDispatchRepo(t, "")
-	appendProjectConfig(t, repoRoot, `clis:
-  claude:
-    headless_command: "sh -c 'exit 0'"
-agent:
-  profiles:
-    doing: { model: "glm-latest[1m]" }
-`)
+	repoRoot, id, fake := setupDispatchRepoGig(t, "", "")
+	aliasless := gigtest.ClaudeAnswer("worker")
+	aliasless.Model = "glm-latest[1m]"
+	aliasless.Command.Run = []string{"sh", "-c", "exit 0"}
+	fake.Who(t, "worker", aliasless)
 
 	_, stderr, err := runStartCapturingStderr(t, "prompt", "abcd", "apply")
 	if err != nil {
@@ -691,7 +609,7 @@ agent:
 		t.Fatalf("Load: %v", err)
 	}
 	if rec.Mode() != dispatch.ModeHeadless || !strings.HasPrefix(rec.SpawnCmd, "sh -c 'exit 0'") {
-		t.Errorf("record = %+v, want a headless launch using headless_command", *rec)
+		t.Errorf("record = %+v, want a headless launch using gig's run command", *rec)
 	}
 }
 
@@ -860,40 +778,4 @@ func appendProjectConfig(t *testing.T, repoRoot, extra string) {
 		return
 	}
 	mustWrite(t, path, current+extra)
-}
-
-// TestDispatchStart_PicksUpPresetFromConfig: `fab dispatch start` re-resolves from
-// config, so an agent.preset reaches the headless worker — the property an
-// invocation flag cannot provide. codex-workers moves the worker roles to codex;
-// its headless_command is overridden with a benign shell so the detached launch
-// needs no codex binary, and the resolved codex fill rides the composed command.
-func TestDispatchStart_PicksUpPresetFromConfig(t *testing.T) {
-	repoRoot, id := setupDispatchRepo(t, "")
-	appendProjectConfig(t, repoRoot, `clis:
-  codex:
-    headless_command: "sh -c 'exit 0 # codex'"
-agent:
-  preset: codex-workers
-`)
-	out, err := runStart(t, "the stage prompt\n", "abcd", "apply")
-	if err != nil {
-		t.Fatalf("start failed: %v", err)
-	}
-	if !strings.Contains(out, "dispatched abcd/apply") {
-		t.Errorf("output = %q", out)
-	}
-	dir := dispatch.DirFor(repoRoot, id)
-	t.Cleanup(func() { waitDispatchDone(t, dir, "apply") })
-	rec, err := dispatch.Load(dir, "apply")
-	if err != nil {
-		t.Fatal(err)
-	}
-	prov, _ := agent.ResolveCLI(nil, "codex")
-	fill := prov.Profiles[agent.RoleDoing]
-	if !strings.HasPrefix(rec.SpawnCmd, "sh -c 'exit 0 # codex'") {
-		t.Errorf("spawn_cmd = %q, want the codex headless command", rec.SpawnCmd)
-	}
-	if fill.Model != "" && !strings.Contains(rec.SpawnCmd, fill.Model) {
-		t.Errorf("spawn_cmd = %q, want codex's doing fill %q", rec.SpawnCmd, fill.Model)
-	}
 }

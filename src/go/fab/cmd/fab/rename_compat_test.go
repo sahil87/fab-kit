@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
 )
 
 // The provider → cli rename (261120-f2ly, kit 2.31.0) keeps every old spelling
@@ -71,7 +74,8 @@ func TestAgentProviderFlagIsHiddenDeprecatedAlias(t *testing.T) {
 }
 
 func TestAgentCLIAndProviderConflict(t *testing.T) {
-	agentTestRepo(t, "project:\n  name: test\n")
+	_, fake := agentGigRepo(t, "project:\n  name: test\n")
+	fake.WhoCLI(t, "review", "codex", gigtest.CodexAnswer("review"))
 
 	_, _, err := runAgentSplit(t, "review", "--cli", "codex", "--provider", "claude", "-o", "yaml")
 	if err == nil {
@@ -93,18 +97,25 @@ func TestAgentCLIAndProviderConflict(t *testing.T) {
 }
 
 func TestAgentEmptyProviderFlagKeepsExplicitEmptySemantics(t *testing.T) {
-	agentTestRepo(t, "project:\n  name: test\n")
+	_, fake := agentGigRepo(t, "project:\n  name: test\n")
 	// An explicit empty --cli= is a supplied flag, and so is --provider=: both are
-	// the lookup failure, never a silent fallback to the depth knob.
+	// forwarded to gig as `--cli=` (gig decides what an empty CLI means), never
+	// silently dropped.
 	for _, flag := range []string{"--cli=", "--provider="} {
-		if _, _, err := runAgentSplit(t, flag, "--print"); err == nil {
-			t.Errorf("agent %s --print must fail the CLI lookup", flag)
+		if _, _, err := runAgentSplit(t, flag, "--print"); err != nil {
+			t.Fatalf("agent %s --print: %v", flag, err)
+		}
+		calls := fake.WhoCalls(t)
+		want := []string{"who", "session", "--cli=", "--json"}
+		if got := calls[len(calls)-1].Argv; !reflect.DeepEqual(got, want) {
+			t.Errorf("agent %s asked gig %q, want %q", flag, got, want)
 		}
 	}
 }
 
 func TestAgentYAMLDualCLIAndProviderKeys(t *testing.T) {
-	agentTestRepo(t, "agent:\n  profiles:\n    review: { cli: codex }\n")
+	_, fake := agentGigRepo(t, "project:\n  name: test\n")
+	fake.Who(t, "review", gigtest.CodexAnswer("review"))
 	out, errOut, err := runAgentSplit(t, "review", "-o", "yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -114,13 +125,14 @@ func TestAgentYAMLDualCLIAndProviderKeys(t *testing.T) {
 	}
 	for _, want := range []string{
 		"cli: codex\nprovider: codex\nmodel:",
-		"source:\n    cli: agent.profiles.review\n    provider: agent.profiles.review\n    model: clis.codex.profiles.review\n",
+		"source:\n    cli: flag\n    provider: flag\n    model: cli\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("-o yaml missing %q in:\n%s", want, out)
 		}
 	}
 
+	fake.WhoCLI(t, "session", "codex", gigtest.CodexAnswer("session"))
 	bare, _, err := runAgentSplit(t, "--cli", "codex", "-o", "yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -130,33 +142,9 @@ func TestAgentYAMLDualCLIAndProviderKeys(t *testing.T) {
 	}
 }
 
-func TestAgentOldSpellingConfigResolvesIdentically(t *testing.T) {
-	old := "providers:\n  codex:\n    profiles:\n      review: { model: pinned-x }\nagent:\n  profiles:\n    review: { provider: codex }\n"
-	cur := "clis:\n  codex:\n    profiles:\n      review: { model: pinned-x }\nagent:\n  profiles:\n    review: { cli: codex }\n"
-
-	agentTestRepo(t, cur)
-	want, wantErr, err := runAgentSplit(t, "review", "-o", "yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	agentTestRepo(t, old)
-	got, gotErr, err := runAgentSplit(t, "review", "-o", "yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != want {
-		t.Errorf("old-spelling config resolved differently:\n%s\nvs\n%s", got, want)
-	}
-	if !strings.Contains(got, "cli: codex") || !strings.Contains(got, "model: pinned-x") {
-		t.Errorf("old-spelling config did not resolve cli codex / model pinned-x:\n%s", got)
-	}
-	if gotErr != "" || wantErr != "" {
-		t.Errorf("reads of either spelling must be silent, stderr = %q / %q", gotErr, wantErr)
-	}
-}
-
 func TestResolveAgentProviderFlagAliasKeepsProviderLine(t *testing.T) {
-	agentTestRepo(t, "project:\n  name: test\n")
+	_, fake := agentGigRepo(t, "project:\n  name: test\n")
+	fake.WhoCLI(t, "review", "codex", gigtest.CodexAnswer("review"))
 	cmd := resolveAgentCmd()
 	var out, errOut bytes.Buffer
 	cmd.SetOut(&out)
@@ -177,11 +165,14 @@ func TestResolveAgentProviderFlagAliasKeepsProviderLine(t *testing.T) {
 }
 
 func TestPaneOpenProviderFlagAlias(t *testing.T) {
-	agentTestRepo(t, "project:\n  name: test\nclis:\n  myagent:\n    headless_command: \"myagent run\"\n")
+	_, fake := agentGigRepo(t, "project:\n  name: test\n")
+	noStart := gigtest.ClaudeAnswer("session")
+	noStart.CLI, noStart.Command.Start = "myagent", nil
+	fake.WhoCLI(t, "session", "myagent", noStart)
 
 	// The alias reaches the same resolution error as --cli, plus the deprecation line.
 	_, stderr, err := runPaneCmd(t, "open", "--provider", "myagent")
-	if err == nil || !strings.Contains(err.Error(), `CLI "myagent" has no interactive_command`) {
+	if err == nil || !strings.Contains(err.Error(), `CLI "myagent" has no start command`) {
 		t.Fatalf("--provider myagent error = %v", err)
 	}
 	if !strings.Contains(stderr, providerDeprecationLine) {

@@ -110,6 +110,11 @@ func run(args []string, outW, errW io.Writer) int {
 	markRunReached(root, &reached)
 
 	if err := root.Execute(); err != nil {
+		// A delegated gig command already printed its own output; fab only
+		// carries gig's exit code through.
+		if code, ok := exitCodeOf(err); ok {
+			return code
+		}
 		fmt.Fprintf(errW, "ERROR: %s\n", err)
 		if reached {
 			return 1

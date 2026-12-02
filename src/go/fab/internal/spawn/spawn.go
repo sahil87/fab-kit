@@ -26,6 +26,9 @@ var DefaultSpawnCommand = agent.DefaultInteractiveCommand
 // Command reads the default CLI's interactive command from the given
 // config.yaml path via the shared internal/config loader (the single config.yaml
 // parser).
+//
+// Deprecated: nothing launches through it any more — gig answers which command
+// starts an agent (internal/gig); F2 deletes it with the legacy resolver.
 // Returns clis.<default-role.cli>.interactive_command resolved over
 // fab-kit's built-in CLI table, or DefaultSpawnCommand if it resolves empty
 // or the file cannot be read/parsed. The path-based signature is kept because

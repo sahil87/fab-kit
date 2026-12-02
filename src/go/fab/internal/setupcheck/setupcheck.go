@@ -22,11 +22,13 @@ package setupcheck
 
 import (
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/shellparse"
 )
 
@@ -170,89 +172,143 @@ func LeadingExecutable(command string) string {
 // configured-and-present CLI earns an OK finding, so the report shows the
 // positive check alongside the roster table.
 func ProbeCLIs(cfg *config.Config, lookPath LookPathFunc) ([]CLIProbe, []Finding) {
-	configured := configuredCLIRoles(cfg)
+	configured := gigResolvedCLIs()
 
 	var probes []CLIProbe
 	var findings []Finding
-	for _, name := range agent.CLINames(cfg) {
-		prov, _ := agent.ResolveCLI(cfg, name)
-		p := CLIProbe{
-			Name:        name,
-			Interactive: prov.InteractiveCommand != "",
-			Headless:    prov.HeadlessCommand != "",
-			Native:      prov.Native,
-			Configured:  configured[name] != "",
-		}
-		seen := make(map[string]bool)
-		for _, cmd := range []string{prov.InteractiveCommand, prov.HeadlessCommand} {
-			exe := LeadingExecutable(cmd)
-			if exe == "" || seen[exe] {
-				continue
-			}
-			seen[exe] = true
+	add := func(p CLIProbe, exes []string) {
+		p.Configured = configured[p.Name].roles != ""
+		for _, exe := range uniqueNonEmpty(exes) {
 			p.Executables = append(p.Executables, exe)
 			if _, err := lookPath(exe); err != nil {
 				p.Missing = append(p.Missing, exe)
 			}
 		}
 		probes = append(probes, p)
+		findings = append(findings, cliFindings(p, configured[p.Name].roles)...)
+	}
 
-		switch {
-		case len(p.Missing) > 0 && p.Configured:
-			findings = append(findings, Finding{
-				Check:    "clis",
-				Severity: Fail,
-				Subject:  name,
-				Detail: fmt.Sprintf("CLI %q (named by %s) is not runnable: executable %s not found on PATH",
-					name, configured[name], strings.Join(p.Missing, ", ")),
-			})
-		case len(p.Missing) > 0:
-			findings = append(findings, Finding{
-				Check:    "clis",
-				Severity: Info,
-				Subject:  name,
-				Detail: fmt.Sprintf("CLI %q executable %s not found on PATH (not configured — inert until a knob or profile names it)",
-					name, strings.Join(p.Missing, ", ")),
-			})
-		case p.Configured:
-			detail := fmt.Sprintf("CLI %q (named by %s): %s on PATH",
-				name, configured[name], strings.Join(p.Executables, ", "))
-			if len(p.Executables) == 0 {
-				// Native-only cli: no commands declared, so there is
-				// nothing to resolve on PATH — say so instead of rendering an
-				// empty executable list.
-				detail = fmt.Sprintf("CLI %q (named by %s): no commands declared — nothing to check on PATH",
-					name, configured[name])
-			}
-			findings = append(findings, Finding{
-				Check:    "clis",
-				Severity: OK,
-				Subject:  name,
-				Detail:   detail,
-			})
+	inTable := make(map[string]bool)
+	for _, name := range agent.CLINames(cfg) {
+		inTable[name] = true
+		prov, _ := agent.ResolveCLI(cfg, name)
+		add(CLIProbe{
+			Name:        name,
+			Interactive: prov.InteractiveCommand != "",
+			Headless:    prov.HeadlessCommand != "",
+			Native:      prov.Native,
+		}, []string{LeadingExecutable(prov.InteractiveCommand), LeadingExecutable(prov.HeadlessCommand)})
+	}
+
+	// A CLI only gig defines (~/.config/gig/clis/<name>.yaml) that a role resolves
+	// to is absent from fab's legacy table; add it from gig's answer so its
+	// missing binary is still flagged.
+	var gigOnly []string
+	for name := range configured {
+		if !inTable[name] {
+			gigOnly = append(gigOnly, name)
 		}
+	}
+	sort.Strings(gigOnly)
+	for _, name := range gigOnly {
+		c := configured[name]
+		add(CLIProbe{
+			Name:        name,
+			Interactive: len(c.start) > 0,
+			Headless:    c.canRun,
+			Native:      c.native,
+		}, []string{firstWord(c.start), firstWord(c.run)})
 	}
 	return probes, findings
 }
 
-// configuredCLIRoles maps each CLI a role actually resolves to → the
-// list of role names resolving to it (rendered as "agent role(s): doing,
-// review" in findings). This is the RESOLVED view — depth knobs and
-// agent.profiles overrides included — so a CLI named only via
-// agent.profiles.review.cli is still "configured".
-func configuredCLIRoles(cfg *config.Config) map[string]string {
+func firstWord(argv []string) string {
+	if len(argv) == 0 {
+		return ""
+	}
+	return argv[0]
+}
+
+func uniqueNonEmpty(in []string) []string {
+	var out []string
+	seen := make(map[string]bool)
+	for _, s := range in {
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// cliFindings is the finding a probed CLI earns: Fail when a role resolves to a
+// CLI whose binary is missing, Info when it is inert, OK when configured and present.
+func cliFindings(p CLIProbe, roles string) []Finding {
+	switch {
+	case len(p.Missing) > 0 && p.Configured:
+		return []Finding{{
+			Check:    "clis",
+			Severity: Fail,
+			Subject:  p.Name,
+			Detail: fmt.Sprintf("CLI %q (named by %s) is not runnable: executable %s not found on PATH",
+				p.Name, roles, strings.Join(p.Missing, ", ")),
+		}}
+	case len(p.Missing) > 0:
+		return []Finding{{
+			Check:    "clis",
+			Severity: Info,
+			Subject:  p.Name,
+			Detail: fmt.Sprintf("CLI %q executable %s not found on PATH (not configured — inert until a gig role resolves to it)",
+				p.Name, strings.Join(p.Missing, ", ")),
+		}}
+	case p.Configured:
+		detail := fmt.Sprintf("CLI %q (named by %s): %s on PATH",
+			p.Name, roles, strings.Join(p.Executables, ", "))
+		if len(p.Executables) == 0 {
+			// Native-only cli: no commands declared, so there is
+			// nothing to resolve on PATH — say so instead of rendering an
+			// empty executable list.
+			detail = fmt.Sprintf("CLI %q (named by %s): no commands declared — nothing to check on PATH",
+				p.Name, roles)
+		}
+		return []Finding{{Check: "clis", Severity: OK, Subject: p.Name, Detail: detail}}
+	}
+	return nil
+}
+
+// resolvedCLI is what gig's answers say about one CLI that a shipped role
+// resolves to.
+type resolvedCLI struct {
+	roles      string // "gig role(s): review, worker"
+	start, run []string
+	canRun     bool
+	native     bool
+}
+
+// gigResolvedCLIs maps each CLI gig resolves a shipped role to → its roles and
+// capabilities. It is the RESOLVED view — presets, hooks and repo files included
+// — because gig answers it; the retired agent.* and clis keys play no part. A
+// role gig cannot answer is skipped.
+func gigResolvedCLIs() map[string]resolvedCLI {
+	client := gig.Client{Stderr: io.Discard}
 	roles := make(map[string][]string)
-	for _, role := range agent.RoleNames() {
-		profile, err := agent.ResolveRole(cfg, role)
-		if err != nil || profile.CLI == "" {
+	out := make(map[string]resolvedCLI)
+	for _, role := range []string{agent.GigRoleSession, agent.GigRoleWorker, agent.GigRoleReview, agent.GigRoleQuick} {
+		answer, err := client.Who("", role, gig.Overrides{})
+		if err != nil || answer.CLI == "" {
 			continue
 		}
-		roles[profile.CLI] = append(roles[profile.CLI], role)
+		roles[answer.CLI] = append(roles[answer.CLI], role)
+		out[answer.CLI] = resolvedCLI{
+			start: answer.Command.Start, run: answer.Command.Run,
+			canRun: answer.Can.Run, native: answer.Can.Native,
+		}
 	}
-	out := make(map[string]string, len(roles))
 	for name, rs := range roles {
 		sort.Strings(rs)
-		out[name] = "agent role(s): " + strings.Join(rs, ", ")
+		c := out[name]
+		c.roles = "gig role(s): " + strings.Join(rs, ", ")
+		out[name] = c
 	}
 	return out
 }

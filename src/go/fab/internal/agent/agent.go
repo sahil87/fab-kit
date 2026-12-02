@@ -1,3 +1,10 @@
+// LEGACY RESOLVER. Since fab asks gig which agent plays a role (gigroles.go: the
+// stage → gig role map and the one-release aliases), nothing on a launch or
+// resolution path calls the resolver below any more — it stays compiled only
+// because `fab config explain` (internal/configref) still renders its role
+// table. Deleting it, its defaults.yaml `clis`/`agent_presets` blocks and the
+// retired config keys is F2's job.
+//
 // Package agent owns fab-kit's per-stage model selection: the six agent ROLES and
 // their fixed depth partition, the FIXED stage→role mapping, the built-in CLI
 // table with its per-role fills, and the resolution cascade consumed by
