@@ -224,13 +224,13 @@ The failing tests for R1–R12 SHALL be committed before any implementation, in 
 
 ### Phase 3: Integration & edge cases
 
-- [x] T017 Implement the old-keys notice. Detect `agent`, `agent_presets` or `clis` in the raw project and system config layers (reuse `config.LoadLayers`/`LoadLayersNoProject`) and any `FAB_AGENT_*` env var, then print the once-per-process notice from every resolution entry point. Make sure no resolution path reads those values (grep `agent.ResolveRole`, `agent.Resolve(`, `ResolveCLI` callers outside `configref`) <!-- R11 -->
-- [x] T018 Convert `internal/setupcheck` (`ProbeDispatchMode`, `configuredCLIRoles`) and `internal/spawn.Command` (retire or reroute any launch-path use) to gig <!-- R12 -->
-- [x] T019 Run `go test ./...` and `go vet ./...` in `src/go/fab` (and `src/go/fab-kit` if touched) until green. Commit the implementation (message `feat: …`), separate from the `test:` commit <!-- R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12 -->
+- [x] T017 Implement the old-keys notice. Detect `agent`, `agent_presets` or `clis` in the raw project and system config layers (reuse `config.LoadLayers`/`LoadLayersNoProject`) and any `FAB_AGENT_*` env var, then print the once-per-process notice from every resolution entry point. Make sure no resolution path reads those values (grep `agent.ResolveRole`, `agent.Resolve(`, `ResolveCLI` callers outside `configref`) <!-- R11 --> <!-- rework: FAB_AGENT prefix also matches FAB_AGENTS — match FAB_AGENT_ + test -->
+- [x] T018 Convert `internal/setupcheck` (`ProbeDispatchMode`, `configuredCLIRoles`) and `internal/spawn.Command` (retire or reroute any launch-path use) to gig <!-- R12 --> <!-- rework: ProbeCLIs roster misses gig-only CLIs; drop leftover adapter in probes.go -->
+- [x] T019 Run `go test ./...` and `go vet ./...` in `src/go/fab` (and `src/go/fab-kit` if touched) until green. Commit the implementation (message `feat: …`), separate from the `test:` commit <!-- R1 R2 R3 R4 R5 R6 R7 R8 R9 R10 R11 R12 --> <!-- rework: remove unused exitCodeError.ExitCode / identity workingDir; clis show only for -o yaml/-t; env-value validation; leading = quoting; re-run tests -->
 
 ### Phase 4: Docs
 
-- [x] T020 Update `src/kit/skills/_cli-fab.md` § fab agent / § fab resolve-agent / the `fab agent presets|models` rows, `_cli-agents.md` (spawn recipes, model discovery → `gig models`, pins → `gig preset`), `_cli-fab-pane.md` (dispatch capability error text), and any `_preamble.md` / `_pipeline.md` / `fab-continue.md` / `fab-proceed.md` / `fab-fff.md` / `fab-ff.md` text that names the old config overrides (`agent.workers`, `agent.profiles.<role>.cli`, `clis.<p>`) or old role names as the way to move a stage. Sweep the whole sibling class with grep. No fab-kit-only paths <!-- R14 -->
+- [x] T020 Update `src/kit/skills/_cli-fab.md` § fab agent / § fab resolve-agent / the `fab agent presets|models` rows, `_cli-agents.md` (spawn recipes, model discovery → `gig models`, pins → `gig preset`), `_cli-fab-pane.md` (dispatch capability error text), and any `_preamble.md` / `_pipeline.md` / `fab-continue.md` / `fab-proceed.md` / `fab-fff.md` / `fab-ff.md` text that names the old config overrides (`agent.workers`, `agent.profiles.<role>.cli`, `clis.<p>`) or old role names as the way to move a stage. Sweep the whole sibling class with grep. No fab-kit-only paths <!-- R14 --> <!-- rework: stale _cli-fab.md claims at ~465/482/688/692/695; garbled fab-setup.md:130 delegation note -->
 - [x] T021 Update `docs/site/skill.md`, `README.md` mentions, and the help-dump expectations (`cmd/fab/help_dump_test.go` / fixtures) to the new surface. Re-run `go test ./...`. Commit as `docs: …` <!-- R14 -->
 
 ## Execution Order
@@ -243,50 +243,60 @@ The failing tests for R1–R12 SHALL be committed before any implementation, in 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `internal/gig` is the only code that executes `gig`. It forwards supplied overrides, sets cwd, maps exit-1 to an error with gig's message, rejects schema≠1, and passes warnings through
-- [ ] A-002 R2: With gig missing, every role resolves to the Claude fallback (no model/effort flags) and the notice prints exactly once per process
-- [ ] A-003 R3: The stages map to `session/worker/worker/review/worker/quick` and the five aliases map as specified. Bare `fab agent` resolves `session`
-- [ ] A-004 R4: `fab agent` execs `gig start <role> …` and `fab agent --headless` execs `gig run <role> …`, with flags and `-- args` forwarded
-- [ ] A-005 R5: `-o yaml` keeps the 2.31.1 key set and order with gig-sourced values. `--print` and `-t` work from gig's answer and `clis show`
-- [ ] A-006 R6: Bare `--cli` resolves `session`, `--preset` is forwarded, `--workers` is a no-op with a notice, and `--repo` sets the cwd
-- [ ] A-007 R7: Dispatch launches the quoted gig `start` (pane) or `run` + prompt-mode suffix (headless). The ladder inputs come from `start`/`can.run`/`can.native`. `dispatch.*` is unchanged
-- [ ] A-008 R8: `fab resolve-agent` lines and `fab pane open --cli` resolve through gig
-- [ ] A-009 R9: `fab batch` worker sessions resolve `session` via gig with cwd = worktree
-- [ ] A-010 R10: `fab agent presets|models` print the pointer notice and pass gig's stdout and exit code through, and error when gig is missing
-- [ ] A-011 R11: Old agent keys and `FAB_AGENT_*` env never influence resolution. One notice, exit 0
-- [ ] A-012 R12: The doctor dispatch probe resolves `worker` via gig
+- [x] A-001 R1: `internal/gig` is the only code that executes `gig`. It forwards supplied overrides, sets cwd, maps exit-1 to an error with gig's message, rejects schema≠1, and passes warnings through
+- [x] A-002 R2: With gig missing, every role resolves to the Claude fallback (no model/effort flags) and the notice prints exactly once per process
+- [x] A-003 R3: The stages map to `session/worker/worker/review/worker/quick` and the five aliases map as specified. Bare `fab agent` resolves `session`
+- [x] A-004 R4: `fab agent` execs `gig start <role> …` and `fab agent --headless` execs `gig run <role> …`, with flags and `-- args` forwarded
+- [x] A-005 R5: `-o yaml` keeps the 2.31.1 key set and order with gig-sourced values. `--print` and `-t` work from gig's answer and `clis show`
+- [x] A-006 R6: Bare `--cli` resolves `session`, `--preset` is forwarded, `--workers` is a no-op with a notice, and `--repo` sets the cwd
+- [x] A-007 R7: Dispatch launches the quoted gig `start` (pane) or `run` + prompt-mode suffix (headless). The ladder inputs come from `start`/`can.run`/`can.native`. `dispatch.*` is unchanged
+- [x] A-008 R8: `fab resolve-agent` lines and `fab pane open --cli` resolve through gig
+- [x] A-009 R9: `fab batch` worker sessions resolve `session` via gig with cwd = worktree
+- [x] A-010 R10: `fab agent presets|models` print the pointer notice and pass gig's stdout and exit code through, and error when gig is missing
+- [x] A-011 R11: Old agent keys and `FAB_AGENT_*` env never influence resolution. One notice, exit 0
+- [x] A-012 R12: The doctor dispatch probe resolves `worker` via gig
 
 ### Behavioral Correctness
 
-- [ ] A-013 R7: A CLI with `can.native: false` takes the pane or headless rung, and with `can.native: true` plus an aliasable model, `-o yaml` has no `dispatch:` key
-- [ ] A-014 R4: `fab agent --headless` without a print sink no longer errors. It execs `gig run`
+- [x] A-013 R7: A CLI with `can.native: false` takes the pane or headless rung, and with `can.native: true` plus an aliasable model, `-o yaml` has no `dispatch:` key
+- [x] A-014 R4: `fab agent --headless` without a print sink no longer errors. It execs `gig run`
 
 ### Scenario Coverage
 
-- [ ] A-015 R13: A `test:` commit containing the new/retargeted tests precedes the implementation commit(s) on the branch
-- [ ] A-016 R13: Every Brief "Behavior to test" item has a test (stage→role launch, native arm, yaml shape, gig missing + one notice, old keys + one notice, gig exit 1)
+- [x] A-015 R13: A `test:` commit containing the new/retargeted tests precedes the implementation commit(s) on the branch
+- [x] A-016 R13: Every Brief "Behavior to test" item has a test (stage→role launch, native arm, yaml shape, gig missing + one notice, old keys + one notice, gig exit 1)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-017 R1: A gig answer with an empty `{effort}` already dropped (gig's job) composes without stray flags, and argv elements with spaces or `$` are quoted safely
-- [ ] A-018 R7: `prompt: argument` and `prompt: flag:-p` headless commands deliver the prompt file's contents as one argument
-- [ ] A-019 R10: `fab agent models` with gig missing exits non-zero with an install hint and no panic
+- [x] A-017 R1: A gig answer with an empty `{effort}` already dropped (gig's job) composes without stray flags, and argv elements with spaces or `$` are quoted safely
+- [x] A-018 R7: `prompt: argument` and `prompt: flag:-p` headless commands deliver the prompt file's contents as one argument
+- [x] A-019 R10: `fab agent models` with gig missing exits non-zero with an install hint and no panic
 
 ### Code Quality
 
-- [ ] A-020 Pattern consistency: New code follows the naming and structural patterns of the surrounding `cmd/fab` and `internal/*` code (cobra RunE shape, the `execAgent` seam, `shellquote`)
-- [ ] A-021 No unnecessary duplication: Shell quoting reuses `internal/shellquote`, and the ladder reuses `dispatch.SelectMode`/`NativeAvailabilityFor`
-- [ ] A-022 Readability: No god functions. `runDispatchLaunch` and `resolveAgentInvocation` stay decomposed
-- [ ] A-023 No magic strings: Role names, alias table, notice texts and gig subcommand names are named constants
-- [ ] A-024 CLI ⇒ docs + tests: `_cli-fab.md`/`_cli-fab-pane.md` describe the changed `fab agent` / dispatch surface, and the tests cover it
-- [ ] A-025 Canonical source only: Kit edits are under `src/kit/skills/`, never `.agents/` or `.claude/`
-- [ ] A-026 Deployed content cites no fab-kit-only paths (the Go guard passes)
+- [x] A-020 Pattern consistency: New code follows the naming and structural patterns of the surrounding `cmd/fab` and `internal/*` code (cobra RunE shape, the `execAgent` seam, `shellquote`)
+- [x] A-021 No unnecessary duplication: Shell quoting reuses `internal/shellquote`, and the ladder reuses `dispatch.SelectMode`/`NativeAvailabilityFor`
+- [x] A-022 Readability: No god functions. `runDispatchLaunch` and `resolveAgentInvocation` stay decomposed
+- [x] A-023 No magic strings: Role names, alias table, notice texts and gig subcommand names are named constants
+- [x] A-024 CLI ⇒ docs + tests: `_cli-fab.md`/`_cli-fab-pane.md` describe the changed `fab agent` / dispatch surface, and the tests cover it
+- [x] A-025 Canonical source only: Kit edits are under `src/kit/skills/`, never `.agents/` or `.claude/`
+- [x] A-026 Deployed content cites no fab-kit-only paths (the Go guard passes)
 
 ## Notes
+
+- **F2 note**: `src/go/fab/cmd/fab/pane_process.go` `agentBinaryNames` still derives agent binaries from the legacy CLI table (`agent.CLINames`/`ResolveCLI`); it goes with the legacy resolver in F2.
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `src/go/fab/internal/agentmodels/` (whole package) — `fab agent models` now delegates to `gig models`; no non-test importer remains
+- `src/go/fab/internal/spawn/spawn.go` `Command` / `DefaultSpawnCommand` — zero non-test callers (marked deprecated in this change)
+- `src/go/fab/internal/spawn/spawn.go` `WithProfile` — zero non-test callers; gig substitutes placeholders now (only doc comments in `internal/agent` and `internal/config` still name it)
+- `src/go/fab/internal/agent/agent.go` `Resolve`, `RoleForName`, `IsRoleName`, `RoleForStage` — no caller left outside tests; the remaining resolver (`ResolveRole`, `ResolveCLI`, `CLINames`) is reached only from `configref`, `config_validate`, `pane_process.go` and the doctor roster, all F2-owned
+- `src/go/fab/cmd/fab/resolution.go` `appendPassthrough` — duplicates the passthrough-quoting loop in `internal/gig/compose.go` `line`; only `-t` uses it
 
 ## Assumptions
 
@@ -310,5 +320,10 @@ The failing tests for R1–R12 SHALL be committed before any implementation, in 
 | 16 | Confident | gig's `warnings[]` print as `warning: …` only when its stderr did not already carry the text | gig prints each warning on stderr itself, so passing both through would duplicate it | S:70 R:90 A:80 D:70 |
 | 17 | Tentative | The `fab setup` wizard and `fab config set agent.*` still write the retired keys (F2 owns them); `fab config` loading still emits its "unknown agent preset" warning for a stale `FAB_AGENT_PRESET` | The plan scopes the config schema, registry and loader to F2 (Non-Goals) | S:55 R:80 A:60 D:55 |
 | 18 | Tentative | `fab pane open --role` keeps its default `default` (an alias of `session`) and runs gig in the pane's directory (`-c`, else cwd) | Keeps the flag surface; the pane's directory is where the agent runs, so gig's `{dir}` should name it | S:60 R:85 A:70 D:60 |
+| 19 | Confident | The doctor roster adds a CLI only gig defines (from the answer's `start`/`run`/`can`) and keeps fab's legacy table for the rest; the Info finding says "inert until a gig role resolves to it" | Review rework: a gig-only CLI a role resolves to must have its missing binary flagged; the legacy table itself is F2's | S:75 R:85 A:80 D:70 |
+| 20 | Confident | `gig clis show` runs only when the template is needed (`-o yaml`, `-t`); `--print`, `resolve-agent` and dispatch spawn one gig process | Review rework (nice-to-have 7) | S:80 R:90 A:85 D:80 |
+| 21 | Confident | gig env values must be `$NAME` references and names shell identifiers: `Who` refuses an answer that breaks that; `EnvPrefix` single-quotes (never expands) a non-reference as defense in depth | Review rework (8): a non-reference would be expanded by a shell | S:70 R:90 A:80 D:70 |
+| 22 | Confident | With gig missing, supplied `--cli/--model/--effort/--preset` print one "ignoring …" line per process | Review rework (10): silent drops hide a misconfiguration | S:75 R:90 A:80 D:75 |
+| 23 | Confident | The legacy env prefix is `FAB_AGENT_` (not `FAB_AGENT`), so the unrelated `FAB_AGENTS` stays silent | Review rework (3) | S:85 R:90 A:85 D:85 |
 
-18 assumptions (0 certain, 15 confident, 3 tentative).
+23 assumptions (0 certain, 20 confident, 3 tentative).
