@@ -30,7 +30,7 @@ Tests MUST conform to the implementation spec — never the other way around. Wh
 - Research documentation SHOULD maintain clear attribution to source projects (SpecKit, OpenSpec)
 - Cross-cutting findings SHOULD reference the specific analyses they synthesize
 - All markdown MUST use standard CommonMark syntax for maximum compatibility
-- Changes to the `fab` CLI (Go binary) MUST include corresponding test updates and MUST update the CLI reference partial that owns the command's family — `src/kit/skills/_cli-fab.md` (core, including `fab agent`) and `_cli-fab-pane.md` (`fab pane`, `fab dispatch`) — with any new or changed command signatures
+- Changes to the `fab` CLI (Go binary) MUST include corresponding test updates and MUST update the CLI reference partial that owns the command's family — `src/kit/skills/_cli-fab.md` (core) and `_cli-fab-pane.md` (`fab pane`, `fab dispatch`) — with any new or changed command signatures
 - `src/kit/` is the canonical source for all kit content (skills, templates, migrations). `.agents/skills/` (always) and `.claude/skills/` (when `claude` is available) contain deployed copies produced by `fab sync` — fab's copies are ignored via generated per-target `.gitignore` manifests, and the directories are never edited directly.
 - The core pipeline is six stages (`intake → apply → review → hydrate → ship → review-pr`). All human judgment is frontloaded to intake (the sole confidence gate); everything after intake through `ship` — the terminal stage — runs unattended unless review-rework exhausts. `review-pr` remains a valid stage in the state machine but is entered only manually via `/git-pr-review`; the pipeline never activates it on its own. Requirement capture is co-generated into `plan.md`'s `## Requirements` section at apply entry — there is no separate `spec` stage or `spec.md` artifact
 
@@ -144,3 +144,10 @@ This tool is part of the shll toolkit and MUST conform to the toolkit's publishe
      CLI-reference rule on `_cli-fab.md` (including `fab agent`) and
      `_cli-fab-pane.md`, tracking the deleted fab operator surface. Wording-only;
      no MUST rule added or changed, so no version bump. -->
+
+<!-- 2026-12-02 (261202-8ixj): Dropped "including `fab agent`" from the CLI-reference
+     constraint — `fab agent` was removed (it exits 2 with a pointer to gig) and its
+     replacement query, `fab dispatch resolve`, belongs to `_cli-fab-pane.md`. Same
+     wording applied to the code-quality.md and code-review.md restatements.
+     Wording-only; no MUST rule added or changed, so no version bump (egu4 / si4k
+     precedent). -->

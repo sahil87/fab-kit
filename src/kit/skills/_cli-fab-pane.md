@@ -143,7 +143,7 @@ The roles `session`, `worker`, `review` and `quick` resolve as themselves (`kind
 selector: review          # what was typed
 kind: stage               # stage | role
 role: review              # the gig role asked for
-result:                   # gig's `result` object, VERBATIM (the keys gig emits)
+result:                   # gig's schema-1 `result` object (the keys gig emits and fab knows)
   role: review
   registered: true
   preset: claude-codex
@@ -356,7 +356,7 @@ It kills the pane **only when all three** hold — and owns the whole guard itse
 
 1. the record is **pane-mode** (a `pane:`-bearing record), **and**
 2. the **derived state is `done`** (`{stage}-result.yaml` present — pane liveness is irrelevant to the state), **and**
-3. **`dispatch.reap_done` resolves `true`** (default `true`) through the four-tier config cascade (environment > system > project > built-in defaults) — the reason the policy check lives in Go: a skill reading `fab/project/config.yaml` directly would miss the higher-precedence environment tier and the machine-wide system tier `~/.fab-kit/config.yaml`, which for a `both`-scope preference is exactly where it is usually set — and which now outranks the project file.
+3. **`dispatch.reap_done` resolves `true`** (default `true`) through the four-tier config cascade (environment > system > project > built-in defaults) — the reason the policy check lives in Go: a skill reading `fab/project/config.yaml` directly would miss the higher-precedence environment tier and the machine-wide system tier `~/.config/fab-kit/config.yaml`, which for a `both`-scope preference is exactly where it is usually set — and which now outranks the project file.
 
 Every other case is a **no-op that names its reason and exits 0**:
 

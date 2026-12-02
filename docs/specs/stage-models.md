@@ -57,14 +57,14 @@ sub-agent, not model diversity — a different model is a cost choice, not a rev
 
 A pure query (no side effects, no `.fab-dispatch/` state, no change argument), run by every
 dispatch site immediately before it dispatches a stage. It asks `gig who <role> --json` in the
-current directory and returns the stage's role, gig's answer **verbatim**, and fab's dispatch
+current directory and returns the stage's role, gig's schema-1 answer (the `result` keys fab knows), and fab's dispatch
 decision:
 
 ```yaml
 selector: review          # what was typed
 kind: stage               # stage | role
 role: review              # the gig role asked for
-result:                   # gig's `result` object, verbatim
+result:                   # gig's schema-1 `result` object (the keys fab knows)
   role: review
   registered: true
   preset: claude-codex
