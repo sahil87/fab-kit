@@ -81,32 +81,32 @@ The commented dispatch advert in `fab/project/config.yaml`'s fab-reference fence
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `defaults.yaml` ships `min_rows: 18`; `mode`, `column_width`, `min_cols`, `reap_done` are unchanged
-- [ ] A-002 R3: `go test ./...` under `src/go/fab` passes; the pin test asserts 18; the digest catalog has one new entry and no removals
-- [ ] A-003 R5: `git diff fab/project/config.yaml` is exactly the one commented value line
+- [x] A-001 R1: `defaults.yaml` ships `min_rows: 18`; `mode`, `column_width`, `min_cols`, `reap_done` are unchanged
+- [x] A-002 R3: `go test ./...` under `src/go/fab` passes; the pin test asserts 18; the digest catalog has one new entry and no removals
+- [x] A-003 R5: `git diff fab/project/config.yaml` is exactly the one commented value line
 
 ### Behavioral Correctness
 
-- [ ] A-004 R2: `pane_mode.go`, `create.go`, and `dispatch_start.go` are absent from the diff
-- [ ] A-005 R4: every in-class restatement reads 18 across Go prose, kit skill sources, specs, and memory
+- [x] A-004 R2: `pane_mode.go`, `create.go`, and `dispatch_start.go` are absent from the diff
+- [x] A-005 R4: every in-class restatement reads 18 across Go prose, kit skill sources, specs, and memory
 
 ### Scenario Coverage
 
-- [ ] A-006 R1: the floor arithmetic stated in docs is true under integer division (39 / 2 = 19 passes at 18; 35 / 2 = 17 demotes)
-- [ ] A-007 R4: the unchanged examples still hold — `100x16` fails both dimensions at 18 with width named; the 80x24 test case demotes on width
+- [x] A-006 R1: the floor arithmetic stated in docs is true under integer division (39 / 2 = 19 passes at 18; 35 / 2 = 17 demotes)
+- [x] A-007 R4: the unchanged examples still hold — `100x16` fails both dimensions at 18 with width named; the 80x24 test case demotes on width
 
 ### Edge Cases & Error Handling
 
-- [ ] A-008 R3: the project/system `min_rows` literals in `config_test.go` (25, 30) differ from the new default, so the cascade tests still prove layer precedence
-- [ ] A-009 R4: `dispatch_test.go`'s explicit-argument `SplitBelowFloor` cases are untouched
+- [x] A-008 R3: the project/system `min_rows` literals in `config_test.go` (25, 30) differ from the new default, so the cascade tests still prove layer precedence
+- [x] A-009 R4: `dispatch_test.go`'s explicit-argument `SplitBelowFloor` cases are untouched
 
 ### Code Quality
 
-- [ ] A-010 Pattern consistency: the digest append and comment demotion follow the existing catalog pattern
-- [ ] A-011 No unnecessary duplication: no new Go literal for the default is introduced; the value flows from `defaults.yaml` through the init-injected symbol
-- [ ] A-012 Canonical source only: no edits under `.agents/skills/` or `.claude/skills/`
-- [ ] A-013 Sibling sweep: the R4 grep was re-run before finishing apply and its residue is out-of-class only
-- [ ] A-014 Deployed content cites no fab-kit-only paths: the two kit skill edits are value substitutions that add no `docs/` or `src/go/` citation
+- [x] A-010 Pattern consistency: the digest append and comment demotion follow the existing catalog pattern
+- [x] A-011 No unnecessary duplication: no new Go literal for the default is introduced; the value flows from `defaults.yaml` through the init-injected symbol
+- [x] A-012 Canonical source only: no edits under `.agents/skills/` or `.claude/skills/`
+- [x] A-013 Sibling sweep: the R4 grep was re-run before finishing apply and its residue is out-of-class only
+- [x] A-014 Deployed content cites no fab-kit-only paths: the two kit skill edits are value substitutions that add no `docs/` or `src/go/` citation
 
 ## Notes
 
