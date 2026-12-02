@@ -365,6 +365,8 @@ func TestNoteLegacyConfig_SilentWhenAbsent(t *testing.T) {
 	if err := os.WriteFile(project, []byte("project:\n  name: x\ndispatch:\n  mode: headless\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// FAB_AGENTS is the unrelated `fab sync` target override, not a retired agent key.
+	t.Setenv("FAB_AGENTS", "claude")
 	var stderr bytes.Buffer
 	gig.NoteLegacyConfig(&stderr, project)
 	gig.NoteLegacyConfig(&stderr, "")
@@ -390,5 +392,60 @@ func TestTemplateLine_KeepsPlaceholdersReadable(t *testing.T) {
 	}
 	if got := gig.TemplateLine(nil); got != "" {
 		t.Errorf("TemplateLine(nil) = %q, want empty", got)
+	}
+}
+
+func TestWho_RefusesEnvThatIsNotAReference(t *testing.T) {
+	fake := gigtest.Install(t)
+	a := gigtest.ClaudeAnswer("session")
+	a.Env = map[string]string{"TOKEN": "$(touch pwned)"}
+	fake.Who(t, "session", a)
+	client, _ := newClient()
+
+	_, err := client.Who(t.TempDir(), "session", gig.Overrides{})
+	if err == nil || !strings.Contains(err.Error(), "TOKEN") || !strings.Contains(err.Error(), "$NAME reference") {
+		t.Fatalf("err = %v, want a clear refusal naming the env var", err)
+	}
+}
+
+func TestValidateEnv(t *testing.T) {
+	if err := gig.ValidateEnv(map[string]string{"A_1": "$B_2", "_x": "$_y"}); err != nil {
+		t.Errorf("valid env refused: %v", err)
+	}
+	for _, env := range []map[string]string{
+		{"A": "literal"}, {"A": "$"}, {"A": "$1X"}, {"A": "${B}"}, {"A": "$B; rm"}, {"A B": "$C"}, {"1A": "$C"},
+	} {
+		if err := gig.ValidateEnv(env); err == nil {
+			t.Errorf("ValidateEnv(%v) accepted an invalid env", env)
+		}
+	}
+}
+
+func TestEnvPrefix_NeverExpandsANonReference(t *testing.T) {
+	got := gig.EnvPrefix(map[string]string{"GOOD": "$REF", "BAD": "$(id)"})
+	if want := `BAD='$(id)' GOOD="$REF" `; got != want {
+		t.Errorf("EnvPrefix = %q, want %q", got, want)
+	}
+}
+
+func TestMissing_SuppliedOverridesAreReportedAsIgnoredOnce(t *testing.T) {
+	gigtest.Missing(t)
+	client, stderr := newClient()
+	ov := gig.Overrides{CLI: "codex", CLISet: true, Model: "m", ModelSet: true}
+	_, _ = client.Who(t.TempDir(), "worker", ov)
+	_, _ = client.Who(t.TempDir(), "worker", ov)
+	out := stderr.String()
+	if n := strings.Count(out, "ignoring --cli, --model"); n != 1 {
+		t.Errorf("ignored-overrides note printed %d times, want once; stderr=%q", n, out)
+	}
+	if strings.Contains(out, "--effort") || strings.Contains(out, "--preset") {
+		t.Errorf("note names flags that were not supplied: %q", out)
+	}
+
+	gigtest.Missing(t) // resets notices
+	client, stderr = newClient()
+	_, _ = client.Who(t.TempDir(), "worker", gig.Overrides{})
+	if strings.Contains(stderr.String(), "ignoring") {
+		t.Errorf("no overrides supplied, yet stderr = %q", stderr.String())
 	}
 }

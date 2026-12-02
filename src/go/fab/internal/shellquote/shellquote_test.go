@@ -26,6 +26,9 @@ func TestWord(t *testing.T) {
 		"it's":          "'it'\\''s'",
 		"a;b":           "'a;b'",
 		"{model}":       "'{model}'",
+		"=ls":           "'=ls'", // zsh EQUALS expansion
+		"a=b":           "a=b",
+		"--flag=":       "--flag=",
 	}
 	for input, want := range tests {
 		if got := Word(input); got != want {

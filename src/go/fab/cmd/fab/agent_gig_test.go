@@ -569,3 +569,51 @@ func without(keys []string, drop string) []string {
 	}
 	return out
 }
+
+func TestAgent_ClisShowOnlyWhenTheTemplateIsNeeded(t *testing.T) {
+	_, fake := agentGigRepo(t, "project:\n  name: test\n")
+	count := func(sub string) int {
+		n := 0
+		for _, c := range fake.Calls(t) {
+			if len(c.Argv) > 0 && c.Argv[0] == sub {
+				n++
+			}
+		}
+		return n
+	}
+
+	if _, err := runAgentPrint(t, "apply"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runResolveAgentCmd(t, "apply"); err != nil {
+		t.Fatal(err)
+	}
+	if got := count("clis"); got != 0 {
+		t.Errorf("--print and resolve-agent spawned %d `gig clis show` calls, want none", got)
+	}
+	if got := count("who"); got != 2 {
+		t.Errorf("who calls = %d, want one per resolution (2)", got)
+	}
+
+	for _, args := range [][]string{{"apply", "-o", "yaml"}, {"apply", "-t"}} {
+		before := count("clis")
+		if _, _, err := runAgentCapture(t, args...); err != nil {
+			t.Fatal(err)
+		}
+		if got := count("clis") - before; got != 1 {
+			t.Errorf("fab agent %v spawned %d `gig clis show` calls, want 1", args, got)
+		}
+	}
+}
+
+func TestAgentGigMissing_SuppliedOverridesAreReportedIgnored(t *testing.T) {
+	agentTestRepo(t, "project:\n  name: test\n")
+	gigtest.Missing(t)
+	_, stderr, err := runAgentCapture(t, "worker", "--cli", "codex", "--effort", "low", "--print")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stderr, "ignoring --cli, --effort") {
+		t.Errorf("stderr = %q, want a note that the overrides were ignored", stderr)
+	}
+}

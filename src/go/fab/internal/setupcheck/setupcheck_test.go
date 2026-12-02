@@ -112,6 +112,42 @@ func TestProbeCLIs_MissingConfiguredCLIFails(t *testing.T) {
 	}
 }
 
+func TestProbeCLIs_GigOnlyCLIEntersRosterAndIsFlaggedWhenMissing(t *testing.T) {
+	fake := gigRolesOn(t, "claude")
+	worker := gigtest.ClaudeAnswer("worker")
+	worker.CLI = "foo" // defined only in ~/.config/gig/clis/foo.yaml
+	worker.Command.Start = []string{"foo-agent", "--auto"}
+	worker.Command.Run = []string{"foo-agent", "run"}
+	worker.Can.Native = false
+	fake.Who(t, "worker", worker)
+
+	probes, findings := ProbeCLIs(&config.Config{}, stubLookPath("claude"))
+	var foo *CLIProbe
+	for i := range probes {
+		if probes[i].Name == "foo" {
+			foo = &probes[i]
+		}
+	}
+	if foo == nil {
+		t.Fatalf("gig-resolved CLI missing from the roster: %+v", probes)
+	}
+	if !foo.Configured || !foo.Interactive || !foo.Headless || foo.Native {
+		t.Errorf("foo probe = %+v, want configured with start+run, non-native", *foo)
+	}
+	if len(foo.Missing) != 1 || foo.Missing[0] != "foo-agent" {
+		t.Errorf("foo Missing = %v, want [foo-agent]", foo.Missing)
+	}
+	var failed bool
+	for _, f := range findings {
+		if f.Subject == "foo" && f.Severity == Fail && strings.Contains(f.Detail, "gig role(s): worker") {
+			failed = true
+		}
+	}
+	if !failed {
+		t.Errorf("expected a Fail finding for the missing gig-only CLI, got %+v", findings)
+	}
+}
+
 func TestProbeCLIs_UserDefinedCLIInRoster(t *testing.T) {
 	cfg := &config.Config{
 		CLIs: map[string]config.CLIConfig{
