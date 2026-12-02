@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 )
 
 // deleteRetiredKeys and MoveSystemConfig are the engine behind F2's migration:
@@ -236,4 +238,26 @@ func TestMoveSystemConfig(t *testing.T) {
 			t.Fatalf("result = %+v, %v", res, err)
 		}
 	})
+}
+
+// Every key on the canonical retired list (config.RetiredConfigKeys, shared with
+// the runtime notice) has a deletion reason, so the upgrade deletes exactly the
+// keys the notice says it will.
+func TestEveryRetiredConfigKeyHasADeletionReason(t *testing.T) {
+	for _, key := range config.RetiredConfigKeys {
+		if reason, ok := retiredReason(key); !ok || reason == "" {
+			t.Errorf("retired key %q has no deletion reason", key)
+		}
+	}
+	doc := "project:\n  name: x\n"
+	for _, key := range config.RetiredConfigKeys {
+		doc += key + ":\n  child: 1\n"
+	}
+	out, report := deleteRetiredKeys(doc)
+	if len(report) != len(config.RetiredConfigKeys) {
+		t.Errorf("report = %v, want one line per retired key", report)
+	}
+	if out != "project:\n  name: x\n" {
+		t.Errorf("out = %q, want only the surviving key", out)
+	}
 }

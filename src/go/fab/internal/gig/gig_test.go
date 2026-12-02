@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
 )
@@ -285,7 +286,7 @@ func TestNoteLegacyConfig(t *testing.T) {
 	if n := strings.Count(out, "are ignored"); n != 1 {
 		t.Fatalf("notice printed %d times, want once: %q", n, out)
 	}
-	for _, want := range []string{"fab: agent.*, agent_presets and clis in ", project, "~/.fab-kit/config.yaml", "environment", "gig now chooses agents", "`gig preset`", "`fab config upgrade`"} {
+	for _, want := range []string{"fab: agent.*, agent_presets and clis in ", project, "~/.fab-kit/config.yaml", "environment", "gig now chooses agents", "`gig preset`", "`fab config upgrade --all`"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("notice %q is missing %q", out, want)
 		}
@@ -343,7 +344,7 @@ func TestNoteLegacyConfig_ProbesTheMachineFileTheLoaderReads(t *testing.T) {
 }
 
 func TestHasRetiredKey(t *testing.T) {
-	for _, key := range gig.RetiredConfigKeys {
+	for _, key := range config.RetiredConfigKeys {
 		if !gig.HasRetiredKey(map[string]any{key: map[string]any{"x": 1}}) {
 			t.Errorf("a live %q block must count as retired", key)
 		}
@@ -359,10 +360,10 @@ func TestHasRetiredKey(t *testing.T) {
 		}
 	}
 	want := map[string]bool{"agent": true, "agent_presets": true, "clis": true, "providers": true}
-	if len(gig.RetiredConfigKeys) != len(want) {
-		t.Errorf("RetiredConfigKeys = %v, want exactly %v", gig.RetiredConfigKeys, want)
+	if len(config.RetiredConfigKeys) != len(want) {
+		t.Errorf("RetiredConfigKeys = %v, want exactly %v", config.RetiredConfigKeys, want)
 	}
-	for _, key := range gig.RetiredConfigKeys {
+	for _, key := range config.RetiredConfigKeys {
 		if !want[key] {
 			t.Errorf("unexpected retired key %q", key)
 		}

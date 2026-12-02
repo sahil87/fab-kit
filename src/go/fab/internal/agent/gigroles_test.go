@@ -46,7 +46,7 @@ func TestGigRole_StagesAndShippedRolesOnly(t *testing.T) {
 		// gig's four shipped roles pass through as themselves
 		{"session", "session", "role"},
 		{"worker", "worker", "role"},
-		{"review", "review", "role"}, // both a stage and a role, the same gig role either way; role names win
+		{"review", "review", "stage"}, // both a stage and a role, the same gig role either way; the stage name wins
 		{"quick", "quick", "role"},
 		// stages
 		{"intake", "session", "stage"},

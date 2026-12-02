@@ -55,13 +55,8 @@ func TestDispatchResolve_EachStageAsksGigForItsMappedRole(t *testing.T) {
 			if got := lastWhoArgv(t, fake); got[0] != "who" || got[1] != c.role {
 				t.Errorf("fab asked gig %q, want who %s", got, c.role)
 			}
-			// `review` is both a stage and a gig role; role names win, so it reports as a role.
-			wantKind := "stage"
-			if c.stage == "review" {
-				wantKind = "role"
-			}
-			if doc["selector"] != c.stage || doc["kind"] != wantKind || doc["role"] != c.role {
-				t.Errorf("selector/kind/role = %v/%v/%v, want %s/%s/%s", doc["selector"], doc["kind"], doc["role"], c.stage, wantKind, c.role)
+			if doc["selector"] != c.stage || doc["kind"] != "stage" || doc["role"] != c.role {
+				t.Errorf("selector/kind/role = %v/%v/%v, want %s/stage/%s", doc["selector"], doc["kind"], doc["role"], c.stage, c.role)
 			}
 		})
 	}
