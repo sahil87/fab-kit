@@ -1,0 +1,394 @@
+package gig_test
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
+)
+
+func newClient() (gig.Client, *bytes.Buffer) {
+	var stderr bytes.Buffer
+	return gig.Client{Stderr: &stderr}, &stderr
+}
+
+func TestWho_ParsesEnvelope(t *testing.T) {
+	fake := gigtest.Install(t)
+	fake.Who(t, "review", gigtest.CodexAnswer("review"))
+	client, _ := newClient()
+
+	a, err := client.Who(t.TempDir(), "review", gig.Overrides{})
+	if err != nil {
+		t.Fatalf("Who: %v", err)
+	}
+	if a.Role != "review" || a.CLI != "codex" || a.Model != "gpt-6-astra" || a.Effort != "high" || a.Preset != "claude-codex" {
+		t.Errorf("answer identity = %+v", a)
+	}
+	if got := a.Command.Start[0]; got != "codex" {
+		t.Errorf("start[0] = %q", got)
+	}
+	if a.Command.Prompt != "stdin" || !a.Can.Run || a.Can.Native || a.SkillPrefix != "$" {
+		t.Errorf("answer capabilities = %+v", a)
+	}
+	if len(a.Sources) != 3 || a.Sources[1].Layer != "preset" {
+		t.Errorf("sources = %+v", a.Sources)
+	}
+}
+
+func TestWho_ArgvAndCwd(t *testing.T) {
+	fake := gigtest.Install(t)
+	fake.WhoAny(t, gigtest.ClaudeAnswer("worker"))
+	client, _ := newClient()
+	dir := t.TempDir()
+
+	if _, err := client.Who(dir, "worker", gig.Overrides{}); err != nil {
+		t.Fatal(err)
+	}
+	calls := fake.WhoCalls(t)
+	if len(calls) != 1 {
+		t.Fatalf("who calls = %d, want 1", len(calls))
+	}
+	if want := []string{"who", "worker", "--json"}; !reflect.DeepEqual(calls[0].Argv, want) {
+		t.Errorf("argv = %q, want %q (no override flag unless supplied)", calls[0].Argv, want)
+	}
+	if got, _ := filepath.EvalSymlinks(calls[0].Cwd); got != mustEval(t, dir) {
+		t.Errorf("cwd = %q, want %q", calls[0].Cwd, dir)
+	}
+}
+
+func TestWho_ForwardsOnlySuppliedOverrides(t *testing.T) {
+	fake := gigtest.Install(t)
+	fake.WhoAny(t, gigtest.ClaudeAnswer("worker"))
+	client, _ := newClient()
+
+	cases := []struct {
+		name string
+		ov   gig.Overrides
+		want []string
+	}{
+		{"preset+cli+model+effort", gig.Overrides{Preset: "p", PresetSet: true, CLI: "codex", CLISet: true, Model: "m1", ModelSet: true, Effort: "low", EffortSet: true},
+			[]string{"who", "worker", "--preset", "p", "--cli", "codex", "--model", "m1", "--effort", "low", "--json"}},
+		{"explicit empty model", gig.Overrides{Model: "", ModelSet: true},
+			[]string{"who", "worker", "--model=", "--json"}},
+		{"unsupplied empty is not forwarded", gig.Overrides{Model: "stale"},
+			[]string{"who", "worker", "--json"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			before := len(fake.WhoCalls(t))
+			if _, err := client.Who(t.TempDir(), "worker", c.ov); err != nil {
+				t.Fatal(err)
+			}
+			calls := fake.WhoCalls(t)
+			if got := calls[before].Argv; !reflect.DeepEqual(got, c.want) {
+				t.Errorf("argv = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestWho_ExitErrorCarriesGigMessage(t *testing.T) {
+	fake := gigtest.Install(t)
+	fake.WhoError(t, "session", 1, "operational", `unknown CLI "nope" (known: agy, claude, codex, kimi)`)
+	client, _ := newClient()
+
+	_, err := client.Who(t.TempDir(), "session", gig.Overrides{CLI: "nope", CLISet: true})
+	if err == nil || !strings.Contains(err.Error(), `unknown CLI "nope" (known: agy, claude, codex, kimi)`) {
+		t.Fatalf("err = %v, want gig's message", err)
+	}
+}
+
+func TestWho_ExitErrorFallsBackToStderr(t *testing.T) {
+	fake := gigtest.Install(t)
+	fake.Raw(t, "who.session", "not json at all", "gig: boom\n", 1)
+	client, _ := newClient()
+
+	_, err := client.Who(t.TempDir(), "session", gig.Overrides{})
+	if err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("err = %v, want stderr text", err)
+	}
+}
+
+func TestWho_RejectsOtherSchemas(t *testing.T) {
+	fake := gigtest.Install(t)
+	fake.Raw(t, "who.session", `{"schema":2,"result":{}}`, "", 0)
+	client, _ := newClient()
+
+	_, err := client.Who(t.TempDir(), "session", gig.Overrides{})
+	if err == nil || !strings.Contains(err.Error(), "schema") {
+		t.Fatalf("err = %v, want an error naming the schema/version problem", err)
+	}
+}
+
+func TestWho_UnparseableStdoutIsAVersionError(t *testing.T) {
+	fake := gigtest.Install(t)
+	fake.Raw(t, "who.session", "claude 5.5\n", "", 0)
+	client, _ := newClient()
+
+	_, err := client.Who(t.TempDir(), "session", gig.Overrides{})
+	if err == nil || !strings.Contains(err.Error(), "gig") {
+		t.Fatalf("err = %v, want an error naming gig", err)
+	}
+}
+
+func TestWho_PassesWarningsThrough(t *testing.T) {
+	fake := gigtest.Install(t)
+	a := gigtest.ClaudeAnswer("x")
+	a.Warnings = []string{`role "x" is not registered; resolving it as a worker`}
+	fake.Who(t, "x", a)
+	client, stderr := newClient()
+
+	if _, err := client.Who(t.TempDir(), "x", gig.Overrides{}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stderr.String(), `role "x" is not registered; resolving it as a worker`) {
+		t.Errorf("stderr = %q, want the envelope warning", stderr.String())
+	}
+}
+
+func TestWho_GigStderrWarningIsNotDuplicated(t *testing.T) {
+	fake := gigtest.Install(t)
+	a := gigtest.ClaudeAnswer("x")
+	a.Warnings = []string{`role "x" is not registered; resolving it as a worker`}
+	fake.Who(t, "x", a)
+	fake.WhoStderr(t, "x", "warning: role \"x\" is not registered; resolving it as a worker\n")
+	client, stderr := newClient()
+
+	if _, err := client.Who(t.TempDir(), "x", gig.Overrides{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(stderr.String(), "is not registered"); n != 1 {
+		t.Errorf("warning printed %d times, want once; stderr=%q", n, stderr.String())
+	}
+}
+
+func TestCLIShow(t *testing.T) {
+	fake := gigtest.Install(t)
+	fake.CLIShow(t, "codex", gig.CLIDef{
+		Name:   "codex",
+		Start:  []string{"codex", "-m", "{model}"},
+		Run:    []string{"codex", "exec", "-m", "{model}"},
+		Prompt: "stdin",
+	})
+	client, _ := newClient()
+
+	def, err := client.CLIShow(t.TempDir(), "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if def.Name != "codex" || !reflect.DeepEqual(def.Start, []string{"codex", "-m", "{model}"}) || def.Prompt != "stdin" {
+		t.Errorf("def = %+v", def)
+	}
+	if got := fake.Calls(t)[0].Argv; !reflect.DeepEqual(got, []string{"clis", "show", "codex", "--json"}) {
+		t.Errorf("argv = %q", got)
+	}
+}
+
+func TestMissing_FallbackAnswerAndOneNotice(t *testing.T) {
+	gigtest.Missing(t)
+	client, stderr := newClient()
+	dir := filepath.Join(t.TempDir(), "myproj")
+
+	for _, role := range []string{"session", "worker"} {
+		a, err := client.Who(dir, role, gig.Overrides{})
+		if err != nil {
+			t.Fatalf("Who(%s): %v", role, err)
+		}
+		if a.CLI != "claude" || a.Model != "" || a.Effort != "" || a.Preset != "" || a.SkillPrefix != "/" {
+			t.Errorf("fallback identity = %+v", a)
+		}
+		wantStart := []string{"claude", "--permission-mode", "bypassPermissions", "-n", "myproj"}
+		if !reflect.DeepEqual(a.Command.Start, wantStart) {
+			t.Errorf("fallback start = %q, want %q", a.Command.Start, wantStart)
+		}
+		wantRun := []string{"claude", "-p", "--permission-mode", "bypassPermissions"}
+		if !reflect.DeepEqual(a.Command.Run, wantRun) || a.Command.Prompt != "stdin" {
+			t.Errorf("fallback run = %q prompt=%q", a.Command.Run, a.Command.Prompt)
+		}
+		if !a.Can.Run || !a.Can.Native || a.Can.Resume {
+			t.Errorf("fallback can = %+v", a.Can)
+		}
+	}
+	const notice = "fab: gig is not installed; every agent role falls back to Claude Code with its default model (install gig to choose agents per role)"
+	if n := strings.Count(stderr.String(), notice); n != 1 {
+		t.Errorf("notice printed %d times, want exactly once; stderr=%q", n, stderr.String())
+	}
+}
+
+func TestMissing_NoticeIsPerProcessNotPerClient(t *testing.T) {
+	gigtest.Missing(t)
+	c1, e1 := newClient()
+	c2, e2 := newClient()
+	_, _ = c1.Who(t.TempDir(), "session", gig.Overrides{})
+	_, _ = c2.Who(t.TempDir(), "worker", gig.Overrides{})
+	if e1.Len() == 0 || e2.Len() != 0 {
+		t.Errorf("notice must print once per process: first=%q second=%q", e1.String(), e2.String())
+	}
+}
+
+func TestInstalled(t *testing.T) {
+	gigtest.Missing(t)
+	if _, ok := gig.Installed(); ok {
+		t.Fatal("Installed() = true with gig absent from PATH")
+	}
+	fake := gigtest.Install(t)
+	if path, ok := gig.Installed(); !ok || path != fake.Path {
+		t.Errorf("Installed() = %q, %v; want %q, true", path, ok, fake.Path)
+	}
+}
+
+func TestExecArgv(t *testing.T) {
+	got := gig.ExecArgv("start", "worker", gig.Overrides{Model: "m1", ModelSet: true}, []string{"--foo"})
+	want := []string{"start", "worker", "--model", "m1", "--", "--foo"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ExecArgv = %q, want %q", got, want)
+	}
+	got = gig.ExecArgv("run", "quick", gig.Overrides{}, nil)
+	if want := []string{"run", "quick"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("ExecArgv(no passthrough) = %q, want %q (no stray --)", got, want)
+	}
+}
+
+func TestPassthrough(t *testing.T) {
+	fake := gigtest.Install(t)
+	fake.Raw(t, "preset-ls", `{"schema":1,"result":[]}`+"\n", "gig note\n", 3)
+	client, _ := newClient()
+	var out, errb bytes.Buffer
+
+	code, err := client.Passthrough(t.TempDir(), []string{"preset", "ls", "--json"}, nil, &out, &errb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != 3 || out.String() != `{"schema":1,"result":[]}`+"\n" || !strings.Contains(errb.String(), "gig note") {
+		t.Errorf("code=%d stdout=%q stderr=%q", code, out.String(), errb.String())
+	}
+}
+
+func TestPassthrough_Missing(t *testing.T) {
+	gigtest.Missing(t)
+	client, _ := newClient()
+	_, err := client.Passthrough(t.TempDir(), []string{"models"}, nil, os.Stdout, os.Stderr)
+	if err == nil || !strings.Contains(err.Error(), "not installed") {
+		t.Errorf("err = %v, want a gig-not-installed error", err)
+	}
+}
+
+func TestAnswerSourceFor(t *testing.T) {
+	a := gigtest.CodexAnswer("review")
+	for field, want := range map[string]string{"cli": "flag", "model": "cli", "effort": "cli", "nope": ""} {
+		if got := a.SourceFor(field); got != want {
+			t.Errorf("SourceFor(%q) = %q, want %q", field, got, want)
+		}
+	}
+}
+
+func TestCommandComposition(t *testing.T) {
+	a := gig.Answer{
+		Command: gig.Command{
+			Start:  []string{"tool", "--name", "has space", "$HOME", "it's"},
+			Run:    []string{"tool", "run"},
+			Prompt: "stdin",
+		},
+		Env: map[string]string{"B_KEY": "$B", "A_KEY": "$A"},
+	}
+	if got, want := gig.StartLine(a, []string{"-p", "two words"}),
+		`A_KEY="$A" B_KEY="$B" tool --name 'has space' '$HOME' 'it'\''s' -p 'two words'`; got != want {
+		t.Errorf("StartLine = %q, want %q", got, want)
+	}
+
+	cases := []struct {
+		prompt, want string
+	}{
+		{"stdin", `tool run`},
+		{"argument", `tool run "$(cat)"`},
+		{"flag:-p", `tool run -p "$(cat)"`},
+		{"flag:--prompt", `tool run --prompt "$(cat)"`},
+		{"", `tool run`},
+	}
+	for _, c := range cases {
+		b := a
+		b.Env = nil
+		b.Command.Prompt = c.prompt
+		if got := gig.RunLine(b, nil); got != c.want {
+			t.Errorf("RunLine(prompt=%q) = %q, want %q", c.prompt, got, c.want)
+		}
+	}
+}
+
+func TestCommandComposition_EmptyStartIsEmptyLine(t *testing.T) {
+	if got := gig.StartLine(gig.Answer{}, nil); got != "" {
+		t.Errorf("StartLine(no start) = %q, want empty", got)
+	}
+	if got := gig.RunLine(gig.Answer{}, nil); got != "" {
+		t.Errorf("RunLine(no run) = %q, want empty", got)
+	}
+}
+
+func TestNoteLegacyConfig(t *testing.T) {
+	gigtest.Missing(t) // fresh HOME + reset notices
+	home := os.Getenv("HOME")
+	project := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(project, []byte("project:\n  name: x\nagent:\n  workers: codex\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".fab-kit"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".fab-kit", "config.yaml"), []byte("clis:\n  x:\n    native: true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAB_AGENT_PRESET", "codex-review")
+
+	var stderr bytes.Buffer
+	gig.NoteLegacyConfig(&stderr, project)
+	gig.NoteLegacyConfig(&stderr, project)
+
+	out := stderr.String()
+	if n := strings.Count(out, "are ignored"); n != 1 {
+		t.Fatalf("notice printed %d times, want once: %q", n, out)
+	}
+	for _, want := range []string{"fab: agent.*, agent_presets and clis in ", project, "~/.fab-kit/config.yaml", "environment", "gig now chooses agents", "`gig preset`"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("notice %q is missing %q", out, want)
+		}
+	}
+}
+
+func TestNoteLegacyConfig_SilentWhenAbsent(t *testing.T) {
+	gigtest.Missing(t)
+	project := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(project, []byte("project:\n  name: x\ndispatch:\n  mode: headless\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	gig.NoteLegacyConfig(&stderr, project)
+	gig.NoteLegacyConfig(&stderr, "")
+	if stderr.Len() != 0 {
+		t.Errorf("no legacy keys, yet stderr = %q", stderr.String())
+	}
+}
+
+func mustEval(t *testing.T, p string) string {
+	t.Helper()
+	got, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestTemplateLine_KeepsPlaceholdersReadable(t *testing.T) {
+	got := gig.TemplateLine([]string{"codex", "-m", "{model}", "-c", "model_reasoning_effort={effort}", "-n", "{dir}", "has space", "$HOME"})
+	want := `codex -m {model} -c model_reasoning_effort={effort} -n {dir} 'has space' '$HOME'`
+	if got != want {
+		t.Errorf("TemplateLine = %q, want %q", got, want)
+	}
+	if got := gig.TemplateLine(nil); got != "" {
+		t.Errorf("TemplateLine(nil) = %q, want empty", got)
+	}
+}

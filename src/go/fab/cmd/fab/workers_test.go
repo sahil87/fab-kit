@@ -1,57 +1,35 @@
 package main
 
 import (
-	"reflect"
+	"strings"
 	"testing"
 )
 
-func TestWithWorkersEnv(t *testing.T) {
-	command := "claude '/fab-new example'"
-	if got := withWorkersEnv(command, "ignored", false); got != command {
-		t.Errorf("omitted override changed command: %q", got)
-	}
-
-	got := withWorkersEnv(command, "co'dex; $(touch nope)", true)
-	want := "FAB_AGENT_WORKERS='co'\\''dex; $(touch nope)' " + command
-	if got != want {
-		t.Errorf("quoted command = %q, want %q", got, want)
-	}
-
-	if got := withWorkersEnv(command, "", true); got != "FAB_AGENT_WORKERS='' "+command {
-		t.Errorf("explicit empty override = %q", got)
+// --workers is a one-release no-op (F2 removes it): accepted everywhere it was,
+// it prints a notice and never reaches an environment or gig.
+func TestWorkersNotice(t *testing.T) {
+	var b strings.Builder
+	noteWorkersFlagIgnored(&b)
+	for _, want := range []string{"--workers has no effect", "gig preset"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("notice %q must contain %q", b.String(), want)
+		}
 	}
 }
 
-func TestEnvWithWorkers(t *testing.T) {
-	t.Run("replaces an inherited entry rather than duplicating it", func(t *testing.T) {
-		got := envWithWorkers([]string{"PATH=/bin", "FAB_AGENT_WORKERS=parent", "HOME=/root"}, "codex")
-		want := []string{"PATH=/bin", "HOME=/root", "FAB_AGENT_WORKERS=codex"}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("env = %#v, want %#v", got, want)
-		}
-	})
+func TestBatchWorkersFlagIsANoOp(t *testing.T) {
+	chdirBatchNewFixture(t, testBacklog)
+	t.Setenv("TMUX", "/tmp/tmux-fake/default,123,0")
+	batchSessionFake(t)
+	wtDir := t.TempDir()
+	capture := t.TempDir() + "/tmux-args"
+	stubBatchNewBinaries(t, "echo "+wtDir, `printf '%s\n' "$@" >> `+capture+`; exit 0`)
 
-	t.Run("appends when the parent carried no entry", func(t *testing.T) {
-		got := envWithWorkers([]string{"PATH=/bin"}, "codex")
-		want := []string{"PATH=/bin", "FAB_AGENT_WORKERS=codex"}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("env = %#v, want %#v", got, want)
-		}
-	})
-
-	t.Run("an explicit empty override still replaces the inherited value", func(t *testing.T) {
-		got := envWithWorkers([]string{"FAB_AGENT_WORKERS=parent"}, "")
-		want := []string{"FAB_AGENT_WORKERS="}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("env = %#v, want %#v", got, want)
-		}
-	})
-
-	t.Run("a variable that merely shares the prefix is preserved", func(t *testing.T) {
-		got := envWithWorkers([]string{"FAB_AGENT_WORKERS_EXTRA=keep"}, "codex")
-		want := []string{"FAB_AGENT_WORKERS_EXTRA=keep", "FAB_AGENT_WORKERS=codex"}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("env = %#v, want %#v", got, want)
-		}
-	})
+	_, stderr, err := runBatchNewCmd(t, "--workers", "co'dex; $(touch nope)", "90g5")
+	if err != nil {
+		t.Fatalf("batch new --workers must stay accepted: %v", err)
+	}
+	if !strings.Contains(stderr, "--workers has no effect") {
+		t.Errorf("stderr = %q, want the no-op notice", stderr)
+	}
 }
