@@ -19,8 +19,6 @@ metadata:
 - fab preflight (extended)
 - fab log (extended)
 - fab resolve (extended)
-- fab resolve-agent
-- fab agent (incl. presets / models delegation)
 - fab config (show / explain / set / unset / init / upgrade)
 - fab doctor
 - fab migrations-status
@@ -37,7 +35,7 @@ metadata:
 - fab batch
 - Common Error Messages
 
-The `fab pane` and `fab dispatch` families live in `_cli-fab-pane.md`.
+The `fab pane` and `fab dispatch` families (including `fab dispatch resolve`, the structured which-agent/which-rung query) live in `_cli-fab-pane.md`. Agents themselves — which CLI, model and effort plays a role, and starting one — are **gig's** (`gig who`, `gig start`, `gig run`, `gig preset`, `gig models`); fab has no agent launcher.
 
 ---
 
@@ -267,170 +265,11 @@ The token is exactly `(none)` — not `none` (a legal 4-char change ID, so it wo
 
 ---
 
-## fab resolve-agent
-
-> **Deprecated for skill dispatch.** Pipeline skills consume `fab agent <stage|role> -o yaml` (`_cli-fab.md` § fab agent), which exposes the same shared resolution as structured data. `fab resolve-agent` remains working with its frozen line protocol for out-of-band callers and muscle memory; retirement is a later post-window change.
-
-Pure query (no side effects) — asks **gig** which `{cli, model, effort}` plays a pipeline **stage**'s role (or a named role) and renders the legacy line projection. `fab resolve-agent` and `fab agent -o yaml` render projections of the same shared resolution.
-
-```
-fab resolve-agent <stage|role> [--alias] [--cli <name>] [--model <id>] [--effort <level>]
-```
-
-The positional argument is a pipeline stage (`intake`, `apply`, `review`, `hydrate`, `ship`, `review-pr`), a gig role (`session`, `worker`, `review`, `quick`, or any role a tool registered with gig), or one of the one-release aliases of fab's retired role names (`default`, `operator`, `doing`, `fast`, `hydrate`). Resolution is role-alias first, then stage, then pass-through: a name that is none of those goes to gig as a role name, and gig warns (`role "x" is not registered; resolving it as a worker`) and resolves it as a worker. The stage → gig role map is fixed fab policy (not overridable):
-
-| Stage | gig role |
-|-------|----------|
-| `intake` | `session` |
-| `apply`, `review-pr`, `hydrate` | `worker` |
-| `review` | `review` |
-| `ship` | `quick` |
-
-| Alias (one release) | gig role |
-|---------------------|----------|
-| `default`, `operator` | `session` |
-| `doing`, `hydrate` | `worker` |
-| `fast` | `quick` |
-
-**Which agent plays a role is gig's decision** — presets, hooks and repo files included. Change it with `gig preset` (and `gig hook`), not with fab config: `agent.session`, `agent.workers`, `agent.profiles`, `agent.preset`, `agent_presets`, `clis` and the `FAB_AGENT_*` variables are **no longer read** by any resolution or launch path (see § fab agent › Notices). fab runs `gig who <role> --json` in the current directory (the working directory the agent will run in) and echoes the answer **verbatim** — no validation against any CLI's accepted set (CLI neutrality). Read one structured resolution with `fab agent <stage|role> -o yaml`, the legacy line projection with `fab resolve-agent <stage|role>`.
-
-**Runs OUTSIDE a fab project** — only `dispatch.mode` comes from config (env > system > built-in default, no project tier); gig answers the rest from the current directory. See § fab agent.
-
-**Output** (a `model=` line always, then optional `effort=`, `provider=`, and `dispatch=` lines; byte-stable for the same answer):
-
-```
-model=<id>
-effort=<level>
-provider=<name>
-dispatch=<command>
-```
-
-- The `effort=` line is **omitted** when gig's answer has no effort; the `provider=` line is omitted when it has no CLI.
-- The `provider=<name>` line keeps its pre-2.31 name: the protocol is frozen byte-stable and the command is deprecated, so no `cli=` line is added. Its value is the resolved CLI name (what `fab agent -o yaml` calls `cli`).
-- An **empty model** emits an empty `model=` line — signals "inherit the session/orchestrator model". Callers omit the dispatch `model` param in that case.
-- `dispatch=` is derived from the resolved `dispatch.mode`, the CLI's capabilities **as gig reports them**, the resolved model, and `$TMUX`. Selection starts at the configured preference and descends only through `pane → native → headless`: pane requires `$TMUX` plus a gig `start` command; native requires `can.native` and a resolved model that is empty or maps to an Agent-tool alias; headless requires `can.run`. The line is **absent iff native resolves**; pane emits the quoted `start` command (gig's env as `NAME="$REF"` prefixes), and headless emits the quoted `run` command. Legacy line-protocol consumers branch on line presence and never execute its value; pipeline skills use the equivalent `dispatch:` key-presence rule from `_cli-fab.md` § fab agent instead. A CLI with no reachable rung is a non-zero actionable error naming the CLI and pointing at its gig definition (`gig clis show <cli>`).
-- **`dispatch.mode` (preference ceiling)** — a `pane | native | headless` config field, **default `native`**, **scope `both`** (settable once machine-wide in `~/.fab-kit/config.yaml`, where it outranks the project file). It is the one agent-related setting fab still owns. `pane` means “prefer watchable”: inside tmux a CLI with a `start` command resolves pane; outside tmux it descends to native when `can.native` is true and the resolved model is empty or maps to an Agent-tool alias, otherwise headless when `can.run`. `native` never ascends to pane and descends to headless when the CLI lacks native capability or a non-empty model has no native Agent-tool alias. An empty model keeps native's session-model inherit behavior. `headless` never ascends. Capability presence says **how** a rung runs, never **which** rung to prefer. No command substitutes for another.
-
-**`--alias` (Claude-Code Agent-tool adapter)**: when set, the `model=` line emits the Claude-Code **short alias** (`opus` / `sonnet` / `haiku` / `fable`) instead of a full versioned ID. This remains the adapter for legacy line-protocol callers; `fab agent -o yaml` exposes the same value natively as `model_alias`. The mapping is prefix-based (`claude-opus-` → `opus`, etc.), so dated variants like `claude-haiku-4-5-20251001` resolve to `haiku`; a model that already is an alias passes through as itself. The default (flag absent) is the resolved model verbatim. The `effort=`/`provider=` lines are unaffected by `--alias`. Empty / non-Claude models pass through verbatim — `--alias` is a best-effort adapter, not a Claude-only validator. The `dispatch=` line always embeds gig's argv verbatim, even under `--alias` — CLI dispatch never aliases.
-
-```
-$ fab resolve-agent apply
-model=sonnet
-effort=high
-provider=claude
-
-$ fab resolve-agent apply --alias         # a versioned ID is aliased only on the model= line
-model=sonnet
-effort=high
-provider=claude
-
-# a worker role that gig resolves to a non-native CLI (for example through a
-# `gig preset`) gets the dispatch= line (values illustrative; `gig who worker`
-# shows what your machine resolves):
-$ fab resolve-agent apply
-model=<codex-model-id>
-effort=high
-provider=codex
-dispatch=codex exec --dangerously-bypass-approvals-and-sandbox -m <codex-model-id> -c model_reasoning_effort=high
-```
-
-**Invocation-time overrides** — `--cli <name>`, `--model <id>`, `--effort <level>` are **forwarded to gig** (`gig who <role> --cli … --model … --effort …`) only when supplied, so gig applies them on top of its own precedence and re-derives the unnamed fields. Supplied-ness keys on cobra's `Flag.Changed`, so `--model=` explicitly clears the model and is forwarded as `--model=`.
-
-- **`--cli`** swaps the resolved CLI and **re-derives `dispatch=` from `dispatch.mode` plus the NAMED CLI's capabilities** — so the selected rung and emitted-line presence can differ from the stage's unoverridden result. That is a **query result, not an adapter move**: `fab dispatch start` takes no override flags and asks gig for the stage's role itself, so only a **gig** setting (`gig preset`, a repo `gig.yaml`, a hook) actually relocates a stage. An override-only `dispatch=` line is not actionable, and dispatching the stage natively with overridden model/effort works only when the overridden CLI/model has the native Agent-tool seam (see `_cli-fab-pane.md` § fab dispatch and `_preamble.md` § Per-Stage Model Resolution).
-- **An unknown `--cli` name** is gig's exit 1, surfaced as fab's error carrying gig's message (for example `unknown CLI "nope" (known: agy, claude, codex, kimi)`). It is a lookup failure, not validation of any command's content.
-- gig's warnings (stderr text and the envelope's `warnings[]`) pass through to fab's stderr.
-
-**No validation — verbatim pass-through**: `fab resolve-agent` does NOT validate the CLI, model, or effort against any CLI's accepted set. A misconfigured pair (e.g. Sonnet + `xhigh`) is NOT corrected by fab; it surfaces as a dispatch-time error in the harness.
-
-**Effort is advisory on the NATIVE arm.** The resolved `effort=` is only reliably honored where it rides a composed CLI command (`fab dispatch` headless/pane). On native Agent-tool dispatch it can only be injected as a prompt instruction, and the session-level effort dominates — a known Claude Code limitation (GitHub issues #64033/#39220). Model differentiation works on both arms; treat a per-role effort as binding on the CLI arms and advisory on the native one.
-
-**gig not installed**: every role resolves to the built-in Claude Code fallback (empty model and effort → `model=` is empty, the inherit signal), after one notice (§ fab agent › Notices).
-
-**Exit code**: non-zero only on a real error — an unreadable/malformed config, gig's own error (an unknown CLI, an undefined preset), or a role whose CLI has no reachable dispatch rung. A role resolving to a default is success (exit 0).
-
----
-
-## fab agent
-
-```
-fab agent [role|stage] [--cli <name>] [--model <id>] [--effort <level>] [--preset <name>] [--headless] [-t|--template] [-o yaml] [--workers <cli>] [-p|--print] [--repo <path>] [-- <agent-args>...]
-```
-
-Start (or `--print`) the agent that **gig** chooses for a role or stage. gig is the one tool that answers "which agent CLI, model and effort plays this role here, and how do I start it"; fab maps its own vocabulary onto gig's roles and launches what gig returns. The selector grammar, stage → role map and aliases are those of § fab resolve-agent: a bare `fab agent` is the `session` role, a stage name maps through the fixed map, the one-release aliases (`default`, `operator`, `doing`, `fast`, `hydrate`) map to their gig roles, and any other name passes through to gig (which warns and resolves an unregistered role as a worker). Nothing is rejected as an "unknown selector" by fab.
-
-Addressing forms:
-
-- **Selector-addressed** (`[role|stage]`) — `gig who <role> --json`, with `--cli`/`--model`/`--effort`/`--preset` forwarded when supplied.
-- **Bare `--cli <name>`** (no selector) — resolves the `session` role on that CLI: `gig who session --cli <name>`. gig re-derives the session's model and effort from the CLI's own fills. (The earlier "flags only, bypass the fills" behavior is gone.) `kind: cli` in `-o yaml`.
-
-Common to all forms:
-
-- **Default (exec)**: replaces this process with `gig start <role> [--preset P] [--cli C] [--model M] [--effort E] [-- <agent-args>...]` — gig owns argv, env and the agent's own exec. The working directory is `--repo` when given, else the current directory. **No TTY guard** — exec-and-let-the-agent-CLI-handle-it. `fab agent` starts the session agent right here; `fab agent worker` starts the agent that plays the worker role.
-- **`--headless` (exec)**: replaces this process with `gig run <role> …` with stdin inherited — the prompt comes from fab's stdin. (Exec of a headless command used to be a usage error.)
-- **`-p, --print`**: prints gig's `start` command (`run` with `--headless`) as one shell-quoted line: `result.env` as `NAME="$REF"` prefixes, each argv element quoted when needed, then each passthrough argument quoted. `-p` is a pure shorthand.
-- **`-t, --template`**: prints the CLI's **unsubstituted** command from `gig clis show <cli> --json` (placeholders such as `{model}` intact, shell-joined). Implies print. Combines with any selector, `--cli`, and `--headless` (they pick `start` or `run`). `--model`/`--effort` are rejected with a usage error — they feed a substitution `-t` skips. An error when gig cannot show the definition. Kept for one release.
-- **`-o, --output yaml`**: prints the full resolution as structured YAML. The 2.31.1 key set and order are kept (HexoKit reads `command` and `skill_prefix`; pipeline skills read `cli`, `model`, `model_alias`, `effort` and the presence of `dispatch:`); values come from gig's envelope:
-
-  | Key | Semantics |
-  |-----|-----------|
-  | `selector` | What was typed (the gig role name for a bare `fab agent`); empty for a bare-CLI invocation. |
-  | `kind` | `role`, `stage`, or `cli`. A name that is both (`review`, `hydrate`) reports `role`. |
-  | `role` | The **gig** role asked for (`session`, `worker`, `review`, `quick`, …). |
-  | `cli` | Resolved CLI name. |
-  | `provider` | **Deprecated duplicate of `cli`** — the same value, emitted right after it for one minor release; read `cli`. |
-  | `model` | gig's resolved model (empty when the CLI's own default applies). |
-  | `effort` | gig's resolved effort; empty when inherited or unsupported. |
-  | `command` | The `--print` line: gig's quoted `start` command (`run` with `--headless`), env prefixes and passthrough included. |
-  | `model_alias` | Agent-tool short alias for a Claude model — a versioned ID mapped to its family, or an alias (`opus`/`sonnet`/`haiku`/`fable`) as itself; empty for non-Claude IDs. A non-empty model with an empty alias cannot resolve native and descends to a CLI rung; an empty alias on the native arm therefore means empty model → inherit. |
-  | `template` | The unsubstituted `start`/`run` argv from `gig clis show`, shell-joined; empty when that call fails. |
-  | `fill_mode` | Always `template` (gig definitions are placeholder templates). |
-  | `source` | Nested `cli` (followed by a deprecated duplicate `provider`), `model` and `effort`: the first gig answer layer (`flag`, `hook`, `config`, `repo`, `preset`, `cli`) whose `set` names that field; empty when none does. |
-  | `preset` | The preset gig applied — **omitted when gig applied none**. Sits right after `source`. |
-  | `dispatch` | Omitted exactly when the native rung is selected; otherwise contains labelled `rung: pane\|headless` and its quoted `command`, followed by `reason` with the semicolon-joined descent causes when any rung was skipped. |
-  | `skill_prefix` | Explicit-skill-invocation prefix for the resolved CLI, as gig's CLI definition reports it (the shipped `codex` uses `$`, the others `/`); `fab batch` uses the same value for its worker prompt. Always present and always the last key. Skill consumers compose `<skill_prefix><skill>[ <args>]`; `_cli-agents.md` § Skill Prompts owns receiver selection and quoting. |
-
-  YAML output alone derives dispatch. It implies print, accepts only `yaml`, and is mutually exclusive with `--print` and `-t`.
-- **`--provider <name>` (deprecated, hidden)**: the pre-2.31 spelling of `--cli`, kept for one minor release. It behaves exactly as `--cli` and prints `--provider is deprecated, use --cli` on stderr; supplying both flags with different values is a usage error.
-- **`--model` / `--effort`**: forwarded to gig verbatim when supplied (cobra's `Flag.Changed`), so an explicitly empty `--model=` is forwarded as `--model=`; fab applies no validation, enum or pair correction.
-- **`--preset <name>`**: forwarded verbatim as `gig who … --preset <name>` (`none` is no longer special). An undefined name is gig's exit 1, surfaced as fab's error. It is no longer an error alongside a bare `--cli`.
-- **`--repo <path>`**: the working directory of every gig call and of the exec (gig's `{dir}` and its repo `gig.yaml` lookup follow it) — the fetch-another-repo's-command use case. `dispatch.mode` is read from that repo's config.
-- **`--workers <cli>`**: accepted for one release and **ignored**: it prints ``fab: --workers has no effect — gig now chooses agents; use `gig preset` to set them`` and sets nothing. `gig preset` replaces it.
-
-**Passthrough args (`-- <agent-args>...`)**: everything after `--` is forwarded to the launched agent CLI — `fab agent -- --resume` execs `gig start session -- --resume`, and `fab agent worker -- -p "two words"` does the same on the worker role. The split is cobra's `ArgsLenAtDash()` — the arg BEFORE the dash is still the role, and arity is validated on that half only (`fab agent a b -- x` errors; so does `fab agent a b`, with a hint pointing at the `--` form). Flags after the dash belong to the agent CLI, never to fab. In the print sinks each token is **shell-quoted** (single quotes), because the composed line is meant to be executed by a shell — that keeps `-p "two words"` one argument and makes a token containing `$(…)`, `;` or `>` inert data. An invocation with no `--` adds nothing.
-
-**gig not installed.** Every role resolves to a built-in Claude Code fallback — no model, no effort: start `claude --permission-mode bypassPermissions -n <basename of the directory>`, run `claude -p --permission-mode bypassPermissions` (prompt on stdin), native-capable, skill prefix `/`. fab prints exactly one notice per process on stderr — `fab: gig is not installed; every agent role falls back to Claude Code with its default model (install gig to choose agents per role)` — and then execs the fallback command directly (through `sh -c`, passthrough appended) or prints it. Install gig to choose agents per role.
-
-**Notices.** Old keys are ignored, not errors. When `agent.*`, `agent_presets`, `clis` appear in the project config, in `~/.fab-kit/config.yaml` or in the environment (`FAB_AGENT_*`, including `FAB_AGENT_PRESET`, which is **not** forwarded to gig), fab prints once per process ``fab: agent.*, agent_presets and clis in <where> are ignored — gig now chooses agents; use `gig preset` to set them`` and carries on (exit 0). `fab config` still parses and lists those keys until they are removed.
-
-**Runs OUTSIDE a fab project.** `fab agent` is a **config-only** command — it asks gig for an agent and launches it; it never reads or writes change state. So when no `fab/` directory exists anywhere up the tree it does **not** fail closed: gig answers from the current directory, and only `dispatch.mode` degrades to the project-free cascade, `env > system (~/.fab-kit/config.yaml) > built-in defaults`. That is what makes `fab agent` usable as a plain session launcher from anywhere. `fab resolve-agent` and `fab config show` degrade the same way. System-targeted config writers (`init/set/unset/upgrade --system`) are repo-free too; bare/project writes and `upgrade --all` still require a fab root.
-
-**Errors.** A gig failure (exit 1 — an unknown CLI, an undefined preset, a bad definition) is fab's error carrying gig's `error.message`; a `schema` other than `1`, or output that is not a schema 1 envelope, is an operational error naming the gig version problem. A resolved CLI whose gig definition has no command for the requested form (`start`, or `run` with `--headless`) errors pointing at `gig clis show <cli>`.
-
-The procedural knowledge for *using* the composed command — opening it in a tmux window, delivering a prompt reliably, peeking, awaiting — plus the per-CLI invocation grammar and model-discovery recipes live in the `_cli-agents` helper (`helpers: [_cli-agents]`).
-
-### fab agent presets
-
-```
-fab agent presets [--json] [--repo <path>]
-```
-
-Agent presets live in **gig** now. This command prints ``fab: agent presets now live in gig — use `gig preset ls` `` on stderr, then runs `gig preset ls [--json]` with stdout, stderr and the exit code passed through; `--repo` is the working directory of the call. With `--json` the document is **gig's schema 1 envelope** (`{"schema": 1, "result": [...]}`), not fab's former array — consumers that read the old array shape read gig directly instead. With gig not installed it says so and exits non-zero (there is nothing to list). Choose and edit presets with `gig preset`.
-
-### fab agent models
-
-```
-fab agent models [cli] [--json] [--repo <path>]
-```
-
-Model discovery lives in **gig** now. This command prints ``fab: model discovery now lives in gig — use `gig models` `` on stderr, then runs `gig models [cli] [--json]` with stdout, stderr and the exit code passed through (`--json` is gig's envelope); `--repo` is the working directory of the call. With gig not installed it says so and exits non-zero. Use `gig models [cli]` directly for the models and efforts each CLI offers.
-
----
-
 ## fab config
 
 `config` is a six-verb command group: `show`/`explain` inspect, `set`/`unset` surgically modify, and `init`/`upgrade` own whole-file lifecycle.
 
-> **Agent keys are inert.** `agent.session`, `agent.workers`, `agent.profiles`, `agent.preset`, `agent_presets` and `clis` still parse, list and round-trip through these verbs, but no resolution or launch path reads them: gig chooses agents (`gig preset`; § fab agent › Notices). `dispatch.*` is unaffected.
+> **The agent keys are gone.** `agent.session`, `agent.workers`, `agent.profiles`, `agent.preset`, `agent_presets`, `clis` and the pre-2.31 `providers` are retired — these verbs reject them as unknown keys, and `fab config upgrade` deletes any that a file still carries. gig chooses agents (`gig preset`); the one agent-related setting fab keeps is `dispatch.*`.
 
 ```
 fab config explain [key]      # registry documentation; --json for field rows
@@ -438,9 +277,9 @@ fab config show [key]         # effective config; --origin adds provenance, --js
 fab config set <key> <value>  # set one project override; --system targets user config
 fab config unset <key>        # restore inheritance; --system targets user config
 fab config init               # generate fab/project/config.yaml from the registry (--print previews, --force overwrites)
-fab config init --system      # write ~/.fab-kit/config.yaml scaffold (same --print/--force)
+fab config init --system      # write ~/.config/fab-kit/config.yaml scaffold (same --print/--force)
 fab config upgrade            # reconcile fab/project/config.yaml (repo required; --project is explicit)
-fab config upgrade --system   # reconcile ~/.fab-kit/config.yaml (works outside a repo)
+fab config upgrade --system   # reconcile ~/.config/fab-kit/config.yaml, moving it from ~/.fab-kit/ first (works outside a repo)
 fab config upgrade --all      # reconcile both layers (repo required); --check probes either for drift
 ```
 
@@ -456,15 +295,14 @@ fab config explain <key>      # owning rendered segment only
 
 Accepts at most one dotted key. A keyed query resolves rows rendered inside a shared segment to that owning segment; keyed `--json` returns the matching owning row(s) in the same array shape. Unknown keys fail non-zero naming the key. `reference` remains an invisible Cobra alias so historical pointers keep working. Runs from any directory — it reads no project config and depends on no environment state.
 
-**Generated from a per-field metadata table, not hand-written**: the reference is generated by walking an ordered **per-field metadata table** (`internal/configref`) — each row carries the field's canonical `default`, expected YAML value kind, `description`, `scope` (`project`/`system`/`both`), `advertise` flag, and `renamed_from` carry-forward. Every default that has a canonical Go symbol is sourced from that symbol (`agent.DefaultInteractiveCommand`, the default role profiles via `agent.DefaultProfile`/`agent.RoleNames`, the pipeline stage names via `agent.StageNames`), so there is no second copy of those values and the shown defaults **cannot drift**. A field's `default` is the canonical built-in default, not the value the reference shows as an example: `source_paths`/`test_paths` render an example but their binary default is empty. The generated reference this command prints IS the deployed schema.
+**Generated from a per-field metadata table, not hand-written**: the reference is generated by walking an ordered **per-field metadata table** (`internal/configref`) — each row carries the field's canonical `default`, expected YAML value kind, `description`, `scope` (`project`/`system`/`both`), `advertise` flag, and `renamed_from` carry-forward. Every default that has a canonical Go symbol is sourced from that symbol (the `dispatch.*` defaults from the embedded `defaults.yaml`, the pipeline stage names via `agent.StageNames`), so there is no second copy of those values and the shown defaults **cannot drift**. A field's `default` is the canonical built-in default, not the value the reference shows as an example: `source_paths`/`test_paths` render an example but their binary default is empty. The generated reference this command prints IS the deployed schema.
 
 **`--json`**: emits the same public field table as a flat, deterministic JSON array (table/rendering order) — per-field objects `{key, default, description, scope, advertise, renamed_from}` with `renamed_from` omitted when empty. Expected kind remains an internal validation signal, so this established JSON wire shape is unchanged. Both renderings are pure and byte-stable; the JSON key set is guarded against drift from the YAML reference's documented keys.
 
-**Full schema coverage**: covers BOTH the binary-consumed keys (modeled on the `Config` struct) AND the skill-consumed keys (read by markdown skills, invisible to Go reflection) — `project.*`, `source_paths`, `test_paths`, `true_impact_exclude`, `checklist.extra_categories`, `clis.*` (`interactive_command`/`headless_command`/`native`/`profiles.<role>.{model,effort}`), `agent.session`, `agent.workers`, `agent.profiles.*` (`cli`/`model`/`effort`), `dispatch.mode` + `dispatch.column_width` + `dispatch.min_cols` + `dispatch.min_rows` + `dispatch.reap_done`, `stage_hooks.*`. (The retired `review_tools` block was retired outright in 2.29.0 with no destination — fab no longer requests reviews, so there is no knob to configure; `agent.spawn_command` moved to `clis.claude.interactive_command`; `branch_prefix` was retired outright in 2.20.0 with no destination — `fab batch switch` names branches by the change folder name; `fab_version` moved OUT of config.yaml to the plain-text sibling `fab/.fab-version` in 2.15.0 and is no longer a config-file key.) Baseline keys appear live with example values (including the CLI capability grammars and the two `agent:` depth knobs); the opt-in override blocks (`agent.profiles`, `stage_hooks`) appear commented-out with fab-kit's built-in defaults shown, so uncommenting is opting in. **The reference is the FULL schema; a project's managed fence is slimmer** — `agent.profiles` and `clis` are `advertise: false` as of 2.17.0, so they are documented here but no longer scaffolded into every repo (see § fab config upgrade).
+**Full schema coverage**: covers BOTH the binary-consumed keys (modeled on the `Config` struct) AND the skill-consumed keys (read by markdown skills, invisible to Go reflection) — `project.*`, `source_paths`, `test_paths`, `true_impact_exclude`, `checklist.extra_categories`, `dispatch.mode` + `dispatch.column_width` + `dispatch.min_cols` + `dispatch.min_rows` + `dispatch.reap_done`, `stage_hooks.*`. (The agent keys — `agent.*`, `agent_presets`, `clis` — were retired when gig took over agent choice; `review_tools` was retired outright in 2.29.0 with no destination — fab no longer requests reviews; `branch_prefix` was retired outright in 2.20.0 — `fab batch switch` names branches by the change folder name; `fab_version` moved OUT of config.yaml to the plain-text sibling `fab/.fab-version` in 2.15.0.) Baseline keys appear live with example values; the opt-in override block `stage_hooks` appears commented-out, so uncommenting is opting in. **The reference is the FULL schema; a project's managed fence is slimmer** — some rows are `advertise: false`, documented here but not scaffolded into every repo (see § fab config upgrade).
 
-The `clis:` block documents fab-kit's **four built-in CLIs** — `claude` (the default), `codex`, `agy`, and `kimi` — each carrying its independent launch capabilities plus per-role fills in the binary (`internal/agent`'s built-in CLI table), — data the `fab config explain` reference still renders, **but no launch or resolution path reads it any more**: gig ships its own definitions of these CLIs (`gig clis show <name>`) and chooses which one plays a role (`gig preset`), so `clis:` blocks, depth knobs and `agent.profiles` are inert (§ fab agent › Notices). The rest of this paragraph describes the shipped grammar as a reference for what gig's definitions carry, not as configuration. Claude ships `interactive_command`, `native: true`, and the stdin-driven `headless_command` `claude -p --permission-mode bypassPermissions --model {model} --effort {effort}`; codex, agy, and kimi ship both command fields and no native capability. Presence describes how each rung runs and never selects `dispatch.mode`: under the default `native`, claude resolves native while the non-claude built-ins descend to headless. agy's pane command is `agy --dangerously-skip-permissions --model {model}`. Its fresh-workspace trust prompt is an ordinary readiness-gate judgment round; the answer is remembered for the exact workspace path, and an operator may pre-seed that exact path in `trustedWorkspaces` in `~/.gemini/antigravity-cli/settings.json` (fab does not write the trust store). Backlog `[agik]` retains the live open → ready → deliver verification after the current agy quota resets. kimi's equivalent probe closed on 2026-08-10: its `Trust this folder?` wall is one readiness-gate judgment round (remembered per folder) and its side-bordered input box verifies under delivery's box-drawing-tolerant echo check. Claude's and codex's fill maps are exhaustive (all six roles — codex's deliberately runs its author and critic roles on different models); agy's is **sparse** — a role it omits resolves agy's `default` entry. `kimi` ships **no fills at all**, deliberately: its `-m` takes a *user-config* model alias rather than a vendor catalog ID, so a pinned value would break non-managed installs; the empty `{model}` drops the `-m` token pair and kimi falls back to the user's own `default_model`. Non-claude fills are **refreshed at kit-release cadence** and pass through unvalidated; pin a newer model, or give `kimi` per-role differentiation, in a `gig preset` (the retired `clis.<name>.profiles.<role>.model` key is inert). The non-claude blocks render **commented** because they merely restate built-in defaults — a commented block registers no project override, and a gig-defined CLI is inert until a gig role resolves to it or a flag names it. All four ship a deliberate full-auto posture because unattended stage workers cannot answer approval prompts: claude carries `--permission-mode bypassPermissions`, codex `--dangerously-bypass-approvals-and-sandbox` on both its forms, agy `--dangerously-skip-permissions` on both forms, and kimi `--auto` on its **interactive** command only — its headless form carries no approval flag at all, because `kimi -p` already auto-approves tools and *errors* when combined with `--yolo`/`--auto`. Override the corresponding CLI definition in gig to restore approvals. Two grammar specifics are load-bearing: agy's commands carry no `{effort}` placeholder (its model IDs *embed* the reasoning level, e.g. `gemini-3.1-pro-high`, so its fills carry no effort either), and both agy's and kimi's `headless_command`s **nest a shell** — `sh -c '<cli> … -p "$(cat)"'` — because each CLI takes the prompt as the `-p` ARGUMENT and ignores stdin, while POSIX expands `$(cat)` before `fab dispatch`'s stdin redirect applies. fab's dispatch, pane, operator, and batch launches run CLI commands under the user's interactive shell (`${SHELL:-/bin/sh} -i -c '…'`, so rc-exported auth tokens and PATH are present — `_cli-fab-pane.md` § Interactive-shell launch); hand-wrapping a command that way in config is unnecessary.
 
-**Output**: byte-stable for a given binary version (same convention as `fab resolve` / `fab resolve-agent`). The emitted document round-trips — its live keys parse cleanly back into `Config`.
+**Output**: byte-stable for a given binary version (same convention as `fab resolve`). The emitted document round-trips — its live keys parse cleanly back into `Config`.
 
 **Exit code**: 0 on success. Unknown keys fail operationally; more than one positional argument is a usage error. Writes no file.
 
@@ -473,44 +311,43 @@ The `clis:` block documents fab-kit's **four built-in CLIs** — `claude` (the d
 `fab config show` and `show --origin` display the **effective** config after resolving the four-tier cascade the loader (`internal/config.LoadPath`) applies to *every* config read:
 
 1. **environment** — YAML-valued variables derived generically from registry keys (highest precedence)
-2. **system** — `~/.fab-kit/config.yaml` (user-global, all repos on the machine)
+2. **system** — `~/.config/fab-kit/config.yaml` (user-global, all repos on the machine; a fixed root that does not honor `$XDG_CONFIG_HOME`). For one more release the loader reads the old `~/.fab-kit/config.yaml` when the new file is absent, saying so once per process; when both exist it reads only the new file and says the old one is ignored. `fab config upgrade --system` moves the old file. `fab config show --origin` reports the path actually read
 3. **project** — `fab/project/config.yaml`
 4. **built-in defaults** — the Go tables in the binary
 
 **The system tier outranks the project file**, so a personal machine-wide preference beats a repo's committed suggestion. Scope enforcement is what makes that safe: only preference-class fields (`scope: system`/`both`) are honored in the system file at all, so a semantics-class key (`source_paths`, `test_paths`, `stage_hooks`, …) is untouched by the order and the repo stays reproducible for teammates and CI.
 
-Tiers merge **per leaf**: maps merge per-key (the `agent.profiles` precedent), lists replace (never concatenate), scalars replace, and each leaf takes the value of the highest tier that defines it **non-empty**. An **empty leaf — `null`, `""`, `[]`, `{}` — falls through** to the tier below instead of shadowing it, at every tier including the environment; there is no explicit-null override. `false` and `0` are real values and are never skipped (a `dispatch.reap_done: false` resolves `false`). Environment names are mechanically `FAB_` + the uppercase dotted registry key with `.` replaced by `_`; values are parsed as YAML, so scalars, lists, and maps retain config types. The loader walks only the ordered registry keys, honors only `scope: system`/`both`, treats an empty value as unset, and fails open: a malformed value or project-scoped override emits a `fab: warning:` on stderr and is skipped; unrelated/unknown `FAB_*` variables are never scanned. `FAB_AGENT_WORKERS` and `FAB_AGENT_SESSION` were the advertised variables, but since gig chooses agents they are **inert** (fab ignores them with a notice — § fab agent › Notices); similarly named `FAB_AGENTS` is unrelated and has no config meaning. The file-layer behavior is otherwise unchanged: an absent or malformed/unreadable system file is skipped (with a warning for malformed/unreadable), while a malformed *project* file still errors. Warnings never change stdout contracts or exit codes.
+Tiers merge **per leaf**: maps merge per-key, lists replace (never concatenate), scalars replace, and each leaf takes the value of the highest tier that defines it **non-empty**. An **empty leaf — `null`, `""`, `[]`, `{}` — falls through** to the tier below instead of shadowing it, at every tier including the environment; there is no explicit-null override. `false` and `0` are real values and are never skipped (a `dispatch.reap_done: false` resolves `false`). Environment names are mechanically `FAB_` + the uppercase dotted registry key with `.` replaced by `_`; values are parsed as YAML, so scalars, lists, and maps retain config types. The loader walks only the ordered registry keys, honors only `scope: system`/`both`, treats an empty value as unset, and fails open: a malformed value or project-scoped override emits a `fab: warning:` on stderr and is skipped; unrelated/unknown `FAB_*` variables are never scanned. The retired `FAB_AGENT_*`, `FAB_CLIS` and `FAB_PROVIDERS` variables are no longer read (fab says once per process that they are ignored and that `gig preset` replaces them); the similarly named `FAB_AGENTS` is unrelated and has no config meaning. The file-layer behavior is otherwise unchanged: an absent or malformed/unreadable system file is skipped (with a warning for malformed/unreadable), while a malformed *project* file still errors. Warnings never change stdout contracts or exit codes.
 
 ### fab config show `[key] [--origin] [--json]`
 
-Pure query (no file writes) for the current repo. Config resolves over a four-tier cascade — environment > system `~/.fab-kit/config.yaml` > project > built-in defaults — with per-leaf deep merge and empty-skip (an empty value never overrides a set one).
+Pure query (no file writes) for the current repo. Config resolves over a four-tier cascade — environment > system `~/.config/fab-kit/config.yaml` > project > built-in defaults — with per-leaf deep merge and empty-skip (an empty value never overrides a set one).
 
 | Mode | Output |
 |------|--------|
 | `fab config show` | Fully composed environment-over-system-over-project-over-built-in-defaults config as YAML |
-| `fab config show --origin` | Effective values including defaults, WINNER only — one line per leaf with origin `$ENV_VARIABLE` / `system path` / `project path` / `default`; map fields (`agent.profiles`, `clis`) drill down per key |
+| `fab config show --origin` | Effective values including defaults, WINNER only — one line per leaf with origin `$ENV_VARIABLE` / `system path` / `project path` / `default`; map fields (`dispatch`, `stage_hooks`) drill down per key |
 | `fab config show <key>` | Effective value including the built-in default; scalar/list values are raw, map values are YAML subtrees |
 | `fab config show <key> --origin` | The key's FULL STACK — one line per tier that defines it, highest first, as `key = value  # <tier> <label>  (effective\|shadowed)`; a map-valued key drills down per leaf, each leaf listing its own tiers |
 | `fab config show --json` | The composed config as ONE JSON object, typed values |
 | `fab config show <key> --json` | The key's effective value as one JSON value (string, number, bool, array, object, or `null`) |
-| `fab config show <old key>` (`providers…`, `agent.profiles.<role>.provider`; with or without `--origin`/`--json`) | Answers for the canonical key (`clis…`, `….cli`) — stdout identical to the canonical key's — and prints `fab: note: <old> is the deprecated spelling of <new>` on stderr only. Deprecation window; see § fab config set / unset › Pre-2.31 spellings |
 | `fab config show --origin --json` | JSON array of leaf rows, WINNER only — the same leaves and order as the text form |
 | `fab config show <key> --origin --json` | JSON array of leaf rows forming the key's full stack, winner first (a map-valued key drills down per leaf) |
 
 ```
 fab config show                        # fully composed effective config as YAML
 fab config show --origin               # each field: value + origin ($ENV_VARIABLE / system path / project path / default)
-fab config show agent.workers          # one effective value
-fab config show agent.workers --origin # every tier that defines it, winner first
+fab config show dispatch.mode          # one effective value
+fab config show dispatch.mode --origin # every tier that defines it, winner first
 fab config show --origin --json        # machine-readable provenance, one typed row per leaf
 ```
 
 The keyed `--origin` listing is the answer to "why is my override not taking effect" — a shadowed tier is printed rather than inferred:
 
 ```
-agent.workers = codex    # env $FAB_AGENT_WORKERS  (effective)
-agent.workers = kimi3    # system /home/u/.fab-kit/config.yaml  (shadowed)
-agent.workers = claude   # default  (shadowed)
+dispatch.mode = pane      # env $FAB_DISPATCH_MODE  (effective)
+dispatch.mode = headless  # system /home/u/.config/fab-kit/config.yaml  (shadowed)
+dispatch.mode = native    # default  (shadowed)
 ```
 
 Accepts at most one known dotted key; unknown keys fail non-zero naming the key (nothing is printed to stdout). Works with or without a fab repo: outside a project it degrades to the project-free tiers (environment > system > built-in defaults) instead of failing. Writes no file. Bare output is the fully composed YAML view; `--origin` changes presentation by adding provenance, not composition.
@@ -519,10 +356,10 @@ Accepts at most one known dotted key; unknown keys fail non-zero naming the key 
 
 ```json
 {
-  "key": "agent.workers",
-  "value": "codex",
+  "key": "dispatch.mode",
+  "value": "pane",
   "origin": "env",
-  "origin_detail": "FAB_AGENT_WORKERS",
+  "origin_detail": "FAB_DISPATCH_MODE",
   "status": "effective"
 }
 ```
@@ -532,23 +369,21 @@ Accepts at most one known dotted key; unknown keys fail non-zero naming the key 
 | `key` | Dotted leaf key |
 | `value` | The leaf's value, typed (string / number / bool / array / `null`) |
 | `origin` | The tier supplying the row: exactly one of `default`, `env`, `system`, `project` |
-| `origin_detail` | The environment variable NAME without `$` (a leaf under a map-valued env row names the registry-row variable, e.g. `FAB_AGENT_PROFILES`), the absolute file path for `system`/`project`, or `""` for `default`. Always present |
+| `origin_detail` | The environment variable NAME without `$` (a leaf under a map-valued env row names the registry-row variable, e.g. `FAB_STAGE_HOOKS`), the absolute file path for `system`/`project`, or `""` for `default`. Always present |
 | `status` | `effective` or `shadowed`. Every row of the winner-only form is `effective`; in the keyed full-stack form the first row per leaf is `effective` (the winner) and the rest `shadowed` |
-| `derived_from` | **Optional** — see below; omitted otherwise |
 
 The keyed full-stack form lists, per leaf, one row per defining tier, winner first:
 
 ```json
 [
-  {"key": "agent.workers", "value": "codex",  "origin": "env",     "origin_detail": "FAB_AGENT_WORKERS",          "status": "effective"},
-  {"key": "agent.workers", "value": "agy",    "origin": "system",  "origin_detail": "/home/u/.fab-kit/config.yaml", "status": "shadowed"},
-  {"key": "agent.workers", "value": "claude", "origin": "default", "origin_detail": "",                           "status": "shadowed"}
+  {"key": "dispatch.mode", "value": "pane",     "origin": "env",     "origin_detail": "FAB_DISPATCH_MODE",                   "status": "effective"},
+  {"key": "dispatch.mode", "value": "headless", "origin": "system",  "origin_detail": "/home/u/.config/fab-kit/config.yaml", "status": "shadowed"},
+  {"key": "dispatch.mode", "value": "native",   "origin": "default", "origin_detail": "",                                   "status": "shadowed"}
 ]
 ```
 
 Edge cases mirror the text form: a key no tier defines prints `[]`; a descendant whose ancestor a higher tier replaces with a non-map prints exactly one row — the requested key, `value: null`, the replacing tier's `origin`/`origin_detail`, `status: effective`.
 
-**`derived_from`** (the agent keys it describes are inert since gig chooses agents — § fab agent › Notices): the `agent.profiles.<role>.{cli,model,effort}` rows of the `default` tier are not literal built-ins — they are derived from the live config (the role's CLI comes from the `agent.session`/`agent.workers` knob; its model/effort from that CLI's fills). So `origin: default` alone would hide why a role's CLI is `agy`. Such a row carries `derived_from: {key, origin, origin_detail}` naming the determining config leaf and THAT leaf's own winning tier — present **only when that tier is `env`, `system`, or `project`**. A CLI row therefore carries it when `agent.workers`/`agent.session` is set by a user tier (`key` is the knob); a model/effort row carries it only when the CLI-fill leaf itself (e.g. `clis.agy.profiles.doing.model`) is set by a user tier. A built-in fill is never attributed, even when a user knob selected that CLI — read the CLI row's `derived_from` for that. Omitted when the determining leaf is built-in or defined by no tier, and never present on a row won by `env`/`system`/`project` (those are literal user values). It rides the JSON rows only; the text `--origin` form still prints `# default` for these rows.
 
 ### fab config set / unset
 
@@ -559,9 +394,9 @@ fab config unset <key> [--system]
 
 Both route through `internal/configupgrade`'s comment-preserving path splicer and atomic writer; neither marshals the whole document. `set` accepts only documented **scalar leaves** and a single-line, comment-free YAML scalar value (`string`, `bool`, `int`, or `float`). It refuses structural map keys, collection-valued leaves, collection/null values, multiline input, and YAML comments with an explicit manual-edit remedy. Model keys accept the reserved `tool-default` value as an ordinary non-empty override. An **EMPTY value is refused** as well, naming `fab config unset` as the verb that was meant: an empty leaf falls through to the next tier and can never be effective, so writing one is never what a user wants. For a key ending in `.model`, that refusal also names `fab config set <key> tool-default` as the way to request the tool's own default model; other keys keep the unset-only guidance. The test is applied to the **parsed** value, not to the argument string, so the quoted-empty spellings (`''`, `""`) and an explicit `null` are refused alongside a blank or whitespace-only argument. Fence-only deep fields materialize every ancestor from the registry renderer before the scalar is inserted; opaque CLI names remain supported through quoted YAML mapping keys.
 
-A `set` whose key a **higher tier already defines** still writes and still exits 0, but prints a `fab: warning:` on stderr naming the tier that wins (`fab: warning: agent.workers is shadowed by env $FAB_AGENT_WORKERS — the written value is not in effect`). Writing `--system` over a project-file value is NOT shadowed — the system tier outranks it.
+A `set` whose key a **higher tier already defines** still writes and still exits 0, but prints a `fab: warning:` on stderr naming the tier that wins (`fab: warning: dispatch.mode is shadowed by env $FAB_DISPATCH_MODE — the written value is not in effect`). Writing `--system` over a project-file value is NOT shadowed — the system tier outranks it.
 
-`unset` stays kind-ungated so it can repair any current value shape, removes only the live override, and lets the fence advertise the field again. Unsetting a known absent key exits 0 with a notice that names the tier where the key IS live and the command that would remove it (`live in system ~/.fab-kit/config.yaml — use: fab config unset agent.workers --system`; for an environment tier it says so and notes that `unset` cannot remove a variable). A key supplied only by the built-in default gets the bare no-op notice. The shared value parser remains collection-aware (flow or block style) solely because environment overlays accept lists and maps; that broader ENV contract does not widen `set`. Relative to the pre-2.17.3 env layer, four degenerate spellings now warn-and-skip instead of resolving to surprising values: whitespace-only, comment-only, multi-document, and bare-date (`!!timestamp`) env values are rejected per-variable, fail-open.
+`unset` stays kind-ungated so it can repair any current value shape, removes only the live override, and lets the fence advertise the field again. Unsetting a known absent key exits 0 with a notice that names the tier where the key IS live and the command that would remove it (`live in system ~/.config/fab-kit/config.yaml — use: fab config unset dispatch.mode --system`; for an environment tier it says so and notes that `unset` cannot remove a variable). A key supplied only by the built-in default gets the bare no-op notice. The shared value parser remains collection-aware (flow or block style) solely because environment overlays accept lists and maps; that broader ENV contract does not widen `set`. Relative to the pre-2.17.3 env layer, four degenerate spellings now warn-and-skip instead of resolving to surprising values: whitespace-only, comment-only, multi-document, and bare-date (`!!timestamp`) env values are rejected per-variable, fail-open.
 
 **Value-domain validation** (write-time only). After the kind check, `set` — and the `fab setup` wizard's writes — refuse a value outside the key's accepted set or range, exiting non-zero with an `ERROR:` line that names the key, the value, and the accepted set, and writing nothing:
 
@@ -571,37 +406,25 @@ A `set` whose key a **higher tier already defines** still writes and still exits
 | `dispatch.column_width` | integer 1–99 |
 | `dispatch.min_cols`, `dispatch.min_rows` | integer ≥ 1 |
 | `dispatch.reap_done` | bool (already enforced by the kind check) |
-| `agent.session`, `agent.workers`, `agent.profiles.<role>.cli` *(inert keys — gig chooses agents)* | a CLI in the **effective CLIs table** — fab's built-in CLIs plus the `clis:` keys of the config visible from the cwd (project ⊕ system ⊕ env inside a project; system ⊕ env outside one). The error lists the available names. If the read model cannot be loaded (e.g. a malformed project file) the check falls back to the fail-open project-free cascade (a schema-incompatible system file is dropped; env CLIs are kept) rather than failing the write |
 
 A value that does not parse as the key's kind (`dispatch.column_width abc`) still reports the kind error. The READ path is unchanged and stays fail-open: a hand-edited out-of-range value degrades with a `fab: warning:` to the built-in default (an invalid `dispatch.mode` falls back to `native`), and CLI names resolve CLI-neutrally. `unset` never inspects a value — it is the repair path.
 
 The shadow warning and `unset`'s live-tier notice resolve the read model the way `show` does, so they fire from a directory outside any fab project too (project-free tiers: environment > system > defaults).
 
-**Pre-2.31 "provider" spellings (the deprecation window).** The agent CLIs fab launches were called *providers* before 2.31.0. The old spellings keep working for **one minor release** after the one that ships the rename, then are removed in a later change:
 
-| Old spelling | Canonical | Behaviour during the window |
-|--------------|-----------|-----------------------------|
-| top-level `providers:` table | `clis:` | read as `clis:`; per field the new spelling wins, an empty new leaf falls back to the old one; an explicit `native: false` still disables a built-in `true` |
-| `agent.profiles.<role>.provider` (and legacy `agent.tiers.<role>.provider`) | `agent.profiles.<role>.cli` | read as `.cli`, same per-field rule |
-| `FAB_PROVIDERS` environment variable | `FAB_CLIS` | read as `FAB_CLIS`; `FAB_CLIS` wins per field when both are set |
-| `--provider <name>` on `fab agent`, `fab resolve-agent`, `fab pane open` | `--cli <name>` | hidden alias; warns on stderr; conflicting values are a usage error |
-| `provider:` / `source.provider:` in `fab agent -o yaml`, `"provider"` in `fab pane open --json` | `cli:` / `source.cli:` / `"cli"` | duplicated next to the new key with the same value |
-
-Ordinary reads (agent resolution, dispatch, plain and unkeyed `show`) stay silent. The old keys are answered or warned about at the keyed-lookup, write and diagnostic seams: `fab config set` given an old key maps it (`providers.<name>…` → `clis.<name>…`, `….provider` → `….cli`), runs the value gate on the **new** key, writes the new key — removing a same-path old twin so one spelling remains (for `agent.profiles.<role>.cli` that includes a live legacy `agent.tiers.<role>.provider`) — reports `Set <new> in <file>` and prints `<old> is deprecated, wrote <new>` on stderr (exit 0); `fab config unset` given either spelling removes **both** spellings at that path, the legacy `agent.tiers.<role>.provider` twin included (warning when the old key was named); keyed `fab config show <old key>` (also with `--origin`/`--json`) prints exactly what the canonical key prints on stdout, plus a stderr-only `fab: note: <old> is the deprecated spelling of <new>`; `fab config explain providers` answers with the `clis` explanation plus `providers is the deprecated spelling of clis`; `fab setup check` warns on every live old spelling in either config file and on `FAB_PROVIDERS` (`<old> is deprecated; rename to <new> …`). `fab config upgrade` carries a live top-level `providers:` key to `clis:` verbatim, and the `2.30.1-to-2.31.0` migration (run by `/fab-setup migrations`) rewrites both config files, including the nested `.provider` leaf. `fab resolve-agent`'s frozen `provider=<name>` output line is unchanged — it is a byte-stable protocol that keeps the old word.
-
-Without `--system`, the target is `fab/project/config.yaml`. With it, the target is `~/.fab-kit/config.yaml`; only `scope: system`/`both` keys are accepted, and a missing file is created with the canonical fence-owned system header inside its managed reference fence. Live keys stay above that fence, and `set --system` / `unset --system` regenerate it through the same target-aware writer as upgrade. Unknown keys fail naming the key and point to `fab config explain`.
+Without `--system`, the target is `fab/project/config.yaml`. With it, the target is `~/.config/fab-kit/config.yaml`; only `scope: system`/`both` keys are accepted, and a missing file is created with the canonical fence-owned system header inside its managed reference fence. Live keys stay above that fence, and `set --system` / `unset --system` regenerate it through the same target-aware writer as upgrade. When only the old `~/.fab-kit/config.yaml` exists, a system-targeted write first moves it (so settings never split across two files). A `$HOME` that is not set is an actionable error for system-targeted commands (`fab: $HOME is not set; cannot locate ~/.config/fab-kit/config.yaml`). Unknown keys — including the retired agent keys — fail naming the key and point to `fab config explain`.
 
 ### fab config init `[--system] [--print] [--force]`
 
 Bare `fab config init` selects project mode. `--project` is retained for compatibility; `--system` selects the system scaffold, and passing both explicit flags errors.
 
-**`--system`** writes a `~/.fab-kit/config.yaml` **scaffold** — **only** the system-overridable fields (`scope: system`/`both` — today `dispatch`, `agent`, and `clis`), **all commented inside a managed fence** whose preamble carries the canonical precedence header — generated from the same per-field metadata table as `fab config explain` so it cannot drift from the schema — rendering each field's SHORT file-bound advert (see § fab config upgrade), not the explain essays. It is the user's answer to "what can I safely override at the system level".
+**`--system`** writes a `~/.config/fab-kit/config.yaml` **scaffold** — **only** the system-overridable fields (`scope: system`/`both` — today `dispatch`), **all commented inside a managed fence** whose preamble carries the canonical precedence header — generated from the same per-field metadata table as `fab config explain` so it cannot drift from the schema — rendering each field's SHORT file-bound advert (see § fab config upgrade), not the explain essays. It is the user's answer to "what can I safely override at the system level".
 
 **`--project`** generates a fresh `fab/project/config.yaml` from the registry — the retirement path for the hand-maintained scaffold `config.yaml` (deleted in 2.15.0). It writes the **A-class identity fields** (`--name`, `--description`, `--source-path` repeatable, `--test-path` repeatable) **live** above the managed reference fence, then the fence of commented C fields. No `agent:` key is pinned (presence=intent — an init-pinned knob or role profile would be an accidental override that stops tracking fab-kit's defaults). It shares the same fence renderer as `fab config upgrade`, so a generated file and an upgraded file carry a byte-identical fence. This is the shell-out target `fab init` (the fab-kit binary) calls to bootstrap a project config; when the installed fab-go predates it, `fab init` fails closed with a non-zero error naming the fab-go upgrade remedy — the minimal embedded stub fallback is retired, no stub is written.
 
 ```
 fab config init --name X --description Y --source-path src/ [--test-path "**/*_test.go"]
-fab config init --system      # write the ~/.fab-kit/config.yaml scaffold (refuses to overwrite without --force)
+fab config init --system      # write the ~/.config/fab-kit/config.yaml scaffold (refuses to overwrite without --force)
 fab config init --print       # preview the exact file on stdout; zero writes, never blocked by an existing file
 ```
 
@@ -620,14 +443,16 @@ fab config upgrade --system --check # zero-write drift probe for the system laye
 fab config upgrade --all --check    # zero-write probe; non-zero when either layer drifts
 ```
 
-`--project`, `--system`, and `--all` are mutually exclusive. Bare upgrade remains project-only. `--system` resolves `~/.fab-kit/config.yaml` directly and never asks for a fab root; `--all` includes the project layer and therefore keeps the repo requirement. In `--all` mode each layer receives its own `project:` / `system:` result line, and applying mode reconciles both just as checking mode computes both.
+`--project`, `--system`, and `--all` are mutually exclusive. Bare upgrade remains project-only. `--system` resolves `~/.config/fab-kit/config.yaml` directly and never asks for a fab root, after moving the file from the old `~/.fab-kit/config.yaml` when only that exists (a `rename`; with both present the new file is reconciled and the old one is left untouched, ignored and reported); `--all` includes the project layer and therefore keeps the repo requirement. In `--all` mode each layer receives its own `project:` / `system:` result line, and applying mode reconciles both just as checking mode computes both.
 
 Reconciliation, under the A/B/C field-category model:
 
 - **Live (A) fields kept verbatim**, including the user's own comments. *Presence = intent*: a live field is an override even when its value equals the default — it is NEVER auto-removed (B-hygiene "equals default — remove?" is an advisory report line only).
-- **The managed fence (C fields)**: eligible fields not currently overridden are regenerated as a fully-commented scaffold (including parent keys — a live `agent:` over comment-only children is exactly the `agent: null` the old masher produced) inside byte-exact splice anchors: `# >>> fab reference (kit X.Y.Z) >>> …` / `# <<< end fab reference <<< …`. The project target includes `advertise: true` rows and retains top-level-block suppression. The system target includes every `scope: system`/`both` row (including project-fence-demoted CLI machinery) and suppresses live leaves within a shared block, so a live `agent.workers` still leaves `agent.session` discoverable; its fence preamble carries the canonical **fence-owned** precedence header inside the anchors. Each advert is the registry row's SHORT file-bound form (`configref.ShortSegment`, 260809-wll4): 1–4 short description lines ending with a `[project|system|both]` scope tag, then — for `scope: both` fields — a `# Settable machine-wide: fab config set --system <key> <value>` pointer, then a `# Full prose: fab config explain <key>` pointer, then the field's YAML block. The long prose essays live in exactly one place — `fab config explain`'s LONG form (`Segment`), whose output is unchanged. Upgrade rewrites ONLY between the anchors; everything outside is the user's. Content the user places BELOW the fence is never dropped — it is **hoisted above** the fence on the next run and classified like any other live key.
+- **The managed fence (C fields)**: eligible fields not currently overridden are regenerated as a fully-commented scaffold (including parent keys — a live `dispatch:` over comment-only children is exactly the `dispatch: null` the old masher produced) inside byte-exact splice anchors: `# >>> fab reference (kit X.Y.Z) >>> …` / `# <<< end fab reference <<< …`. The project target includes `advertise: true` rows and retains top-level-block suppression. The system target includes every `scope: system`/`both` row (including project-fence-demoted CLI machinery) and suppresses live leaves within a shared block, so a live `dispatch.mode` still leaves `dispatch.column_width` discoverable; its fence preamble carries the canonical **fence-owned** precedence header inside the anchors. Each advert is the registry row's SHORT file-bound form (`configref.ShortSegment`, 260809-wll4): 1–4 short description lines ending with a `[project|system|both]` scope tag, then — for `scope: both` fields — a `# Settable machine-wide: fab config set --system <key> <value>` pointer, then a `# Full prose: fab config explain <key>` pointer, then the field's YAML block. The long prose essays live in exactly one place — `fab config explain`'s LONG form (`Segment`), whose output is unchanged. Upgrade rewrites ONLY between the anchors; everything outside is the user's. Content the user places BELOW the fence is never dropped — it is **hoisted above** the fence on the next run and classified like any other live key.
 - **Legacy system adoption**: the first `--system` run recognizes the old unfenced generated header and commented short-segment scaffold, discards only those recognized generated lines, preserves live YAML and unrecognized comments byte-for-byte above the new fence, and avoids duplicate adverts. Unknown live keys use the same parking path as project reconciliation.
-- **Unknown fields parked, never deleted**: a live key no longer in the registry is parked in a `# removed in … (parked by fab config upgrade — delete when done):` block below the fence, its value serialized — appended exactly once, never regenerated away.
+- **Retired agent keys deleted, not parked**: the live top-level keys `agent` (the whole block), `agent_presets`, `clis` and `providers` — the fixed retired-keys list — are **deleted** with their value block and their own leading comment lines, one report line each (`removed retired key "agent_presets" (agent presets live in gig now — see `gig preset`)`); commented scaffold lines are never touched, and a second run reports nothing and leaves the bytes identical. No agent setting is imported into gig; re-create preferences with `gig preset`.
+- **Machine-file move** (`--system` and `--all`): when `~/.fab-kit/config.yaml` exists and `~/.config/fab-kit/config.yaml` does not, the file is moved (a `rename`, falling back to copy-and-remove across devices; `~/.config/fab-kit/` created 0755) and then reconciled in place, reporting `moved ~/.fab-kit/config.yaml to ~/.config/fab-kit/config.yaml`. With both present nothing is moved or merged: only the new file is reconciled, the old one is left untouched and reported (`~/.fab-kit/config.yaml left in place and ignored (~/.config/fab-kit/config.yaml exists) — delete it when done`). The kit cache `~/.fab-kit/versions/` does not move. The `/fab-setup migrations` step `2.31.2-to-2.32.0` runs this and verifies it.
+- **Other unknown fields parked, never deleted**: a live key no longer in the registry is parked in a `# removed in … (parked by fab config upgrade — delete when done):` block below the fence, its value serialized — appended exactly once, never regenerated away.
 - **Renames carried mechanically**: a live field matching a registry row's `renamed_from` is carried to the new key, value verbatim (empty on every row today). A carry is **skipped** (and reported) if the target key is already live, so it never emits a duplicate top-level key.
 
 **Byte-stable and idempotent** — running a mode twice yields byte-identical files (the `fab docs-index` discipline). Before writing, each reconciled document is **validated as YAML** and a run that would produce an unparseable file is **refused** (original left untouched). Writes are atomic (`internal/atomicfile`). Bare/`--project` and `--all` require a fab repo; `--system` does not. `cobra.NoArgs`. `fab upgrade-repo` **auto-runs** the bare project form after sync (fail-open: if the installed fab-go predates the subcommand, it prints a reminder and the upgrade continues).
@@ -685,13 +510,13 @@ fab setup --project    # write fab/project/config.yaml instead of the system tie
 fab setup check        # read-only environment doctor
 ```
 
-Bare `fab setup` runs the **interactive setup wizard**: it first reconciles an existing system scaffold (silent when clean, one advisory when changed, warn-and-continue on error; a missing file stays missing), then probes once via `internal/setupcheck` (the same call `check` makes — capability is detected, never asked), prints a scope banner (write target is the **system tier** `~/.fab-kit/config.yaml` by default; `--project` retargets the repo's config and errors outside a fab repo), and walks a 4-question default path — `agent.session`, `agent.workers` (**the agent questions write keys that are now inert** — gig chooses agents, so answer them with `gig preset`; the wizard's agent questions are retired with the keys) (options filtered to detected CLIs, annotated with capabilities), `dispatch.mode` (options filtered by $TMUX/capability viability, ladder-ceiling semantics stated), and an opt-in advanced section (`agent.profiles.operator/review.cli`, `dispatch.column_width`, `dispatch.reap_done`; opting in asks all four — a never-set profile key is presented as a depth-correct inherit indication, `(inherit agent.session)` for operator / `(inherit agent.workers)` for review, where Enter keeps the inherit and typing a detected CLI — even the currently-inherited one — writes an explicit override). Every question defaults to the current effective value with its origin and points at `fab config explain <key>`; an all-Enter run writes no preference values ("nothing to change"), and the whole run is zero-write when the system scaffold is clean or missing. Changed answers get a diff-before-write summary (`<key>: <old> → <new>` + target tier) and a confirmation; writes go through the surgical `fab config set` path in-process (never a whole-file rewrite), with the shared shadow warning per key. Prompts are bare stdin line reads — no TUI. Non-TTY stdin without `--defaults` fails with a hint naming the flag. `setup` is a fab-go command — NOT in the router's workspace allowlist, so the shim's default route forwards it.
+Bare `fab setup` runs the **interactive setup wizard**: it first reconciles an existing system scaffold (silent when clean, one advisory when changed, warn-and-continue on error; a missing file stays missing), then probes once via `internal/setupcheck` (the same call `check` makes — capability is detected, never asked), prints a scope banner (write target is the **system tier** `~/.config/fab-kit/config.yaml` by default; `--project` retargets the repo's config and errors outside a fab repo), and walks a default path of one question — `dispatch.mode` (options filtered by $TMUX/capability viability, ladder-ceiling semantics stated; agent choice is not asked — gig chooses agents, so set it with `gig preset`) — plus an opt-in advanced section (`dispatch.column_width`, `dispatch.reap_done`). Every question defaults to the current effective value with its origin and points at `fab config explain <key>`; an all-Enter run writes no preference values ("nothing to change"), and the whole run is zero-write when the system scaffold is clean or missing. Changed answers get a diff-before-write summary (`<key>: <old> → <new>` + target tier) and a confirmation; writes go through the surgical `fab config set` path in-process (never a whole-file rewrite), with the shared shadow warning per key. Prompts are bare stdin line reads — no TUI. Non-TTY stdin without `--defaults` fails with a hint naming the flag. `setup` is a fab-go command — NOT in the router's workspace allowlist, so the shim's default route forwards it.
 
 `fab setup check` is the **read-only setup-state doctor**: it writes nothing (no config mutation, no trust-store seeding, no agent/pane launches, no prompts) and is safe to re-run identically. It **coexists with `fab doctor` by distinct job** — `doctor` (fab-kit binary) checks system prerequisites ("is this machine good enough to use fab-kit"); `setup check` diagnoses fab's own setup state. Probes (all in `internal/setupcheck`, the same probe layer the wizard consumes):
 
-- **CLI roster** — every resolvable CLI (built-ins ∪ user-defined) with binary presence (leading executable of each command; nested `sh -c '...'` wrappers unwrap to the CLI's own binary, e.g. `agy`/`kimi`) and declared interactive/headless/native capabilities. A CLI that gig resolves a shipped role to (`gig who session|worker|review|quick`, reported as `gig role(s): …`) with no binary on PATH is a **failure** — including a CLI only gig defines (`~/.config/gig/clis/<name>.yaml`), which joins the roster from gig's answer; an unconfigured CLI's absence is informational. With gig not installed the roles resolve to the Claude Code fallback.
+- **CLI roster** — the CLIs gig resolves the shipped roles to, with binary presence (the leading executable of gig's `start` command) and the capabilities gig reports. A CLI that gig resolves a shipped role to (`gig who session|worker|review|quick`, reported as `gig role(s): …`) with no binary on PATH is a **failure** — including a CLI only gig defines (`~/.config/gig/clis/<name>.yaml`), which joins the roster from gig's answer; an unconfigured CLI's absence is informational. With gig not installed the roles resolve to the Claude Code fallback.
 - **Environment** — `$TMUX` presence (the `internal/dispatch` pane-viability classification), `gh`/`yq` presence (warnings when absent), `rk` (informational only — fail-silent optional tooling).
-- **Version triplet + skew** — binary version vs kit-cache `VERSION` vs the `fab/.fab-version` project pin; mismatches warn (a `dev` binary is reported, never compared). Plus the **override-masking** bottle-skew check (it inspects `clis:` keys, which are inert since gig chooses agents): a system/project-tier `clis.<name>.{interactive_command,headless_command,native}` override on a key the binary's own embedded defaults do not define is flagged *load-bearing against your installed binary* (the #573 incident shape — unsetting it silently changes behavior). User-defined CLIs are skipped (a definition is not a mask).
+- **Version triplet + skew** — binary version vs kit-cache `VERSION` vs the `fab/.fab-version` project pin; mismatches warn (a `dev` binary is reported, never compared).
 - **Config sanity** — `dispatch.mode` viability via `internal/dispatch.SelectMode` itself, fed by gig's `worker` answer (its `start` command, `can.run`, `can.native`), echoing the exact descent reasons (`pane unavailable: no tmux`, …): a working descent warns, no reachable rung fails.
 
 **Exit code**: `0` healthy or warnings-only, `1` when any failure-severity finding exists (CI-able), `2` usage error via the standard `run()` seam. Works outside a fab repo (degrades to the system+env config tiers, no project pin).
@@ -992,13 +817,12 @@ Multi-target operations: `fab batch <new|switch|archive> [flags] [targets...]`.
 
 | Subcommand | Flags / default | Operation | Guards and failure behavior |
 |------------|-----------------|-----------|-----------------------------|
-| `new` | `[--list] [--all] [--workers <cli> (ignored)] [ids...]`; no args ⇒ `--list`; no `--quiet` | Parse pending `- [ ] [xxxx]` backlog items (including continuation lines), create one worktree/window per ID, run rendered `fab-new` with `{description}`; `--all` selects all pending | Launch path requires `$TMUX`, then `wt` (`brew install sahil87/tap/wt`); list path requires neither. Empty `--all` errors `ERROR: No pending backlog items found.` Unknown IDs and backlog items with empty content warn-and-skip (exit 0). Per-item `wt`/tmux failures include child stderr, continue, then exit non-zero with `ERROR: {N} of {M} item(s) failed to launch` |
-| `switch` | `[--list] [--all] [--quiet\|-q] [--workers <cli> (ignored)] [changes...]`; no args ⇒ `--list` | Resolve active changes in-process, create branch worktrees, run rendered `fab-switch` with `{change}`; `--all` excludes `archive/` | Same launch guards; empty set errors `ERROR: No changes found.` Resolver and `wt` errors warn-and-skip with specific/child stderr. Quiet suppresses progress but not list/data output or stderr |
+| `new` | `[--list] [--all] [ids...]`; no args ⇒ `--list`; no `--quiet` | Parse pending `- [ ] [xxxx]` backlog items (including continuation lines), create one worktree/window per ID, run rendered `fab-new` with `{description}`; `--all` selects all pending | Launch path requires `$TMUX`, then `wt` (`brew install sahil87/tap/wt`); list path requires neither. Empty `--all` errors `ERROR: No pending backlog items found.` Unknown IDs and backlog items with empty content warn-and-skip (exit 0). Per-item `wt`/tmux failures include child stderr, continue, then exit non-zero with `ERROR: {N} of {M} item(s) failed to launch` |
+| `switch` | `[--list] [--all] [--quiet\|-q] [changes...]`; no args ⇒ `--list` | Resolve active changes in-process, create branch worktrees, run rendered `fab-switch` with `{change}`; `--all` excludes `archive/` | Same launch guards; empty set errors `ERROR: No changes found.` Resolver and `wt` errors warn-and-skip with specific/child stderr. Quiet suppresses progress but not list/data output or stderr |
 | `archive` | `[--yes\|-y] [--dry-run] [--quiet\|-q] [changes...]` | Archive `hydrate: done\|skipped` changes in-process via `ArchiveWithBacklog`; no agent, tmux, `wt`, or fab-on-PATH dependency | Uses the consent matrix below. `--dry-run --yes` is mutually exclusive. Quiet suppresses progress only, never consent, data, stderr, or footer |
 
 `new` uses `wt create --non-interactive --worktree-name {id}`, window `fab-{id}`, and `{worker-session-command} {shell-quoted fab-new prompt}`. Initial skill prompts are rendered for the actual launched CLI (`$` for `codex`, `/` otherwise — including Claude when gig is not installed and the built-in fallback launches). Each worker's command is resolved **per worktree**: `gig who session --json` runs with the worktree as its working directory (so gig's `{dir}` and repo-file lookup name that worktree), and the command is gig's quoted `start` argv with its env prefixes — no placeholders reach tmux. A gig failure for one item is reported per item (`FAILED:`/skipping, worktree path included) like a tmux failure. The window command runs under the user's interactive shell with the `; exec "$SHELL"` fallback inside it (`_cli-fab-pane.md` § Interactive-shell launch). Missing `wt` exits 1 after the tmux guard with `ERROR: wt is required for 'fab batch new' — install it via: brew install sahil87/tap/wt` (or `'fab batch switch'`); missing tmux is `ERROR: not inside a tmux session`.
 
-On `new` and `switch`, **`--workers <cli>`** is accepted for one release and **ignored**: it prints ``fab: --workers has no effect — gig now chooses agents; use `gig preset` to set them`` and changes nothing about the launch command (`FAB_AGENT_WORKERS` is no longer read or set).
 
 `switch` names branches `{folder_name}` — the branch name IS the change folder name, no prefix, the same convention `/git-branch` and `_preamble.md` § Naming Conventions carry, so the worktree attaches to the change's real branch. It probes local `git show-ref --verify --quiet refs/heads/<b>`, then `git ls-remote --heads origin <b>`: existing branches use `--checkout <branch>`, new branches use the positional, and an offline remote probe degrades to the positional so `wt` re-checks. Quiet leaves successful stdout empty because tmux creation is the result; list output and stderr remain.
 

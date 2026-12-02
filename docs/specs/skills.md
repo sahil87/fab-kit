@@ -69,7 +69,7 @@ Skill reads _preamble.md
 ├─ Conventions: helpers: frontmatter, naming, rk reference, common fab commands, next steps
 ├─ Subagent Dispatch
 │  ├─ Dispatch pattern + Standard Subagent Context
-│  ├─ Per-stage model resolution: fab agent <stage> -o yaml → branch on dispatch: key presence (absent ⇒ native Agent / present ⇒ fab dispatch CLI adapter)
+│  ├─ Per-stage model resolution: fab dispatch resolve <stage> -o yaml → branch on dispatch: key presence (absent ⇒ native Agent / present ⇒ fab dispatch CLI adapter)
 │  ├─ Worker continuation (apply rework only): native SendMessage / pane deliver / else fresh
 │  ├─ CLI-adapter dispatch: fab dispatch start → wait; pane open → ready gate → deliver; stage-aware reap
 │  └─ Dispatch-prompt obligations (all adapters): {stage}-result.yaml, context files, terminal fab status refresh, no status TRANSITIONs
@@ -110,7 +110,7 @@ Driver (fab-ff / fab-fff) reads _pipeline.md with {driver}/{terminal} bound
 ├─ Step 1 Apply — plan.md co-generated INLINE at entry (both lanes; obviously-large scope MAY dispatch apply-with-co-gen)
 │  ├─ Fork once on plan task count (≤5 → LIGHT / >5 → FULL; --light/--full override, mutually exclusive)
 │  ├─ LIGHT: tasks executed inline (no dispatch, no YAML stage resolution, session model)
-│  ├─ FULL: apply worker dispatched with plan pre-existing (task execution only) via fab agent apply -o yaml (dispatch: absent ⇒ native Agent / present ⇒ CLI adapter)
+│  ├─ FULL: apply worker dispatched with plan pre-existing (task execution only) via fab dispatch resolve apply -o yaml (dispatch: absent ⇒ native Agent / present ⇒ CLI adapter)
 │  └─ fab status finish intake/apply → PR Boundary: apply-exit open (commit → rebase + lease-push → gh pr create --draft → fab pr-sync; progress.ship untouched)
 ├─ Step 2 Review → subagent /fab-continue Review (_review.md) — ALWAYS a fresh dispatched worker, both lanes
 │  ├─ Pass: finish review → PR Boundary: commit + plain push (no rebase) + fab pr-sync → Step 3
@@ -148,7 +148,7 @@ Planning skill declares helpers: [..., _srad] → reads _srad.md before its body
 Every skill that generates or validates artifacts MUST load relevant context before proceeding. This ensures agents produce accurate, grounded output rather than hallucinating requirements or ignoring existing patterns.
 
 **Always loaded** — descriptive, not exhaustive: the layer applies unless the skill's own Context Loading section says otherwise (the skill file wins). Exceptions: `/fab-setup`, `/fab-switch`, `/fab-status`, and `/docs-hydrate-memory` skip it. The default layer:
-- `fab/project/config.yaml` — project configuration: identity (name/description), `source_paths`/`test_paths`, true-impact excludes, plan-acceptance extra categories, independent CLI capabilities (`interactive_command`, `headless_command`, and `native`) plus per-role fills (`clis:`), the two agent depth knobs (`agent.session`/`agent.workers`) and sparse `agent.profiles` overrides, `dispatch.mode` (the `pane → native → headless` preference ceiling), pane placement/reaping settings, optional `stage_hooks`
+- `fab/project/config.yaml` — project configuration: identity (name/description), `source_paths`/`test_paths`, true-impact excludes, plan-acceptance extra categories, `dispatch.mode` (the `pane → native → headless` preference ceiling), pane placement/reaping settings, optional `stage_hooks`
 - `fab/project/constitution.md` — project principles and constraints (MUST/SHOULD/MUST NOT rules)
 - `fab/project/context.md` — free-form project context: tech stack, conventions, architecture *(optional — no error if missing)*
 - `fab/project/code-quality.md` — coding standards for apply/review: principles, anti-patterns, test strategy *(optional — no error if missing)*
@@ -247,8 +247,8 @@ When called without arguments, `/fab-setup` runs the full bootstrap: invokes `fa
 fragments). It does not register hooks or write `.claude/settings.local.json`;
 migrations clean legacy hook entries. `/fab-setup` adds interactive config and
 constitution work, while `fab sync` remains independently re-runnable.
-Agent/dispatch preference keys (`agent.session`, `agent.workers`,
-`dispatch.mode`, advanced `agent.profiles.*`/`dispatch.*` knobs) are delegated
+Dispatch preference keys (`dispatch.mode` and the advanced
+`dispatch.*` knobs; agent choice is gig's) are delegated
 to the `fab setup` interactive wizard (the fab-go binary); `/fab-setup config`
 keeps the identity/structural fields.
 

@@ -8,7 +8,7 @@ metadata:
 ---
 # Fab CLI Reference — pane & dispatch
 
-> Loaded via a skill's `helpers: [_cli-fab-pane]` frontmatter. Core commands (change/status/score/preflight/log/resolve/config/…) are in `_cli-fab`; `fab agent` is in `_cli-fab`.
+> Loaded via a skill's `helpers: [_cli-fab-pane]` frontmatter. Core commands (change/status/score/preflight/log/resolve/config/…) are in `_cli-fab`. Which agent plays a role is **gig's** decision (`gig who`/`start`/`run`/`preset`); the one query fab keeps for it is `fab dispatch resolve` (§ fab dispatch resolve).
 
 ## Contents
 
@@ -74,7 +74,7 @@ OS-level process tree. Linux: walks `/proc/<pid>/task/<tid>/children`, reads `/p
 
 ### open — `fab pane open --cli <name> [--role <role>] [-c <dir>] [--json] [--server <name>]`
 
-The CLI-generic pane spawn — no dispatch record, no `.fab-dispatch/` state. Asks **gig** which agent plays `--role` with the CLI pinned at invocation time (`gig who <role> --cli <name>`, run in the pane's working directory — `--role` takes a stage, a gig role or a one-release alias, `default` (→ `session`) otherwise; works outside a fab repo), and spawns gig's quoted `start` command (env prefixes included) — under the user's interactive shell, per § fab dispatch § Interactive-shell launch — as a **plain split** of the current window when the invoker is a tmux pane on the target server (`$TMUX_PANE` set, no `--server`), an **unnamed new window** otherwise. No worker-column placement, no `fab-{id}-{stage}` title — placement and identity are dispatch policy; `fab dispatch open` is the record-keeping binding over this primitive (§ fab dispatch). gig's own error (an unknown CLI, with its `known:` list) → fab's error, exit 1; a CLI whose gig definition has no `start` command → hard error naming it and pointing at `gig clis show <name>` (exit 1); unreachable tmux or a failed spawn → exit 3. Success: `opened pane %N (CLI <name>)`, plus a `server: <name>` line when non-default; `--json` instead emits `{"pane","cli","provider","server"}` — `provider` is a deprecated duplicate of `cli` for one minor release — (server `null` for the default socket). `--provider <name>` remains a hidden deprecated alias of `--cli` (stderr: `--provider is deprecated, use --cli`; both flags with different values is a usage error; see `_cli-fab.md` § fab config set / unset › Pre-2.31 spellings). Probe the new pane with `fab pane ready`, then hand it a prompt with `fab pane deliver`.
+The CLI-generic pane spawn — no dispatch record, no `.fab-dispatch/` state. Asks **gig** which agent plays `--role` with the CLI pinned at invocation time (`gig who <role> --cli <name>`, run in the pane's working directory — `--role` takes a pipeline stage or one of gig's shipped roles, default `session`; works outside a fab repo), and spawns gig's quoted `start` command (env prefixes included) — under the user's interactive shell, per § fab dispatch § Interactive-shell launch — as a **plain split** of the current window when the invoker is a tmux pane on the target server (`$TMUX_PANE` set, no `--server`), an **unnamed new window** otherwise. No worker-column placement, no `fab-{id}-{stage}` title — placement and identity are dispatch policy; `fab dispatch open` is the record-keeping binding over this primitive (§ fab dispatch). gig's own error (an unknown CLI, with its `known:` list) → fab's error, exit 1; a CLI whose gig definition has no `start` command → hard error naming it and pointing at `gig clis show <name>` (exit 1); unreachable tmux or a failed spawn → exit 3. Success: `opened pane %N (CLI <name>)`, plus a `server: <name>` line when non-default; `--json` instead emits `{"pane","cli","provider","server"}` — `provider` is a deprecated duplicate of `cli` for one minor release — (server `null` for the default socket). `--provider <name>` remains a hidden deprecated alias of `--cli` (stderr: `--provider is deprecated, use --cli`; both flags with different values is a usage error). Probe the new pane with `fab pane ready`, then hand it a prompt with `fab pane deliver`.
 
 ### ready — `fab pane ready <pane> [--json] [--server <name>]`
 
@@ -92,7 +92,7 @@ The record-free generic kill — exposes the shared `KillPane` helper with the f
 
 ## fab dispatch
 
-Process manager for CLI-dispatched pipeline stages, in **two modes** — the two non-native adapters of cross-harness stage dispatch. `fab dispatch <start|open|ready|deliver|restart|status|wait|logs|kill|reap|clean> [args...]`. Full cross-adapter contract (three adapters: native Agent-tool / headless CLI / interactive pane): `_preamble.md` § CLI-Adapter Dispatch and § Dispatch-Prompt Obligations.
+Process manager for CLI-dispatched pipeline stages, in **two modes** — the two non-native adapters of cross-harness stage dispatch. `fab dispatch <resolve|start|open|ready|deliver|restart|status|wait|logs|kill|reap|clean> [args...]`. Full cross-adapter contract (three adapters: native Agent-tool / headless CLI / interactive pane): `_preamble.md` § CLI-Adapter Dispatch and § Dispatch-Prompt Obligations.
 
 **The two modes have separate ENTRIES**, because they hand a worker its prompt in fundamentally different ways. `start` (§ start) launches **headless** in one step, with the prompt on stdin. **Pane** mode takes three — `open` (§ open) spawns the pane and delivers nothing, `ready` (§ ready) probes whether it can accept typed input (the mechanical classification delegates to `rk mux await --ready` when a sentinel-capable rk is on PATH, fail-open to fab's own raw-tmux probe), `deliver` (§ deliver) types the prompt pointer and verifies it landed — because a freshly spawned agent TUI may still be booting or parked behind a first-run wall, and answering one is the orchestrator's judgment rather than the binary's. `deliver --prompt-file` is also the **pane-arm resume**. The gate's wiring, budget, and escalation rules are `_preamble.md` § The pane readiness gate. **Primitives vs. bindings** (260810-1lah): `open`/`ready`/`deliver` are thin record-keeping bindings over the CLI-generic pane primitives `fab pane open`/`ready`/`deliver` (§ fab pane) — the readiness classifier, the verified-delivery choreography, the tmux pane creators, liveness/kill, and the pointer-line composer relocated from `internal/dispatch` to `internal/pane`, while placement *policy* (`SelectMode`/`SelectPaneShape`/`SplitTarget`) and the dispatch-record bookkeeping stay dispatch-owned. Their external contract — flags, output forms, exit behavior — is unchanged by the relocation.
 
@@ -103,7 +103,7 @@ Process manager for CLI-dispatched pipeline stages, in **two modes** — the two
 | **headless** | `start` (`--headless`, `--timeout`, or automatic descent to the headless rung) | detached `sh -c` process | gig's `run` command (quoted argv, env prefixes, prompt delivered per gig's `prompt` mode) | `{stage}.exit` + pid liveness + result file | never touched |
 | **pane** | `open` → `ready` → `deliver` (`restart` also lands here and performs `open` alone) | an interactive agent session in a tmux pane you can watch and steer — **split into your own window** when you are a tmux pane on the target server, else a new window | gig's `start` command (quoted argv, env prefixes) — nothing is appended to it; launched under the user's interactive shell (§ Interactive-shell launch) | **result file** + pane liveness | **required** — as is a `start` command; either prerequisite missing is a hard error on `open` and a skipped rung under `restart`'s automatic selection |
 
-gig's `start` and `run` commands are **never merged and never substitute for each other**; `can.native` is a third, explicit CLI capability. Headless mode stays **tmux-independent**; pane mode borrows tmux. Automatic selection starts at `dispatch.mode` (default `native`) and descends only through `pane → native → headless`. `fab dispatch` can launch the two non-native rungs; if its fresh selection lands on native it stops before writing state and tells the caller to re-run `fab agent <stage> -o yaml` and use native dispatch when `dispatch:` is absent. Headless dispatch remains parallel to and independent of `fab pane`; pane dispatch borrows tmux only as a launch surface. **POSIX-only (v1)** — headless `start`/`kill` error clearly on Windows (`fab dispatch requires a POSIX shell (setsid/timeout); Windows is not supported in v1`) rather than half-working.
+gig's `start` and `run` commands are **never merged and never substitute for each other**; `can.native` is a third, explicit CLI capability. Headless mode stays **tmux-independent**; pane mode borrows tmux. Automatic selection starts at `dispatch.mode` (default `native`) and descends only through `pane → native → headless`. `fab dispatch` can launch the two non-native rungs; if its fresh selection lands on native it stops before writing state and tells the caller to re-run `fab dispatch resolve <stage> -o yaml` and use native dispatch when `dispatch:` is absent. Headless dispatch remains parallel to and independent of `fab pane`; pane dispatch borrows tmux only as a launch surface. **POSIX-only (v1)** — headless `start`/`kill` error clearly on Windows (`fab dispatch requires a POSIX shell (setsid/timeout); Windows is not supported in v1`) rather than half-working.
 
 **Pane liveness is identity-checked (the restart-alias guard).** A tmux server's `%N` pane-id space resets on server restart while `{stage}.yaml` persists `pane: %17`, so after a restart the recorded ID can **alias onto an unrelated new pane**. Against that, `open` records the pane's shell pid (`#{pane_pid}`) as `pane_pid` in the record (additive, `omitempty` — a failed read warns on stderr, leaves the key absent, and never fails the launch). Every record-keyed liveness observation — `status`/`wait`'s derivation, refuse-if-running, `reap`'s state check, and the `kill`/`ready`/`deliver` gates — then treats the pane as the worker only when the pane exists **and** (no `pane_pid` was recorded **or** the pid read fails right now **or** the pane's current pid matches the record). A **mismatch means the pane is an impostor and the worker is gone**: `status`/`wait` derive `orphaned` (the existing recovery path) instead of `running`; a fresh `open`/`restart` overwrites the attempt instead of refusing "already running"; and the targeting verbs never touch the impostor — `kill`/`reap` report already-gone and send no `kill-pane`, `ready`/`deliver` refuse naming `fab dispatch restart` and type nothing, and `logs` reports the gone worker instead of printing a `fab pane capture` hint aimed at it. Records written by older binaries carry no `pane_pid` and behave exactly as before (existence-only) at every consumer — the field is additive on transient per-change state, so **no migration** ships.
 
@@ -118,9 +118,68 @@ gig's `start` and `run` commands are **never merged and never substitute for eac
 | `{stage}.exit` | the wrapper | the exit code (`echo $? > ...`) — its presence is the "process finished" signal; **headless only** |
 | `{stage}-result.yaml` | the dispatched agent (contract) | the stage result; presence is required for `done` in both modes, and is the **sole** completion signal in pane mode |
 
+### fab dispatch resolve — `fab dispatch resolve <stage|role> [-o yaml] [--cli <name>] [--model <id>] [--effort <level>]`
+
+Pure query — no side effects, no `.fab-dispatch/` state, no `<change>` argument. It is the structured query the pipeline skills run **immediately before every dispatch** (`_preamble.md` § Per-Stage Model Resolution): it returns the stage's gig role, **gig's own answer** for that role, and fab's **dispatch rung** — the decision of *how* to dispatch the stage, which is fab's, made from `dispatch.mode` and the CLI's capabilities. **Which agent plays the role is gig's decision** (`gig preset`, a repo `gig.yaml`, a context hook), never fab config; fab runs `gig who <role> --json` in the current directory and echoes `result` **verbatim** — no validation against any CLI's accepted set (CLI neutrality).
+
+**Selector.** One positional, required — a pipeline **stage**, mapped through the fixed stage → gig role map (fab policy, not overridable), or one of gig's four shipped **roles**, passed through as itself:
+
+| Stage | gig role |
+|-------|----------|
+| `intake` | `session` |
+| `apply` | `worker` |
+| `review` | `review` |
+| `hydrate` | `worker` |
+| `ship` | `quick` |
+| `review-pr` | `worker` |
+
+The roles `session`, `worker`, `review` and `quick` resolve as themselves (`kind: role`); this is how `/fab-proceed`'s prefix steps resolve — `session` for the `_intake` procedure, `quick` for `/fab-switch` and `/git-branch`. Anything else — including the retired aliases `default`, `operator`, `doing`, `fast` — exits **2**, naming the valid stages and roles.
+
+**Flags.** `--cli <name>`, `--model <id>` and `--effort <level>` are forwarded to `gig who` **only when supplied** (so `--model=` explicitly clears the model). `--cli` is query-only: `fab dispatch start` re-asks gig without override flags, so it can never move a stage onto another CLI. `-o yaml` selects the structured document; any other `-o` value is a usage error (exit 2).
+
+**`-o yaml` document** — key order fixed, byte-stable for the same gig answer:
+
+```yaml
+selector: review          # what was typed
+kind: stage               # stage | role
+role: review              # the gig role asked for
+result:                   # gig's `result` object, VERBATIM (the keys gig emits)
+  role: review
+  registered: true
+  preset: claude-codex
+  cli: codex
+  model: gpt-5.6-sol
+  effort: xhigh
+  command:
+    start: [codex, --dangerously-bypass-approvals-and-sandbox, -m, gpt-5.6-sol, -c, model_reasoning_effort=xhigh]
+    run: [codex, exec, --dangerously-bypass-approvals-and-sandbox, -m, gpt-5.6-sol, -c, model_reasoning_effort=xhigh]
+    prompt: stdin
+  env: {}
+  can: { run: true, effort: [low, medium, high, xhigh], resume: false, native: false }
+  skill_prefix: $
+model_alias: ""           # fab-derived: the native Agent-tool alias (opus/sonnet/haiku/fable) for a Claude model, else ""
+dispatch:                 # ABSENT exactly when the native rung resolves
+  rung: headless          # pane | headless
+  command: codex exec --dangerously-bypass-approvals-and-sandbox -m gpt-5.6-sol -c model_reasoning_effort=xhigh
+  reason: "pane unavailable: no tmux; native unavailable"   # omitted when there was no descent
+```
+
+- `model_alias` — a versioned Claude ID maps to its family alias and a bare alias passes through as itself (prefix match: `claude-opus-` → `opus`, …); empty for an empty or non-Claude model. A non-empty model with an empty alias cannot resolve native and descends to a CLI rung; an empty alias on the native arm therefore means an empty model → inherit.
+- `dispatch` — the `dispatch.mode` ladder fed by gig's capabilities: pane when `$TMUX` is set and `result.command.start` is non-empty; native when `result.can.native` is true and the model is empty or aliasable; headless when `result.can.run`. Selection starts at the `dispatch.mode` preference (default `native`) and descends only through `pane → native → headless`. `command` is gig's `start` line (pane) or `run` line (headless), shell-quoted with env prefixes as `NAME="$REF"`; `reason` carries the semicolon-joined causes of any descent. Skills branch only on key presence and never execute `dispatch.command` (`_preamble.md` § CLI-Adapter Dispatch). A CLI with no reachable rung exits **1**, naming the CLI and pointing at its gig definition (`gig clis show <cli>`: a `start` command for pane, `can.native` for native, a `run` command for headless).
+- **Effort is advisory on the NATIVE arm.** `result.effort` is reliably honored only where it rides a composed CLI command (`fab dispatch` headless/pane). On native Agent-tool dispatch it can only be injected as a prompt instruction and the session-level effort dominates (a known Claude Code limitation, GitHub #64033/#39220); model differentiation works on both arms.
+- **gig not installed:** `result` is the built-in Claude Code fallback (no model, no effort, `can.native: true`) and one notice per process goes to stderr — ``fab: gig is not installed; every agent role falls back to Claude Code with its default model (install gig to choose agents per role)``. A gig error (exit 1 — an unknown CLI, a bad definition) is fab's error carrying gig's message; gig's warnings pass through to stderr.
+- **Retired config keys.** When a config file carries a retired key (`agent`, `agent_presets`, `clis`, `providers`) or a `FAB_AGENT_*` / `FAB_CLIS` / `FAB_PROVIDERS` variable is set, fab says once per process that it is ignored, that `gig preset` replaces it, and that `fab config upgrade` deletes it.
+- **Runs OUTSIDE a fab project** — a config-only command: with no `fab/` up the tree it does not fail closed; gig answers from the current directory and `dispatch.mode` degrades to the project-free cascade (env > system `~/.config/fab-kit/config.yaml` > built-in).
+- **Human form** (no `-o`): one `key: value` line per field — `selector`, `role`, `cli`, `model`, `effort`, `model_alias`, `rung` (`native` when `dispatch:` would be absent), plus `command` and `reason` when the rung is not native. For people; not a parsed contract.
+- **`skill_prefix`** — `result.skill_prefix` is the explicit-skill-invocation prefix of the resolved CLI (the shipped `codex` uses `$`, the others `/`); consumers compose `<skill_prefix><skill>[ <args>]` (`_cli-agents.md` § Skill Prompts owns receiver selection and quoting).
+
+**Exit codes**: `0` success; `1` operational (gig failure, no reachable rung, unreadable config); `2` usage (unknown selector, missing/extra positional, bad `-o`).
+
+The former agent-launcher and line-protocol resolver commands are removed: they exit 2 with a pointer here and to gig (`gig start [role]`, `gig run [role]`, `gig preset ls`, `gig models`, `gig who <role>`).
+
 ### start — `fab dispatch start <change> <stage> [--timeout <secs>] [--headless]`
 
-Launches a **HEADLESS** stage worker. Resolves `<change>` → 4-char ID; reads the stage prompt on **stdin** → `{stage}-prompt.md`; asks gig which agent plays the stage's role (`gig who <role> --json`, run in the repo root; stage → role per `_cli-fab.md` § fab resolve-agent — `apply`/`review-pr`/`hydrate` → `worker`, `review` → `review`, `ship` → `quick`, `intake` → `session`) and composes gig's returned argv — the same answer `fab agent <stage> -o yaml` projects. **One gig answer per launch feeds both the mode ladder and the command. `start` has no `--cli`/`--model`/`--effort` surface**, so `fab agent`'s invocation-time overrides do NOT reach it: an override binds the **native Agent-tool arm** only, and moving a stage onto another CLI means changing what gig resolves for its role (`gig preset`, a repo `gig.yaml`, a hook), not passing a flag (see `_cli-fab.md` § fab agent). The old `agent.*`/`clis` config keys are not read; a stale one prints a one-time notice. With gig not installed the stage resolves to the built-in Claude Code fallback.
+Launches a **HEADLESS** stage worker. Resolves `<change>` → 4-char ID; reads the stage prompt on **stdin** → `{stage}-prompt.md`; asks gig which agent plays the stage's role (`gig who <role> --json`, run in the repo root; stage → role per § fab dispatch resolve — `apply`/`review-pr`/`hydrate` → `worker`, `review` → `review`, `ship` → `quick`, `intake` → `session`) and composes gig's returned argv — the same answer `fab dispatch resolve <stage> -o yaml` projects. **One gig answer per launch feeds both the mode ladder and the command. `start` has no `--cli`/`--model`/`--effort` surface**, so `fab dispatch resolve`'s invocation-time overrides do NOT reach it: an override binds the **native Agent-tool arm** only, and moving a stage onto another CLI means changing what gig resolves for its role (`gig preset`, a repo `gig.yaml`, a context hook), not passing a flag. The retired `agent.*`/`clis` config keys are not read; a stale one prints a one-time notice. With gig not installed the stage resolves to the built-in Claude Code fallback.
 
 **Pane mode's entry is `open`, not `start`.** A pane worker is spawned and delivered to in two steps with an agent-driven readiness gate between them, which a single-shot launch has nothing to map onto. `start` therefore refuses a pane landing, always before any state write, in both shapes it can arrive:
 
@@ -131,7 +190,7 @@ Launches a **HEADLESS** stage worker. Resolves `<change>` → 4-char ID; reads t
 
 The refusal fires **after** the descent has had its chance, which is load-bearing: a stale `$TMUX` makes the ladder pick pane, and descending to headless on the failed reachability probe is exactly what keeps an unattended `start` working there. Only a pane rung that survives validation is a genuine "you wanted a watchable worker" landing. The `--pane`/`--timeout` mutual-exclusion rule dissolved with the flag; `--timeout` and `--headless` are unaffected and still compose.
 
-**Mode selection = explicit overrides, then the configured descent ladder** — the same pure `dispatch.SelectMode` ladder `restart` and `fab agent <stage> -o yaml` use. Evaluated in order, the first explicit match wins (each keys on whether the flag was **supplied**, not its value, so `--timeout 0` / `--server ""` still count). With no explicit signal, selection starts at `dispatch.mode` and chooses the first possible rung at or below it:
+**Mode selection = explicit overrides, then the configured descent ladder** — the same pure `dispatch.SelectMode` ladder `restart` and `fab dispatch resolve <stage> -o yaml` use. Evaluated in order, the first explicit match wins (each keys on whether the flag was **supplied**, not its value, so `--timeout 0` / `--server ""` still count). With no explicit signal, selection starts at `dispatch.mode` and chooses the first possible rung at or below it:
 
 | # | Signal | Mode | Selection is |
 |---|--------|------|--------------|
@@ -142,7 +201,7 @@ The refusal fires **after** the descent has had its chance, which is load-bearin
 | 5 | *(none of the above)* | first possible rung in `pane → native → headless`, beginning at `dispatch.mode` | **automatic** |
 
 - Pane is possible when tmux is available and gig's answer has a `start` command; native when `can.native` is true and the resolved model is empty or maps to an Agent-tool alias; headless when `can.run` is true. A missing prerequisite skips that rung, and automatic selection never ascends. At the resolver seam `$TMUX` presence represents tmux availability; the pane path validates with a real reachability probe before launch, and under `restart`'s automatic selection a failed probe re-runs the same descent with `tmux unreachable`. An empty `$TMUX` reads as unset. **`$TMUX_PANE` is separate**: it chooses pane shape only after pane mode resolves.
-- An automatic native result is not launchable by this command family: `start`/`restart` error before state writes and tell the caller to re-run `fab agent <stage> -o yaml`, whose absent `dispatch:` key selects the native Agent-tool adapter.
+- An automatic native result is not launchable by this command family: `start`/`restart` error before state writes and tell the caller to re-run `fab dispatch resolve <stage> -o yaml`, whose absent `dispatch:` key selects the native Agent-tool adapter.
 - **`--pane` + `--headless` is a usage error** on `restart` (exit 2, cobra flag group — fired before any work, so nothing is launched and nothing persisted). `--headless` + `--timeout` **composes** (both select headless).
 
 **The headless launch** runs gig's quoted `run` command **DETACHED**, cwd = repo root. The prompt file is the wrapper's stdin; gig's `prompt` mode decides how the CLI reads it — `stdin`: nothing is added; `argument`: ` "$(cat)"` is appended as the last argument; `flag:<name>`: ` <name> "$(cat)"` is appended (the `$(cat)` runs inside the interactive shell, where stdin is the prompt file). gig's `env` (`NAME: "$REF"`) is rendered as `NAME="$REF"` prefixes inside the wrap, so references resolve after the rc files load:
@@ -168,7 +227,7 @@ Every place fab hands a resolved CLI command to tmux or to `sh` for a dispatch, 
 - **Pane:** the interactive shell execs (bash, zsh) or forks and waits on (dash) the CLI, so the CLI becomes the pane's foreground process once started — while rc files load the pane reads as the shell, which the readiness gate classifies `booting`. Caveat: an rc that runs an external command in the foreground (e.g. `keychain`, a bare `sleep`) makes that command the pane's foreground for its duration, so the gate's takeover precondition is satisfied early and `fab pane ready` / `fab dispatch ready` can report `ready` before the agent has started — keep interactive rc steps fast, or expect a re-probe after delivery fails to verify. Likewise an rc that `exec`s another shell or auto-attaches tmux takes the launch over, and in headless mode an rc that reads stdin consumes part of the prompt — and the pane still dies with the CLI. Dispatch workers and `fab pane open` get **no** shell fallback.
 - **Interactive spawns:** the `; exec "$SHELL"` fallback and gig's env prefix (`NAME="$REF"`) go **inside** the wrap — `${SHELL:-/bin/sh} -i -c 'NAME="$REF" <agent> <prompt>; exec "$SHELL"'` — so the shell that owns the terminal takes the pane over after the agent exits. Outside the wrap, bash and zsh die on their first tty read and the pane closes.
 - **Headless:** the prompt redirect and the recorded exit code still reach the CLI. `--timeout` uses `timeout -s HUP`, and `fab dispatch kill` sends SIGTERM then SIGHUP, because interactive shells ignore SIGTERM — a TERM alone could leave the shell alive to start (or continue) the CLI. Shell startup noise (bash's `no job control in this shell`, rc-file output) may precede the CLI's output in `{stage}.log`.
-- The record's `spawn_cmd` and `fab agent -o yaml`'s `command` stay the **unwrapped** resolved command.
+- The record's `spawn_cmd` and `fab dispatch resolve -o yaml`'s `dispatch.command` stay the **unwrapped** resolved command.
 - A gig CLI definition that hand-wraps its `start`/`run` the same way no longer needs to — the double wrap still works (it nests, sourcing the rc twice).
 - **Limitation — POSIX shells only:** on the tmux paths `${SHELL:-/bin/sh}` is expanded by tmux's `default-shell`, so a non-POSIX `default-shell` (fish, nushell) rejects the syntax and the launch fails.
 

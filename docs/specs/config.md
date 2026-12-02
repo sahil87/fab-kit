@@ -20,6 +20,13 @@
 > `internal/configscope` (scope taxonomy) + `src/kit/scaffold/` (non-config files) — no stub copy of
 > the config exists anywhere.
 
+> **Update (261202-8ixj).** gig took over agent choice, so the `agent.*`, `agent_presets`, `clis` and
+> `providers` keys, their registry rows, resolver and reference-fence block were **removed**; `defaults.yaml` now
+> holds only the `dispatch:` block. The machine config moved from `~/.fab-kit/config.yaml` to
+> `~/.config/fab-kit/config.yaml` (read from the old location for one more release). `fab config upgrade`
+> deletes the retired keys and moves the file; the `2.31.2-to-2.32.0` migration runs it. Passages below that
+> still mention the retired keys are historical examples of the mechanism, not live schema.
+
 `fab/project/config.yaml` is the single project-config file the `fab` binary and the markdown skills
 read. This spec fixes how its schema is modeled: not as prose, but as an ordered **per-field metadata
 table** from which every rendering (the commented-YAML `fab config explain`, the `--json` dump, and
@@ -46,40 +53,34 @@ table adds *structure*, never a second copy of *values*.
 ## The per-field schema
 
 Each row of the table models one **override unit** — a meaningful override surface, coarser than a
-leaf key. Map-valued fields (`clis`, `agent.profiles`, `stage_hooks`) are single rows with
+leaf key. Map-valued fields (`stage_hooks`) are single rows with
 structured defaults, matching the per-field deep-merge semantics [Change 2] uses (maps merge per-key,
 lists replace, scalars replace).
 
 | Field | Meaning |
 |-------|---------|
-| `key` | Dotted path of the override surface (e.g. `agent.profiles`, `project.name`, `true_impact_exclude`). The identity used by the JSON dump and the JSON↔YAML key-parity guard. |
+| `key` | Dotted path of the override surface (e.g. `dispatch.mode`, `project.name`, `true_impact_exclude`). The identity used by the JSON dump and the JSON↔YAML key-parity guard. |
 | `default` | The **canonical** built-in default (typed). What the cascade [Change 2] falls back to when no layer overrides the field. A field with no built-in default carries `null` — uniformly, never a typed empty (`[]`/`{}`/`""`). See § Default semantics. |
 | expected kind | Internal YAML shape (`string`/`bool`/`int`/`float`/`null`/`sequence`/`mapping`) used for registry resolution and input validation. `fab config set` accepts only scalar leaves whose kind is `string`/`bool`/`int`/`float`; collection kinds remain discoverable for `explain` and environment overlays. This does not alter the established `--json` wire shape. |
 | `description` | One-line summary of the field. Required (non-empty) — the registry lint rejects an empty description. Feeds the JSON dump and, later, the generated comment scaffold [Change 3]. |
 | `scope` | Override visibility across the cascade layers: `project` / `system` / `both`. See § Scope taxonomy. |
 | `advertise` | The "C flag": whether [Change 3]'s managed fence scaffolds this field as a commented reference when it is not overridden. See § Advertise semantics. |
-| `renamed_from` | Previous key path for mechanical rename carry-forward. Set on `agent.profiles` (`agent.tiers`) as of 260806-j9nh; `""` on every other row. See § renamed_from. |
+| `renamed_from` | Previous key path for mechanical rename carry-forward. `""` on every row today (the two rows that ever carried it, `clis` and `agent.profiles`, were removed). See § renamed_from. |
 | `init-seed` | Whether the field is an A-class **identity** field written LIVE at `fab config init --project` time ([Change 3]) — `project.name`/`project.description`/`source_paths`/`test_paths`. The generator's live block above the fence; every other field is fence territory from day one. Consumed by the init generator, NOT exposed in the `--json` schema dump (like the rendered YAML segment). |
 
 ### Defaults are sourced from canonical Go symbols — no second copy
 
-Every default that has a canonical Go symbol is referenced from it, not copied: the claude session
-command from `agent.DefaultInteractiveCommand`, the per-role profiles via `agent.DefaultProfile` over
-`agent.RoleNames()`, the stage names via `agent.StageNames()`. Those symbols are projections of one
-values file, not independent constants: the built-in tier's values — the two depth knobs' `claude`,
-the five `dispatch` defaults (`mode: native`, `column_width: 45`, `min_cols: 50`, `min_rows: 20`, `reap_done: true`), and the four
-CLIs' capability grammars and role fills — live in `src/go/fab/defaults.yaml`,
-embedded into the binary via `go:embed` and parsed once. The five dispatch values reach
-`internal/config` through its exported `DefaultDispatchMode` / `DefaultDispatchColumnWidth` /
-`DefaultDispatchMinCols` / `DefaultDispatchMinRows` / `DefaultDispatchReapDone`, which are **package-level vars carrying no literal of their own**, assigned
-by `internal/agent`'s `init()` from the parsed `defaults.yaml`. The push direction is cycle-forced:
-agent imports config, so config can never read the values back from agent — assigning into config at
-init is the only direction the import graph allows. The nil-safe accessors
-(`GetDispatchMode`/`GetDispatchColumnWidth`/`GetDispatchMinCols`/`GetDispatchMinRows`/`GetDispatchReapDone`) and every other consumer read the
-same exported symbols as before. The registry construction fails loud
-(returns an error rather than emitting a degraded reference) if a role reported by `RoleNames()` does not
-resolve through `DefaultProfile`, or a row has an empty description or
-an invalid scope — the same fail-loud discipline the pre-metadata-table renderer applied to its invariants.
+Every default that has a canonical Go symbol is referenced from it, not copied: the stage names via
+`agent.StageNames()` and the `dispatch` defaults. Those symbols are projections of one values file,
+not independent constants: the built-in tier's values — the five `dispatch` defaults (`mode: native`,
+`column_width: 45`, `min_cols: 50`, `min_rows: 20`, `reap_done: true`) — live in the `dispatch:` block of
+`src/go/fab/defaults.yaml`, embedded into the binary via `go:embed` and parsed once by `internal/config`
+itself. They reach the exported `DefaultDispatchMode` / `DefaultDispatchColumnWidth` /
+`DefaultDispatchMinCols` / `DefaultDispatchMinRows` / `DefaultDispatchReapDone` package vars, which carry no
+literal of their own. The nil-safe accessors
+(`GetDispatchMode`/`GetDispatchColumnWidth`/`GetDispatchMinCols`/`GetDispatchMinRows`/`GetDispatchReapDone`)
+and every other consumer read those symbols. The registry construction fails loud (returns an error rather than
+emitting a degraded reference) if a row has an empty description or an invalid scope.
 
 ### Canonical default vs. rendering example
 
@@ -97,10 +98,7 @@ A field with **no meaningful built-in default** carries `null` — uniformly, ne
 resolver consumes; distinguishing an empty list from an empty map from an empty string would leak a
 Go-side implementation detail that carries no cascade meaning and would make `--json` emit
 `null`/`[]`/`{}`/`""` inconsistently for the same "no default" concept. So a **non-null** `default`
-always denotes a real built-in value (today: the `clis` row's **four built-in CLIs** —
-claude/codex/agy/kimi, each with its capability grammar and per-role fills except kimi, which
-deliberately ships none (`260808-rpsr`) — the resolved
-`agent.profiles` defaults, the two depth knobs' `claude`, `dispatch.mode`'s `native`,
+always denotes a real built-in value (today: `dispatch.mode`'s `native`,
 `dispatch.column_width`'s `45`, `dispatch.min_cols`' `50`, `dispatch.min_rows`' `20`, and `dispatch.reap_done`'s `true`); every other row is `null`.
 **The five `dispatch` rows are
 the convention's boundary cases and are deliberately not `null`**: mode is a real string default,
@@ -117,30 +115,17 @@ place the three siblings' shapes diverge; the registry row still carries the pla
 real value that survives the merge, but the loader's merged tree carries no built-in-defaults tier (see
 § The defaults tier is materialized for the READ MODEL), so an unset key still reaches Unmarshal as
 absent.
-The same rule governs the **per-role fills** inside the `clis` default: a built-in's `profiles`
-map is projected whenever it ships real fills (`260806-ywkx`), which three of the four do. The
-convention applies one level down instead — claude's and codex's maps are exhaustive (all six roles),
-while agy's is **sparse**, and a role fab-kit ships no fill for is **omitted entirely** rather than
-emitted as an empty object, since that would assert a built-in fill that deliberately does not exist
-(the omitted roles resolve the CLI's `default` entry). `kimi` is that rule taken to its limit
-(`260808-rpsr`): it ships **no** fills at all — its `-m` takes a user-config model alias, so any pinned
-value would break non-managed installs — so its whole `profiles` key is omitted from the projected
-default and `profilesLines` renders no `profiles:` block for it in the reference, leaving the empty
-model to drop the `-m` pair and kimi to inherit the user's own `default_model`. The **deprecated flat**
-`clis.<name>.model`/`.effort` is likewise absent from every `default`: it exists only as a
-read-time alias for `profiles.default` until the `2.16.19-to-2.17.0` migration rewrites a config.
 
 ### Section-level prose lives on the row — the segment
 
 One-line `description`s cannot carry the narrative documentation blocks the reference needs (the
-CLIs explanation, the per-CLI dispatch/fill notes, the four built-in CLIs, the fixed
-stage→role mapping). Each table row therefore carries — alongside its one-line `description` — the
+dispatch preference ladder, the stage-hook grammar). Each table row therefore carries — alongside its one-line `description` — the
 **rendered YAML segment**: the field's commented block as it appears in the reference. `fab config
 explain` is generated by walking the table and concatenating those segments in order; there is no
 separate template. The `description` (the machine-readable one-liner, exposed in `--json`) and the
 `segment` (the human-readable block, exposed in the YAML) are two projections of **one** row, not a
 second copy of the schema to drift — a field's documentation is authored once, on its row. The rows for
-map-valued fields (`clis`, the `agent:` block, `stage_hooks`) build their segment by interpolating the
+map-valued fields (`stage_hooks`) build their segment by interpolating the
 same Go symbols their `default` reads, so the rendered prose carries no literal copy of any value.
 The existing reference tests assert those blocks verbatim; the restructure preserves them byte-for-byte.
 
@@ -181,7 +166,7 @@ key. It also matches the fence generator, whose override detection is top-level-
 ## Scope taxonomy (decision 6)
 
 `scope` states which cascade tier(s) may override a field. The rationale: the **system** tier
-(`~/.fab-kit/config.yaml`, [Change 2]) is restricted to *preference-class* fields — personal model/harness
+(`~/.config/fab-kit/config.yaml`, [Change 2]; formerly `~/.fab-kit/config.yaml`) is restricted to *preference-class* fields — personal model/harness
 choices — while *semantics-class* fields stay in the project file so the repo remains reproducible for
 teammates and CI. That restriction is also what makes the system tier's precedence over the project file
 (§ Override cascade) safe: the only fields it can outrank are the ones where "my machine beats this
@@ -189,15 +174,14 @@ repo's suggestion" is the intended answer.
 
 | scope | Meaning | Fields |
 |-------|---------|--------|
-| `both` | Overridable in either the project or the system layer (preference-class). | `agent.session`, `agent.workers`, `agent.preset`, `agent.profiles`, `clis`, `agent_presets`, `dispatch.mode`, `dispatch.column_width`, `dispatch.min_cols`, `dispatch.min_rows`, `dispatch.reap_done` |
+| `both` | Overridable in either the project or the system layer (preference-class). | `dispatch.mode`, `dispatch.column_width`, `dispatch.min_cols`, `dispatch.min_rows`, `dispatch.reap_done` |
 | `project` | Overridable only in the project file (semantics-class, repo-reproducible). | `project.*`, `source_paths`, `test_paths`, `true_impact_exclude`, `checklist.extra_categories`, `consolidate.detectors`, `docs_index.roots`, and (conservative default) `stage_hooks` |
 | `system` | Overridable only in the system layer. | *(none today; the value exists for completeness and [Change 2])* |
 
 The one field the decision-6 taxonomy does not enumerate (`stage_hooks`) defaults to `project`
 — the conservative choice, since system-visibility is opt-in per the same rationale. `dispatch`
 (`dispatch.mode`, the pane/native/headless preference ceiling; `dispatch.column_width`, the pane-worker column's
-width; `dispatch.min_cols`/`dispatch.min_rows`, the split geometry floor; `dispatch.reap_done`, whether a finished worker's pane is reclaimed) is `both` by the same
-reasoning that puts `agent`/`clis` there: all five keys express how the
+width; `dispatch.min_cols`/`dispatch.min_rows`, the split geometry floor; `dispatch.reap_done`, whether a finished worker's pane is reclaimed) is `both` because all five keys express how the
 **operator** prefers to launch and observe stage workers on **this machine** — the adapter ceiling, how
 much of the window that pane takes, and whether a done worker's pane lingers — not what the repo's
 pipeline means, so they must be settable once
@@ -219,13 +203,12 @@ one-line data change (in `internal/configscope`).
 
 `dispatch.mode` accepts exactly `pane`, `native`, or `headless`; absent and invalid values resolve to
 the canonical `native` default, with invalid input producing a `fab: warning:` diagnostic. It is a
-preference ceiling: automatic resolution descends only through `pane → native → headless`. CLI
-fields are independent capabilities—`interactive_command` for pane, `native: true` for the Agent-tool
-adapter, `headless_command` for headless—and their presence never chooses policy. Claude ships all
-three; codex, agy, and kimi ship pane/headless grammar without native capability. The
-`2.17.3-to-2.18.0` migration rewrites live `dispatch.watchable: true` to `mode: pane`, removes live
-`watchable: false`, sweeps project and system config, and leaves commented/fence content untouched.
-There is no binary read-time alias; an unmigrated legacy key is inert.
+preference ceiling: automatic resolution descends only through `pane → native → headless`. The
+capabilities it descends against are **gig's** (a `start` command for pane, `can.native` for the
+Agent-tool adapter, a `run` command for headless — `gig who <role> --json`); their presence never chooses
+policy. See [stage-models](stage-models.md). The `2.17.3-to-2.18.0` migration rewrote live
+`dispatch.watchable: true` to `mode: pane`; there is no binary read-time alias, so an unmigrated
+legacy key is inert.
 
 ---
 
@@ -262,7 +245,7 @@ model, at [Change 3]'s `fab config upgrade` time, every field is one of:
   managed fence, so the user can discover and opt in.
 
 `advertise: true` marks the C-eligible fields — the optional override surfaces a project has typically
-*not* set live: `agent.session`, `agent.workers`, `dispatch.mode`, `dispatch.column_width`,
+*not* set live: `dispatch.mode`, `dispatch.column_width`,
 `dispatch.min_cols`, `dispatch.min_rows`, `dispatch.reap_done`, `checklist.extra_categories`,
 `consolidate.detectors`, `true_impact_exclude`, `stage_hooks`, `test_paths`. `advertise: false` marks the init-seeded identity fields
 (`project.*`, `source_paths`), which are written live at `fab config init --project` time and not
@@ -273,56 +256,28 @@ re-advertised in the fence. (`fab_version` is no longer a config-file field — 
 [Change 3 — landed] the `fab config upgrade` / `fab config init --project` **fence generator** reads it
 to decide which un-overridden fields to scaffold into the managed fence.
 
-### Demotion — advertised surface ≠ documented surface (260806-j9nh)
+### Retired surface — the agent keys (261202-8ixj)
 
-`advertise: false` means "do not scaffold this into every project's fence"; it does **not** mean
-"undocumented". The agent machinery — **`agent.profiles`** and the whole **`clis`** table — is
-demoted on exactly that basis: the advertised agent surface is the two depth knobs (`agent.session`,
-`agent.workers`), and scaffolding the six role profiles plus the built-in CLI grammars cost ~90 commented
-lines of every project's `config.yaml` for a surface almost nobody overrides (naming a built-in CLI
-on a knob needs no `clis:` entry at all). Both rows keep their registry entries, their `--json`
-defaults, and their rendered segments, so they remain in `fab config explain` — the surface whose job
-*is* completeness — and in `fab config init --system` as the diet short-segment form.
-
-Two mechanics follow from the demotion:
-
-- **One segment per YAML block.** The `agent.session` row owns the whole `agent:` segment — the two
-  knobs live, plus a commented `profiles:` pointer/example — and `agent.workers` / `agent.profiles`
-  carry no segment of their own. Two segments emitting a live `agent:` parent would collide into a
-  duplicate YAML key and break the reference's round-trip, the same reason `project.name` owns the
-  `project:` block and `dispatch.mode` owns `dispatch:` (§ Several rows under one YAML block).
-- **`renamed_from` on `agent.profiles` is metadata, not a working carry.** It records the
-  `agent.tiers` → `agent.profiles` rename for `--json` consumers, but `fab config upgrade`'s rename
-  carry is a **top-level-key** operation and deliberately skips a same-top-level rename (§ renamed_from).
-  The on-disk rewrite is the `2.16.19-to-2.17.0` migration's job; the binary meanwhile keeps reading
-  `agent.tiers` per role (and the flat `clis.<name>.model`/`.effort` as an alias for
-  `clis.<name>.profiles.default`), so no config goes inert between the two.
+The agent machinery (`agent.*`, `agent_presets`, `clis`) once lived here, with `agent.profiles` and
+`clis` demoted to `advertise: false`. All of it is **removed**: the rows, their `explain` prose and the
+`agent:` block of the reference fence are gone, so `fab config set agent.workers codex` fails as an
+unknown key through the ordinary unknown-key path. `fab config upgrade` deletes a live retired key rather
+than parking it (§ Retired keys and the machine-file move).
 
 ---
 
 ## renamed_from — mechanical rename carry-forward
 
-`renamed_from` names a field's previous key path so [Change 3]'s `fab config upgrade` can carry a
-user's value forward across a rename mechanically, instead of each rename needing a hand-written
-migration. Historical renames predating the field (e.g. `agent.spawn_command` →
-`clis.claude.interactive_command`, change tykw) were already handled by shipped migrations and are
-**not** backfilled. The `--json` dump omits the field when empty.
-
-**Two rows carry it today.** `clis` records the 261120-f2ly rename from `providers` — a genuine
-top-level → top-level rename, so it is the one row whose carry is *operative*: `fab config upgrade`
-rewrites a live `providers:` key to `clis:` (value block verbatim, skipped when `clis:` is also live;
-the nested `.provider` leaf and a both-live merge are the `2.30.1-to-2.31.0` migration's job, and the
-binary reads every old spelling for one minor release — see
-[stage-models](stage-models.md) § Migrating from `provider`). `agent.profiles`, recording the
-260806-j9nh rename from `agent.tiers`, is the field's documented **limit**. The carry is a **TOP-LEVEL-key** operation — the
-upgrader rewrites a column-0 `key:` token and preserves the whole value block verbatim beneath it — so
-it can only carry a rename whose old and new keys are *different* top-level keys. `agent.tiers` →
-`agent.profiles` collapses to `agent` → `agent`, which `registryTopLevelKeys` deliberately skips (it
-would otherwise log a spurious "carried rename" on every run). So on that row `renamed_from` is
-**metadata for `--json` consumers**, not a working carry: the on-disk rewrite is the
-`2.16.19-to-2.17.0` migration's job, and the binary meanwhile reads `agent.tiers` per role so nothing
-goes inert in between. A future nested-aware carry would make the row's metadata operative without a
-registry change.
+`renamed_from` names a field's previous key path so `fab config upgrade` can carry a user's value
+forward across a rename mechanically, instead of each rename needing a hand-written migration.
+Historical renames predating the field were already handled by shipped migrations and are **not**
+backfilled. The `--json` dump omits the field when empty. **No row carries it today** (the `clis` row's
+carry from `providers` and the `agent.profiles` metadata from `agent.tiers` left with those rows; the
+provider→cli read-time machinery is deleted, and `providers` is now one of the retired keys
+`upgrade` deletes). The carry is a **TOP-LEVEL-key** operation — the upgrader rewrites a column-0 `key:`
+token and preserves the whole value block verbatim beneath it — so it can only carry a rename whose old
+and new keys are *different* top-level keys; a same-top-level or nested rename is skipped
+(`registryTopLevelKeys`).
 
 ---
 
@@ -341,35 +296,17 @@ using stdlib `encoding/json` only (no new dependencies). Each element is a per-f
     "advertise": false
   },
   {
-    "key": "agent.profiles",
-    "default": {
-      "default":  { "cli": "claude", "model": "...", "effort": "..." },
-      "operator": { "cli": "claude", "model": "...", "effort": "..." },
-      "doing":    { "cli": "claude", "model": "...", "effort": "..." },
-      "review":   { "cli": "claude", "model": "...", "effort": "..." },
-      "hydrate":  { "cli": "claude", "model": "...", "effort": "..." },
-      "fast":     { "cli": "claude", "model": "...", "effort": "..." }
-    },
-    "description": "Per-stage model override. ...",
+    "key": "dispatch.mode",
+    "default": "native",
+    "description": "Stage-dispatch mode ...",
     "scope": "both",
     "advertise": true
   }
 ]
 ```
 
-- The `agent.profiles` `default` is a map **keyed by role name** (one entry per `agent.RoleNames()` role —
-  `default`, `operator`, `doing`, `review`, `hydrate`, `fast`), each a `{cli, model, effort}`
-  profile; the first-level `default` key is the *default role*, not a wrapper. Likewise
-  `clis.default` is keyed by CLI name (four entries — claude/codex/agy/kimi), each carrying
-  its independent `interactive_command`, `headless_command`, and `native` capabilities (omitted when
-  unavailable, so each block shows exactly what it ships). An optional `models_command` supplies JSON
-  rows to `fab agent models` in place of the built-in adapter; no built-in ships one, so it is omitted
-  from the default projection. Claude ships all three launch capabilities; codex, `agy`, and `kimi`
-  both commands without native. agy's interactive grammar is
-  `agy --dangerously-skip-permissions --model {model}`; its exact-path trust wall is handled as an
-  ordinary readiness-gate judgment round, with live verification retained in backlog `[agik]` until
-  quota resets. Every entry carries **no** `model`/`effort` — see § Default semantics.
-- `renamed_from` is omitted when empty (`omitempty`), so it appears on the `agent.profiles` object only.
+- A non-null `default` is a real built-in value (the five `dispatch` rows); every other row is `null`.
+- `renamed_from` is omitted when empty (`omitempty`); no row carries it today.
 - Output is deterministic and byte-stable, like the commented-YAML rendering — the table is ordered and
   the marshalling is stable.
 - Without the flag, bare `fab config explain` prints the commented YAML exactly as before. An
@@ -395,30 +332,29 @@ authoritative detail alongside the Change 1 schema.
 ### Override cascade
 
 Effective config resolves across four tiers, highest precedence first, at the single loader seam
-`internal/config.LoadPath` (so every consumer — preflight, impact, status, agent, deprecated resolve-agent, dispatch,
-operator, batch, spawn, prmeta — sees effective config with zero per-caller change):
+`internal/config.LoadPath` (so every consumer — preflight, impact, status, `fab dispatch resolve`, dispatch,
+batch, prmeta — sees effective config with zero per-caller change):
 
 1. **environment** — YAML-valued variables derived from registry keys
-2. **system** — `~/.fab-kit/config.yaml` (co-located with the version cache; XDG path rejected — decision 5)
+2. **system** — `~/.config/fab-kit/config.yaml` (a fixed root under the toolkit config-home standard: `$HOME/.config/fab-kit/`, `$XDG_CONFIG_HOME` is **not** honored — pinned by a test; the version cache `~/.fab-kit/versions/` stays where it was). See § The machine config file
 3. **project** — `fab/project/config.yaml`
 4. **built-in defaults** — the values in the module-root embedded `defaults.yaml` (read through
    the Go symbols this spec's table references), applied at the
-   existing point-of-use seams (`internal/agent`'s role/CLI resolution, the nil-safe accessors)
+   existing point-of-use seams (the nil-safe accessors)
    and projected as a materialized read-model tier by `configref.DefaultsMap` (below)
 
 The deployed one-line restatement an agent needs lives in `_cli-fab.md` § fab config show (the deployed owner); this section owns the design rationale.
 
-**The system tier outranks the project file.** For a *preference-class* key — "which worker CLI do
+**The system tier outranks the project file.** For a *preference-class* key — "which dispatch mode do
 I like on this machine" — a repo's committed suggestion losing to the user's own machine-wide choice is
-the point: the alternative made a personal `~/.fab-kit/config.yaml` preference silently inert in any
+the point: the alternative made a personal machine-config preference silently inert in any
 repo that happened to pin the key. What makes the order safe is that **scope enforcement is retained**:
 only `scope: system`/`both` fields are honored in the system file at all, so a semantics-class key
 (`source_paths`, `test_paths`, `stage_hooks`, …) can never appear there and the repo stays reproducible
 for teammates and CI. The flip changes no on-disk shape, so it ships **without a migration** — it is
 carried by docs and release notes (the constitution's migration rule governs user-data *restructuring*).
 
-All materialized tiers merge at the YAML map level, before unmarshal, **per leaf**: maps merge per-key
-(the existing `agent.profiles` precedent), **lists replace** (never concatenate), scalars replace, and
+All materialized tiers merge at the YAML map level, before unmarshal, **per leaf**: maps merge per-key, **lists replace** (never concatenate), scalars replace, and
 each leaf takes the value of the highest tier that defines it **non-empty**.
 
 **Empty-skip.** A leaf whose value at some tier is `null`, `""`, `[]`, or `{}` neither wins nor blocks —
@@ -437,63 +373,39 @@ environment, accepts only `scope: system`/`both`, and treats an empty value as u
 variable and one whose YAML parses empty, so the environment obeys the same empty-skip rule as every
 other tier and contributes neither an overlay leaf nor a provenance entry. A malformed value
 or a project-scoped environment override emits a `fab: warning:` and is ignored; an unknown/unrelated
-`FAB_*` variable is never examined. The supported user-facing examples are `FAB_AGENT_WORKERS` and
-`FAB_AGENT_SESSION`; `FAB_AGENTS` (plural) is unrelated and has no config meaning.
+`FAB_*` variable is never examined. The retired `FAB_AGENT_*`, `FAB_CLIS` and `FAB_PROVIDERS` variables are no longer read (fab notes
+once per process that they are ignored); `FAB_AGENTS` (plural) is unrelated and has no config meaning.
 
-### Agent presets — a selector and a definitions table (261124-e9nz)
+### The machine config file (261202-8ixj)
 
-`agent.preset` (scalar, scope `both`, advertised in the `agent:` fence segment) selects one named preset
-from the top-level `agent_presets` table (scope `both`, `advertise: false` like `clis`). A preset is a
-**sparse** bundle of fields fab already has — `session`, `workers`, `profiles.<role>.{cli,model,effort}`, plus
-a display-only `description` — so the resolver and its consumers keep their existing semantics; the preset only
-adds fields to the `agent.*` tier. Full resolution semantics live in
-[`stage-models.md`](stage-models.md) § Agent presets and the deployed restatement in `_cli-fab.md`
-§ Agent presets; the config-schema facts are:
+The system tier reads `~/.config/fab-kit/config.yaml`. For **one release** the loader keeps a read
+cascade so nothing breaks before the file is moved:
 
-- **Definitions merge per key across layers** like every other map: built-in (the `agent_presets:` block of
-  the embedded `defaults.yaml`) < project < system < env (`FAB_AGENT_PRESETS`). A project can add a preset; a
-  system file can tweak one field of a built-in. The built-in tier reaches `internal/config` through an
-  `init()` push from `internal/agent` (the same cycle-forced direction as the `DefaultDispatch*` vars), and
-  `Config.AgentPresets` carries only the file+env layers, mirroring `Config.CLIs`.
-- **The precedence rule — the choosing-layer splice.** Exactly one preset is active: the winner of
-  `agent.preset` across env > system > project (first non-empty). Its fields enter **at the layer that chose
-  it, directly below that layer's own explicit `agent.*` fields** — the effective tree is
-  `MergeLayers(project', system', env')` where only the choosing layer is replaced by
-  `MergeLayers({agent: presetFields}, thatLayer)`. So the preset beats explicit `agent.*` fields in lower
-  layers, loses to explicit fields at the same or a higher layer, and invocation flags stay on top. The splice is
-  implemented once in the loader (`applyPreset`, called by both `fromProjectMap` and `layersFrom`) because layer
-  identity exists nowhere else; `fab config show` therefore prints the spliced tree consumers resolve from. The
-  `Config`/`Layers` carry an `AppliedPreset` record (name, choosing layer, the `agent.*` leaves the preset
-  actually supplied) that `internal/agent` reads to label `source.*`.
-- **Reserved `none`**: wins the selection like a name, activates nothing; a definition named `none` is warned
-  about and ignored.
-- **Set-time validation vs. resolve-time warning.** An unknown name at resolve time warns and is treated as
-  unset (config must never brick a spawn); `fab config set [--system] agent.preset <name>` rejects a name that
-  is not defined (built-in ∪ system ∪ project ∪ env) or `none`, with a non-zero usage error naming the sorted
-  defined set. `agent_presets.<name>.<field>` dotted leaves (`description`/`session`/`workers`,
-  `profiles.<role>.<cli|model|effort>`) are settable/unsettable following the `clis.<name>.<field>`
-  precedent; CLI names inside them are not validated at write time.
-- **`show --origin`**: `agent.preset` shows with its layer origin like any key; each `agent.*` leaf the
-  preset supplied is attributed to the choosing layer with origin detail `preset <name>` (text:
-  `<label> (preset <name>)`; JSON `origin_detail: "preset <name>"`). The preset is modelled as a synthetic tier
-  directly below the choosing layer's own tier, so a shadowed preset leaf still appears in the keyed stack.
+| New file | Old `~/.fab-kit/config.yaml` | Reads | Says (stderr, once per process) |
+|---|---|---|---|
+| present | absent | new | nothing |
+| absent | present | **old** | `fab: reading ~/.fab-kit/config.yaml — run `fab config upgrade --system` to move it to ~/.config/fab-kit/config.yaml (the old location is read for one more release)` |
+| present | present | **new only** | `fab: ~/.fab-kit/config.yaml is ignored because ~/.config/fab-kit/config.yaml exists — delete the old file` |
+| absent | absent | neither | nothing |
+
+`fab config show --origin` / `--json` report the path actually read as the system layer's origin detail.
+An unset `$HOME` keeps the read cascade fail-open (no system layer), while system-targeted commands
+(`set|unset|init --system`, `upgrade --system|--all`) fail with `fab: $HOME is not set; cannot locate
+~/.config/fab-kit/config.yaml`. System writers (`set`/`unset`/`init --system`) first move the old file when
+only it exists, so settings never split across two files. Retired keys and `FAB_AGENT_*` variables still
+produce a once-per-process notice (`internal/gig/legacy.go`) pointing at `gig preset` and
+`fab config upgrade`; a machine config holding only `dispatch.*` prints no notice.
 
 ### The defaults tier is materialized for the READ MODEL, not for the loader
 
 `configref.DefaultsMap()` projects every registry row's canonical `default` into one YAML-shaped map —
 the real bottom tier the visibility and mutation surfaces merge beneath the files and the environment.
-`DefaultsMapFor(cfg)` is the same projection with the *derived* `agent.profiles` rows resolved against
-the **live** config (below).
+`DefaultsMapFor(cfg)` is the same projection kept for callers that hold a config.
 
-The loader deliberately does **not** merge that map. Two reasons, the second decisive:
-
-- `internal/config` cannot import `internal/configref` — `configref → agent → config` would close an
-  import cycle, which is why `internal/configscope` exists as a leaf in the first place.
-- The `agent.profiles` default is **derived** (resolved from the depth knobs and the CLI fills),
-  not stored. Merging it into the loader's tree would land a full `{cli, model, effort}` in
-  `Config.Agent.Profiles`, which the resolver reads as a **user override** outranking the CLI's own
-  fills — inverting the documented fill precedence and breaking `--cli` swaps. A registry-defaults
-  tier is sound for display and provenance; it is not sound for the resolver.
+The loader deliberately does **not** merge that map: `internal/config` cannot import
+`internal/configref` (`configref → agent → config` would close an import cycle, which is why
+`internal/configscope` exists as a leaf in the first place), and the loader's tree must keep meaning
+"what the files and environment said" so an unset key stays distinguishable from a default.
 
 The retained point-of-use seams therefore remain the loader's fourth tier (their wholesale collapse is
 still deferred), and `internal/config.DispatchConfig.ReapDone` stays a `*bool` for the same reason: the
@@ -534,44 +446,23 @@ environment walk cannot drift from the reference schema.
   descendant under an ancestor a higher tier replaced reports that replacing tier. Rendering:
 
   ```
-  $ fab config show agent.workers --origin
-  agent.workers = codex    # env $FAB_AGENT_WORKERS  (effective)
-  agent.workers = kimi3    # system /home/u/.fab-kit/config.yaml  (shadowed)
-  agent.workers = claude   # default  (shadowed)
+  $ fab config show dispatch.mode --origin
+  dispatch.mode = pane      # env $FAB_DISPATCH_MODE  (effective)
+  dispatch.mode = headless  # system /home/u/.config/fab-kit/config.yaml  (shadowed)
+  dispatch.mode = native    # default  (shadowed)
   ```
 
   The keyed listing names the tier (`env`/`system`/`project`/`default`) alongside its label, because a
   stack of two bare file paths is not readable; the winner-only listing keeps the bare
   `git config --show-origin` label vocabulary.
 
-  **The composed `agent.profiles.*` drill-down rows are knob-aware.** They are derived from the depth
-  knobs and the CLI fills rather than stored, so composing them against the registry's nil-config
-  `Default` made every role's CLI row read `claude # default` even when a knob named another
-  CLI. They now compose against the LIVE config (`configref.DefaultsMapFor`), so the reported
-  CLI (and its fills) is what the role would actually dispatch to. Only the user's per-role
-  **model/effort** overrides are stripped before resolving (a defaults tier never echoes a tier above
-  it); a per-role **CLI** override is KEPT for the model/effort derivation — the built-in fill is
-  a function of the CLI the role actually dispatches to, so stripping it composed a chimera row
-  (the override's CLI beside the knob CLI's fills) that disagreed with `fab agent <stage|role> -o yaml`.
-  The CLI leaf's own default stays knob-resolved, so keyed `--origin` shows the override
-  shadowing the knob's CLI while the model/effort leaves report the overridden CLI's fill as
-  `default (effective)`. Resolution stays CLI-neutral: a knob or override naming a CLI fab
-  ships nothing for is reported verbatim, with empty fills falling through under empty-skip.
-
   **`--json` is the machine contract.** A pure format switch over the four forms — text is
   byte-unchanged without it — so a consumer (a settings UI driving `fab config set`) never parses the
   presentation text. The provenance walk produces structured rows that both renderers consume, so the two
   formats cannot diverge on leaves, order, or edge cases. `--origin --json` is one flat array under a
-  single row schema (`key`, typed `value`, `origin`, `origin_detail`, `status`, optional
-  `derived_from`); new fields are added only as optional ones, per the toolkit's machine-format
-  stability rule. The default-tier `agent.profiles.<role>.*` rows are derived, so they keep
-  `origin: default` (the tier that holds the row) and may add `derived_from` naming the config leaf that
-  determined the value and that leaf's own tier — present only when that tier is env/system/project. A
-  CLI row carries it when `agent.workers`/`agent.session` is user-set; a model/effort row only when
-  the CLI-fill leaf itself (e.g. `clis.agy.profiles.doing.model`) is user-set, so a built-in fill
-  is never attributed even when a user knob selected its CLI (the CLI row's `derived_from`
-  explains that). Relabelling the text form the same way is a
-  deliberate follow-up, not part of this contract.
+  single row schema (`key`, typed `value`, `origin`, `origin_detail`, `status`); new fields are added
+  only as optional ones, per the toolkit's machine-format stability rule (an optional `derived_from`
+  once described the derived agent rows and is gone with them).
 - `fab config explain [<key>] [--json]` — the registry documentation query. Bare forms render the
   full commented YAML or JSON table; keyed forms render the owning segment or its row(s).
   `reference` is an invisible compatibility alias.
@@ -579,20 +470,16 @@ environment walk cannot drift from the reference schema.
   `internal/configupgrade`, never whole-document YAML marshal. Keys are registry-validated, including
   documented deep scalar leaves. `set` accepts only a single-line, comment-free YAML `string`, `bool`,
   `int`, or `float`; structural map keys, collection-valued leaves, collection/null values, multiline
-  input, and YAML comments are refused with manual-edit guidance. Model keys accept the reserved
-  `tool-default` value as a real override that wins over lower tiers and resolves to the tool's own
-  default model. An **empty value is refused** too, pointing at `fab config unset`: under empty-skip an
+  input, and YAML comments are refused with manual-edit guidance. An **empty value is refused** too, pointing at `fab config unset`: under empty-skip an
   empty leaf falls through and can never be effective, so writing one is a pure footgun rather than a
-  way to clear a key. For a key ending in `.model`, the refusal also points at
-  `fab config set <key> tool-default` as the way to request the tool's own default; non-model keys keep
-  the unset-only message. Emptiness is
+  way to clear a key. Emptiness is
   tested on the **parsed** value (`config.IsEmptyValue`), so the quoted-empty spellings (`''`, `""`) and
   an explicit `null` are refused alongside a blank or whitespace-only argument. Fence-only deep
   keys materialize every ancestor from the registry renderer before insertion.
 
   **`set` warns when a higher tier shadows the write.** The write is valid, so it succeeds and exits 0,
   but a `fab: warning:` on stderr names the tier that actually wins
-  (`agent.workers is shadowed by env $FAB_AGENT_WORKERS — the written value is not in effect`). It fires
+  (`dispatch.mode is shadowed by env $FAB_DISPATCH_MODE — the written value is not in effect`). It fires
   for either target — project shadowed by system or environment, `--system` shadowed by environment —
   and NOT for `--system` over a project value, which the system tier outranks. The check is fail-open:
   an unresolvable repo or unreadable layer prints nothing rather than failing a completed write. The
@@ -601,10 +488,7 @@ environment walk cannot drift from the reference schema.
 
   **`set` validates the value's domain at write time.** After the kind check, a value outside the key's
   accepted set or range is refused, writing nothing: `dispatch.mode` (`pane`/`native`/`headless`),
-  `dispatch.column_width` (1–99), `dispatch.min_cols`/`min_rows` (≥ 1), and the
-  CLI keys (`agent.session`, `agent.workers`, `agent.profiles.<role>.cli`) against the effective
-  CLIs table — built-ins plus the `clis:` keys of the cascade visible from the cwd — and
-  `agent.preset` against the defined presets plus the reserved `none`. The accepted
+  `dispatch.column_width` (1–99) and `dispatch.min_cols`/`min_rows` (≥ 1). The accepted
   sets and bounds are exported once and shared with the read-path accessors. Validation stays at the
   write chokepoint: the read path is still fail-open and CLI-neutral (a hand-edited bad value
   degrades to the default with a warning — a malformed personal preference must not brick every repo),
@@ -615,13 +499,13 @@ environment walk cannot drift from the reference schema.
   overrides above the system target's managed fence, and create a missing file with the canonical
   fence-owned system header inside that fence. Unsetting an absent
   known key is an exit-zero notice that now **names the tier where the key IS live** plus the command
-  that would remove it (`live in system ~/.fab-kit/config.yaml — use: fab config unset agent.workers
+  that would remove it (`live in system ~/.config/fab-kit/config.yaml — use: fab config unset dispatch.mode
   --system`); an environment tier is named as one `unset` cannot remove, and a key supplied only by the
   built-in default keeps the bare notice. The shared YAML value parser retains collections in either flow
   or block style for the environment overlay only; ENV list/map support does not widen the mutation
   contract.
 - `fab config init [--system] [--print] [--force]` — bare init generates the project file; `--project` remains a
-  compatible explicit spelling. `--system` writes a `~/.fab-kit/config.yaml` scaffold containing ONLY
+  compatible explicit spelling. `--system` writes a `~/.config/fab-kit/config.yaml` scaffold containing ONLY
   `scope: system`/`both` fields, all commented (the SHORT per-field adverts, not the essays) — generated from this same table so it can't drift.
   Both modes refuse to overwrite an existing file unless `--force` is given (`--force` explicitly
   overwrites the target; refusal stays the default), and the two mode flags are
@@ -630,7 +514,7 @@ environment walk cannot drift from the reference schema.
   preview of what an overwrite would write.
 - `fab config upgrade [--project|--system|--all] [--check]` is the whole-file reconciliation verb
   described below. Bare/`--project` targets `fab/project/config.yaml` and requires a fab repo;
-  `--system` targets `~/.fab-kit/config.yaml` without resolving a repo; `--all` reconciles both and
+  `--system` targets `~/.config/fab-kit/config.yaml` (moving it from the old location first when only that exists) without resolving a repo; `--all` reconciles both and
   therefore requires a repo. The three target flags are mutually exclusive. `--check` composes with
   every mode, writes nothing, and under `--all` fails when either layer drifts (§ The managed fence).
 
@@ -657,22 +541,21 @@ scope-tagged description header plus the machine-wide and `fab config explain` p
 Section-level prose), never the long essay, delimited by byte-exact `>>>`/`<<<` splice anchors carrying a kit-version stamp
 (`# >>> fab reference (kit X.Y.Z) >>> …` / `# <<< end fab reference <<< …`, dash-padded). Upgrade
 rewrites ONLY between the markers; everything outside — including the user's own comments on A-fields —
-is the user's. Every scaffolded block is **fully commented including its parent keys** (a live `agent:`
-over comment-only children is exactly the `agent: null` the old whole-file masher produced), with every
+is the user's. Every scaffolded block is **fully commented including its parent keys** (a live `dispatch:`
+over comment-only children is exactly the `dispatch: null` the old whole-file masher produced), with every
 comment marker at **column 0**: the comment-out helper skips only a line whose `#` is ALREADY at column
-0 (fence-level prose), so a line the segment ships deliberately commented at an INDENT (the
-`  # profiles:` / `  #   review: { cli: codex }` agent-block examples) gains the fence prefix like a live line —
+0 (fence-level prose), so a line a segment ships deliberately commented at an INDENT gains the fence prefix like a live line —
 which both keeps the fence visually flush and makes "strip the leading `# ` from every line of a block"
 restore the segment byte-exactly.
 
 The **project target** fences `advertise: true` fields and retains top-level-key omission: a live
-top-level key (for example `agent:`) suppresses the entire project scaffold block beneath it. A legacy
+top-level key (for example `dispatch:`) suppresses the entire project scaffold block beneath it. A legacy
 project file with no fence gets one appended at the bottom. The **system target** locates the canonical
 system precedence header **INSIDE the fence as the head of its preamble** (the above-fence region belongs
 exclusively to the user's live keys and own comments; nothing fab-generated still owns it), fences every
 `scope: system`/`both` field (including rows demoted from the project fence with `advertise: false`), and
-uses leaf-aware omission within shared blocks so a live `agent.workers` override does not hide the sibling
-`agent.session` advert. Its fence preamble names `fab config upgrade --system`.
+uses leaf-aware omission within shared blocks so a live `dispatch.mode` override does not hide the sibling
+`dispatch.column_width` advert. Its fence preamble names `fab config upgrade --system`.
 
 The first system upgrade also **adopts the pre-fence scaffold shape** emitted by older
 `fab config init --system` binaries. It recognizes the exact old generated header and commented
@@ -714,9 +597,30 @@ adoption — then relocate the header at the shared `assemble` seam so `init --s
 `upgrade --system` stay byte-identical by construction.
 
 System-level scaffold adoption deliberately ships **without a project migration file**. Migration
-execution is project-scoped, while `~/.fab-kit/config.yaml` is one machine-level file shared by every
+execution is project-scoped, while the machine config is one machine-level file shared by every
 repo; applying a per-project migration to it would have the wrong cardinality. The idempotent
 `upgrade --system` adoption path is the owner of that one-time normalization.
+
+### Retired keys and the machine-file move (261202-8ixj)
+
+`internal/configupgrade` holds a fixed **retired-keys list** — the live top-level keys `agent` (the whole
+block), `agent_presets`, `clis` and `providers` (the pre-2.31 spelling of `clis`). On every upgrade of a
+file (project, `--system`, `--all`) each live retired key is **deleted** with its value block and its own
+leading comment lines — **not parked**: gig owns agent choice, so there is nothing to park for. One
+report line per key (`removed retired key "agent_presets" (agent presets live in gig now — see
+`gig preset`)`); the write is atomic and byte-stable, so a second run reports nothing and leaves the bytes
+identical; commented scaffold lines are never touched; the fence is regenerated without the agent block.
+The general unknown-key → park rule stays for every other unknown key. **No agent setting is imported into
+gig** (plan Non-goal): the user re-creates preferences with `gig preset`.
+
+`fab config upgrade --system|--all` also **moves** the machine file: with only `~/.fab-kit/config.yaml`
+present it creates `~/.config/fab-kit/` (0755), moves the file (a `rename`, falling back to copy-and-remove
+across devices) and reconciles it in place, reporting `moved ~/.fab-kit/config.yaml to
+~/.config/fab-kit/config.yaml`; with **both** present it never overwrites or merges — only the new file is
+reconciled, the old one is left untouched and reported as ignored. The kit cache `~/.fab-kit/versions/`
+does not move. The logic lives in the binary because Go tests can run it (the migration markdown cannot);
+the `2.31.2-to-2.32.0` migration (run by `/fab-setup migrations`) calls `fab config upgrade --all` and
+verifies the result.
 
 ### `fab_version` → `fab/.fab-version` [Change 3 — landed] (decision 1)
 
@@ -748,8 +652,7 @@ The hand-maintained scaffold `src/kit/scaffold/fab/project/config.yaml` (the las
 defaults/comment prose) is **deleted**. `fab config init --project` generates the initial `config.yaml`
 from the registry: the **A-class identity fields** (`InitSeed` rows — `project.name`,
 `project.description`, `source_paths`, `test_paths`) written live above the managed fence, then the fence
-of commented C fields. No `agent:` key is pinned at init (presence=intent — an init-pinned knob or role profile
-would be an accidental override). `fab init` (the fab-kit binary) shells out to the pinned fab-go's
+of commented C fields. No `dispatch:` key is pinned at init (presence=intent — an init-pinned preference would be an accidental override). `fab init` (the fab-kit binary) shells out to the pinned fab-go's
 `fab config init --project`; when that fab-go cannot generate the project config (e.g. it predates the
 subcommand), `fab init` **fails with a clear error** naming the remedy — upgrade fab-go (e.g. `brew
 upgrade fab-kit`) and re-run `fab init`. The fab-kit binary's former embedded stub `config.yaml`

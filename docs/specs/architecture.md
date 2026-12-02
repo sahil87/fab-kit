@@ -219,109 +219,25 @@ checklist:
     - performance
     - ux
 
-# CLI capability grammar (top-level). Each cli maps an opaque, user-chosen
-# name to independent interactive_command, headless_command, and native capabilities.
-# interactive_command opens an interactive agent
-# SESSION (rk operator / fab batch / fab agent — and `fab dispatch open`,
-# the interactive-pane stage adapter); headless_command runs ONE
-# headless STAGE task via `fab dispatch` (which pipes the stage prompt to the
-# command's STDIN). native:true records an Agent-tool seam. Capability presence
-# says HOW a rung runs, never WHICH rung to prefer; dispatch.mode below owns policy,
-# descends pane → native → headless, and never substitutes one command for another. fab-kit
-# ships FOUR built-in clis — claude (the default), codex, agy and kimi — each
-# with its command grammar, and (except kimi) a per-ROLE fill map,
-# profiles.<role>.{model, effort}, supplying the {model}/{effort} placeholders when
-# that cli plays that role (precedence: invocation flag > agent.profiles.<role>
-# field > profiles.<role> > profiles.default > empty; the `default` entry is the
-# cli's cross-role fallback, so a sparse map such as agy's is well-defined for
-# the roles it omits; claude's and codex's maps are dense).
-# So naming any built-in needs no clis: block at all. All four blocks below
-# render LIVE and uniformly (one `#` deep in a fence); hoisting one PINS its fills
-# against kit-release refreshes — prefer a single-field override.
-# Non-claude fills are refreshed at kit-release cadence and pass through unvalidated —
-# pin a newer model with clis.<name>.profiles.<role>.model. Claude ships
-# session, native, and headless capabilities; codex, agy, and kimi ship both command
-# fields without native capability. Under the default mode, claude resolves native
-# while the non-claude built-ins descend to headless.
-# (Automated PR reviewer toggles were retired outright in 2.29.0 with no destination — fab never requests reviews, so there is no knob to configure.)
-# Per-cli notes (kept out of the blocks below so uncommenting a whole block
-# stays valid YAML): claude -p and codex exec both read the prompt from stdin.
-# Codex carries --dangerously-bypass-approvals-and-sandbox; agy carries
-# --dangerously-skip-permissions. Both flags are deliberate because unattended stage
-# workers cannot answer approval prompts; override a cli command to restore
-# approvals. kimi's dispatch form carries no approval flag at all: kimi -p already
-# auto-approves tools and errors when combined with --yolo/--auto, so its full-auto
-# flag rides its interactive_command instead.
-# All four built-ins ship an interactive_command and are PANE-mode eligible. agy's is
-# `agy --dangerously-skip-permissions --model {model}`. Its fresh-workspace trust
-# prompt is an ordinary readiness-gate judgment round whose exact workspace path may
-# be pre-seeded in `trustedWorkspaces` in ~/.gemini/antigravity-cli/settings.json;
-# fab never writes the trust store. Backlog [agik] retains the live open → ready →
-# deliver verification after quota reset. kimi's probe is done (2026-08-10): its wall is one
-# readiness-gate judgment round and its side-bordered input box verifies under
-# delivery's box-drawing-tolerant echo check, so it ships one and is pane-capable.
-# Codex's -m takes a concrete model SLUG, so its shipped fills are pinned IDs.
-# agy carries no {effort} — its model IDs embed the reasoning level as a suffix, so
-# its fills carry none either. agy and kimi both take the prompt as the -p ARGUMENT
-# and ignore stdin, so their headless_commands nest a shell (sh -c '… -p "$(cat)"'):
-# POSIX expands $(cat) before fab dispatch's stdin redirect applies. kimi ships NO
-# fills — its -m takes a user-config model alias, so the empty model drops the flag
-# and its own default_model applies. This whole block is advertise:false — documented in
-# `fab config explain`, not scaffolded into every project's managed fence.
-clis:
-  claude:
-    native: true
-    interactive_command: claude --permission-mode bypassPermissions -n "$(basename "$(pwd)")" --model {model} --effort {effort}
-    headless_command: claude -p --permission-mode bypassPermissions --model {model} --effort {effort}
-    profiles:                              # the six per-role fills — run `fab config explain` for the live values
-      doing: { model: <model-id>, effort: <effort> }   # example: shape only
-  codex:
-    interactive_command: codex --dangerously-bypass-approvals-and-sandbox -m {model} -c model_reasoning_effort={effort}
-    headless_command: codex exec --dangerously-bypass-approvals-and-sandbox -m {model} -c model_reasoning_effort={effort}
-    profiles:                            # dense — all six roles; run `fab config explain` for the live values
-      default: { model: <model-id>, effort: <effort> }   # example: shape only
-  agy:
-    interactive_command: agy --dangerously-skip-permissions --model {model}   # no {effort}: reasoning rides the model suffix
-    headless_command: sh -c 'agy … --model {model} -p "$(cat)"'   # no {effort} flag; nested shell so $(cat) reads the piped prompt
-    profiles:                            # model-only: the reasoning level rides the ID suffix
-      default: { model: <model-id> }     # example: shape only
-  kimi:
-    interactive_command: kimi --auto -m {model}             # --auto: the full-auto flag its headless form rejects
-    headless_command: sh -c 'kimi -m {model} -p "$(cat)"'   # no --yolo: kimi -p rejects it and already auto-approves
-                                         # no profiles: fab ships no kimi fill (its -m takes a user-config alias)
-
-# agent.session / agent.workers are the TWO ADVERTISED KNOBS, selecting a cli
-# by agent DEPTH: session = the Tier-1 roles you talk to (default, operator —
-# fab agent / rk operator / fab batch), workers = the Tier-2 roles pipeline stages
-# dispatch to (doing, review, hydrate, fast). Both default to claude, and both are
-# scope `both`, so "claude for what I talk to, codex for the workers" is settable
-# once per machine. fab owns a FIXED, non-overridable stage→role mapping
-# (default: intake advisory / doing: apply, review-pr / review: review /
-# hydrate: hydrate / fast: ship + /fab-proceed prefix steps; operator: the fab
-# operator coordinator session) AND the role→depth partition above.
+# Agent choice is NOT configured here: which CLI, model and effort plays a role
+# (session / worker / review / quick) is gig's decision (`gig preset`, a repo gig.yaml,
+# a context hook), and fab maps its stages to those roles with a fixed,
+# non-overridable table (intake: session / apply, hydrate, review-pr: worker /
+# review: review / ship: quick). The former agent.*, agent_presets and clis keys were
+# removed (261202-8ixj); `fab config upgrade` deletes any a file still carries.
+# `fab dispatch resolve <stage|role> -o yaml` reports gig's answer plus fab's dispatch
+# rung at sub-agent dispatch time; see docs/specs/stage-models.md.
 #
-# agent.profiles (optional, advertise:false) is the SPARSE per-role escape hatch
-# beneath the knobs: {cli, model, effort} per role, every field optional, a set
-# field beating the knob (cli) or the cli's own fill (model/effort). There
-# is NO cross-role inheritance — agent.profiles.default is the `default` ROLE's own
-# override. Resolved per stage/role by `fab agent <stage|role> -o yaml` at sub-agent
-# dispatch time; see docs/specs/stage-models.md. (`agent.tiers` is the pre-2.17.0
-# spelling — still read, rewritten by the 2.16.19-to-2.17.0 migration.)
-# Run `fab config explain` for the current built-in profiles (rendered live, so it
-# cannot go stale). Shape:
-agent:
-  session: claude
-  workers: claude
-  profiles:
-    review: { cli: codex }   # example: shape only
+# (Automated PR reviewer toggles were retired outright in 2.29.0 with no destination — fab never requests reviews, so there is no knob to configure.)
 
 # dispatch.mode (optional, default native) — the preference ceiling: pane, native,
 # or headless. Resolution starts there and descends only through pane → native →
-# headless. Pane requires tmux plus interactive_command; native requires native:true;
-# headless requires headless_command. Missing prerequisites skip rungs, never
-# ascend. `fab agent <stage|role> -o yaml` omits `dispatch:` iff native resolves and
-# includes the selected pane/headless rung and command otherwise. Scope `both`, so it is settable once
-# machine-wide in ~/.fab-kit/config.yaml, where it outranks the project file.
+# headless. Pane requires tmux plus a gig `start` command; native requires gig's
+# can.native; headless requires gig's `run` command. Missing prerequisites skip rungs,
+# never ascend. `fab dispatch resolve <stage|role> -o yaml` omits `dispatch:` iff native
+# resolves and includes the selected pane/headless rung and command otherwise. Scope
+# `both`, so it is settable once machine-wide in ~/.config/fab-kit/config.yaml, where it
+# outranks the project file.
 #
 # dispatch.column_width (optional, default 45) — width, in percent of the window, of
 # the pane-worker column. The first worker CARVES the column out of the dispatching
@@ -398,7 +314,7 @@ The constitution is the **architectural DNA** of a Fab project. It defines immut
 - Constitution violations found during review are flagged as high-severity issues
 
 **Relationship to `config.yaml`**:
-- `config.yaml` holds **factual project context** (identity, source/test paths, independent CLI capabilities — `interactive_command`, `headless_command`, and `native` — plus per-role fills (`clis:`), the two agent depth knobs plus any `agent.profiles` overrides, and the `dispatch.mode` preference ceiling whose automatic selection descends `pane → native → headless`)
+- `config.yaml` holds **factual project context** (identity, source/test paths, and the `dispatch.mode` preference ceiling whose automatic selection descends `pane → native → headless`; agent choice lives in gig, not here)
 - `constitution.md` holds **principles and constraints** (what MUST/SHOULD/MUST NOT happen)
 - Think: config says *what you use*, constitution says *how you use it*
 
@@ -568,7 +484,7 @@ Multi-change operations are `fab batch` subcommands (`fab batch <new|switch|arch
 | `fab batch switch` | Switch to existing changes | Worktree + tmux tab running rendered `fab-switch` with `<change>` |
 | `fab batch archive` | Archive completed changes (`hydrate: done\|skipped`) | Mechanical in-process archive (move, `.fab-dispatch/{id}/` deletion, index, backlog, pointer) — no worktree, no tmux tab, no spawned agent |
 
-Initial skill prompts are rendered by `internal/agent.SkillPrompt` for the receiving CLI — `$` for Codex, `/` for every other or unknown CLI (`internal/agent.SkillPrefix` owns the rule; `fab agent -o yaml` exposes it as `skill_prefix`); launch commands quote the complete prompt as one shell argument. The fallback operator launcher shares this renderer.
+Initial skill prompts are rendered by `internal/agent.SkillPrompt` for the receiving CLI — `$` for Codex, `/` for every other or unknown CLI (`internal/agent.SkillPrefix` owns the rule; `fab dispatch resolve -o yaml` exposes it as `result.skill_prefix`); launch commands quote the complete prompt as one shell argument. The fallback operator launcher shares this renderer.
 
 ---
 

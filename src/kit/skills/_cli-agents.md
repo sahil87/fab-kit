@@ -36,7 +36,7 @@ This file carries **only the generic mechanics** of interacting with an agent CL
 
 It deliberately carries **no orchestration policy**. Repo targeting, worktree creation, change-pointer activation, confirmation tiers, and bounded-retry budgets are the consumer's policy. This file supplies only the reusable primitives.
 
-The `fab` commands referenced here (`fab agent`, `fab pane open`/`ready`/`deliver`, `fab pane map`) are documented in `_cli-fab.md` (`fab agent`) and `_cli-fab-pane.md` (`fab pane …`) — load them too when you need their exhaustive flag surface. Messaging into an existing agent pane rides `rk mux send`/`rk mux await`, and pane peek, removal, and process-tree inspection ride the substrate twins `rk mux capture`/`rk mux kill`/`rk mux process` (tool-owned contracts: `rk skill`; fab-owned usage summarized in § Pre-Send Validation, § Peek, and § Await below). fab's own `fab pane capture`/`kill`/`process` are dispatch-internal — kept for the rk-less pane arm per cli-layering Part 7 (`_cli-fab-pane.md` § fab pane).
+The `fab` commands referenced here (`fab dispatch resolve`, `fab pane open`/`ready`/`deliver`, `fab pane map`) are documented in `_cli-fab-pane.md` (`fab dispatch …`, `fab pane …`); the agent commands (`gig who`/`start`/`run`) are gig's own — load them too when you need their exhaustive flag surface. Messaging into an existing agent pane rides `rk mux send`/`rk mux await`, and pane peek, removal, and process-tree inspection ride the substrate twins `rk mux capture`/`rk mux kill`/`rk mux process` (tool-owned contracts: `rk skill`; fab-owned usage summarized in § Pre-Send Validation, § Peek, and § Await below). fab's own `fab pane capture`/`kill`/`process` are dispatch-internal — kept for the rk-less pane arm per cli-layering Part 7 (`_cli-fab-pane.md` § fab pane).
 
 ---
 
@@ -44,28 +44,22 @@ The `fab` commands referenced here (`fab agent`, `fab pane open`/`ready`/`delive
 
 ### Spawn Composition
 
-An interactive agent session command is **never hand-assembled**. Ask `fab agent` to compose it, then open the composed command in a pane. `fab agent` asks **gig** which agent plays the role (`gig who <role> --json`) and prints gig's `start` command, shell-quoted, with its env as `NAME="$REF"` prefixes. The positional is a gig role (`session`, `worker`, `review`, `quick`), a **stage** name (`apply`, `review`, `hydrate`, `ship`, `intake`, `review-pr`), which maps to its fixed gig role, or — for one more release — an alias of fab's old role names (`default`/`operator` → `session`, `doing`/`hydrate` → `worker`, `fast` → `quick`); a bare `fab agent` is the `session` role. `-t` prints the raw template from `gig clis show`, `--headless` picks the `run` command instead of `start`, `-o yaml` emits the resolution as a structured document:
+An interactive agent session command is **never hand-assembled**. Ask **gig** to compose it: `gig who <role> --json` answers which CLI, model and effort play the role and carries the composed `start` argv (`result.command.start`, with its `env` references), and `gig start <role>` replaces the current process with that agent in the current terminal (`gig run <role>` is the headless form, prompt on stdin). The role is one of gig's shipped roles (`session`, `worker`, `review`, `quick`; omitted means `session`). Open the composed argv in a pane. gig resolves from the directory it is called in, so to resolve as gig would for another repo, run it from there (`cd <target-repo> && gig who session --json`) — never from your own:
 
 ```sh
-# Selector-addressed — gig supplies {cli, model, effort} and the command for the role.
-fab agent --print                       # the session role, this repo
-fab agent worker --print                # a gig role
-fab agent apply --print                 # a stage → its mapped role (identical to `fab agent worker --print`)
-fab agent --print --repo <target-repo>  # resolve as gig would from another repo (never your own)
+# gig supplies {cli, model, effort} and the command for the role.
+gig who                              # the session role, this repo (human form)
+gig who worker --json                # a gig role, as a schema 1 envelope (result.command.start is the argv)
+gig who worker --cli codex --model <id> --effort <level> --json   # one-launch overrides, never saved
+gig start worker -- --resume         # launch it here; args after -- pass through to the agent
 
-# A specific CLI for the role — forwarded to gig.
-fab agent --cli codex --print                                  # the session role on codex (gig re-derives model and effort)
-fab agent worker --cli codex --model <id> --effort <level> --print   # explicit overrides
-
-# Inspection taps.
-fab agent apply -t                    # the unsubstituted template (placeholders intact)
-fab agent apply --headless --print    # the run command instead of the start command
-fab agent apply -o yaml               # full structured resolution; schema: _cli-fab.md § fab agent
+# A pipeline stage's mapped role, plus fab's dispatch decision for it.
+fab dispatch resolve apply -o yaml   # the stage's gig role, gig's answer under result:, and the dispatch rung; schema: _cli-fab-pane.md § fab dispatch resolve
 ```
 
-> **gig decides, fab launches.** Which CLI, model and effort a role gets is gig's answer — presets (`gig preset`), hooks, repo `gig.yaml` — never fab config (`agent.*`, `clis`, `FAB_AGENT_*` are ignored with a notice). A resolved CLI whose gig definition has no command for the form you asked for (`start`, or `run` with `--headless`) errors actionably, pointing at `gig clis show <cli>`. With gig not installed every role is Claude Code with its default model, after one notice.
+> **gig decides, fab launches.** Which CLI, model and effort a role gets is gig's answer — presets (`gig preset`), hooks, repo `gig.yaml` — never fab config (the retired `agent.*`, `clis` and `FAB_AGENT_*` are ignored with a notice). A resolved CLI whose gig definition has no command for the form you asked for (`start`, or `run` headless) errors actionably, pointing at `gig clis show <cli>`. With gig not installed fab falls back to Claude Code with its default model for every role, after one notice.
 
-**Which form to use.** Use the **selector** form when the spawn should inherit the machine's role/budget policy (a pipeline-shaped worker, a named coordinator role); a stage name is just shorthand for its mapped role. Use `--cli` when the question is mechanical — "give me a codex session right here" — with no role to speak of: it resolves the `session` role on that CLI, so the model and effort are gig's fills for that CLI, not empty. `--model`/`--effort` are forwarded to gig on ANY form as final overrides (see `_cli-fab.md` § fab agent).
+**Which form to use.** Use the **role** form when the spawn should inherit the machine's role/budget policy (a pipeline-shaped worker, a named coordinator role); `fab dispatch resolve` maps a stage name to its role for you. Use `--cli` when the question is mechanical — "give me a codex session right here" — with no role to speak of: `gig who session --cli codex` resolves the `session` role on that CLI, so the model and effort are gig's fills for that CLI, not empty. `--model`/`--effort` are one-launch overrides on any form.
 
 **Open it in a pane** — the mechanized form composes *and* spawns in one step, with **no prompt attached**:
 
@@ -92,11 +86,11 @@ rk tab new [--session =<session>] --cwd <dir> --name <name> --ready --json -- <c
 
 #### Skill Prompts
 
-An explicit skill invocation is `<prefix><skill>[ <arguments>]`, where the prefix belongs to the **receiving** harness: `codex` ⇒ `$`, every other or unknown CLI ⇒ `/`. gig reports the prefix with the resolved CLI (`result.skill_prefix`); `fab agent … -o yaml` exposes it as `skill_prefix` (`_cli-fab.md` § fab agent). This applies to initial prompts and to skill commands routed into existing panes.
+An explicit skill invocation is `<prefix><skill>[ <arguments>]`, where the prefix belongs to the **receiving** harness: `codex` ⇒ `$`, every other or unknown CLI ⇒ `/`. gig reports the prefix with the resolved CLI (`result.skill_prefix`); `fab dispatch resolve … -o yaml` exposes it as `result.skill_prefix` (`_cli-fab-pane.md` § fab dispatch resolve). This applies to initial prompts and to skill commands routed into existing panes.
 
 1. **Identify the receiver.**
-   - *Fresh default-role spawn*: resolve the target repo once with `fab agent session -o yaml --repo <target-repo>` and read both `command` (the session command — byte-identical to what `--print` would emit) and `skill_prefix` from that one document. Do not run `--print` separately or resolve the CLI a second way.
-   - *Other fresh roles*: the `skill_prefix` of the resolution already made for that launch (`fab agent <role> -o yaml`).
+   - *Fresh default-role spawn*: resolve the target repo once with `gig who session --json`, run from `<target-repo>`, and read both `result.command.start` (the session command) and `result.skill_prefix` from that one document. Do not resolve the CLI a second way.
+   - *Other fresh roles*: the `skill_prefix` of the resolution already made for that launch (`gig who <role> --json`, or `fab dispatch resolve <stage> -o yaml`).
    - *Existing pane*: the live agent process per § Peek's process-tree command; the interactive harness executable — including a child beneath a wrapper shell — is the receiver. Never identify it from prompt text, a nested tool worker, the launcher's CLI, a model ID, or the repo's current default. Unknown ⇒ `/`. This does not bypass the caller's state/confirmation gate.
 2. **Compose and quote once.** Render `<prefix><skill>[ <arguments>]` with the arguments verbatim, then deliver the whole prompt as **one token** exactly like any other initial prompt — one trailing argv token for a new tab (§ Spawn Composition's spawn-embedding rule, no shell quoting), the normal send mechanism (`rk mux send <pane> "<prompt>"`) plus the pre-send gate for an existing pane. Never embed a literal `$`-prefixed skill inside an outer double-quoted shell string.
 3. **Keep message types distinct.** Only explicit skill invocations take a prefix. Ordinary prompts, answers, keys, `Read <path> and execute it.` pointers, and native TUI controls such as `/loop` or `/clear` use their own contracts and are not transformed.
@@ -163,7 +157,7 @@ Each entry below carries only **stable invocation grammar** and **discovery reci
 
 - **Built-ins:** gig ships definitions for `claude`, `codex`, `agy`, and `kimi` (`gig clis ls`, `gig clis show <name>`), each with independent `start` (interactive), `run` (headless) and `can.native` capabilities; they resolve with no setup. Claude is native-capable; codex, agy, and kimi are non-native (pane + headless). fab's `dispatch.mode` chooses the starting rung of the descending `pane → native → headless` ladder.
 - **Exec contract** (the owner statement — point here, never restate): a CLI's `start` command MUST **exec its binary**, so the binary — not a wrapper shell — owns the pane's foreground; all four built-ins already do. The readiness gate requires exactly that takeover (a shell foreground reports `booting` and is typed into never), so a wrapper that keeps a shell in the foreground is **unsupported by design** and fails OBSERVABLY, never silently: every probe reports `booting` with the shell prompt in the snippet until the wiring's consecutive-booting allowance is spent and the run escalates. No time bound, no `spawn_cmd` comparison — the contract is the command's shape.
-- **Fill-consuming paths:** every gig-resolved launch — `fab agent <role|stage>`, `fab agent --cli <name>`, `fab dispatch`, `fab batch` — gets gig's per-role fill for the resolved CLI, a real model for every role (kimi deliberately has none, so the CLI's own `default_model` applies).
+- **Fill-consuming paths:** every gig-resolved launch — `gig start`/`gig run`, `fab dispatch`, `fab batch`, `fab pane open --cli` — gets gig's per-role fill for the resolved CLI, a real model for every role (kimi deliberately has none, so the CLI's own `default_model` applies).
 - **Freshness and overrides:** non-Claude fills are release-cadence, unvalidated data. Discover current IDs with each entry's recipe (`gig models <cli>` first); pin one with a `gig preset` or pass `--model` per invocation. A custom CLI is a gig definition (`~/.config/gig/clis/<name>.yaml`; `gig clis show <name>`), not a fab `clis:` block.
 
 ### claude
@@ -176,7 +170,7 @@ Each entry below carries only **stable invocation grammar** and **discovery reci
 | Structured output | `claude -p --output-format stream-json` |
 | Profile flags | `--model <id> --effort <level>` (the CLI accepts full IDs *and* short aliases) |
 | Session naming | `-n <name>` names the session (gig's built-in `start` names it for the directory it was called from) |
-| Model discovery | Start with `gig models claude` for aliases, configured `modelPicker` options, and the tool default. The installed CLI's own help is authoritative for accepted `--model` forms: `claude --help`. fab's own `model_alias` mapping (`opus`/`sonnet`/`haiku`/`fable`) is an Agent-tool adapter, not a claude-CLI constraint — see `_cli-fab.md` § fab agent |
+| Model discovery | Start with `gig models claude` for aliases, configured `modelPicker` options, and the tool default. The installed CLI's own help is authoritative for accepted `--model` forms: `claude --help`. fab's own `model_alias` mapping (`opus`/`sonnet`/`haiku`/`fable`) is an Agent-tool adapter, not a claude-CLI constraint — see `_cli-fab-pane.md` § fab dispatch resolve |
 
 **Agent-state instrumentation.** Claude Code is one of the harnesses `rk agent setup` instruments (alongside Codex, Copilot, Gemini, and OpenCode); instrumentation is an environment property, not a CLI guarantee.
 
