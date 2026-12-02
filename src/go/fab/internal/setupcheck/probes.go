@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
@@ -17,7 +16,7 @@ import (
 // ProbeEnvironment reports the machine facts the config's viability depends
 // on: $TMUX presence (the pane-rung viability signal, classified with
 // internal/dispatch's TmuxAvailability enum — presence/absence only, the same
-// resolution resolve-agent uses; a reachability upgrade is dispatch start's
+// resolution `fab dispatch resolve` uses; a reachability upgrade is dispatch start's
 // job) and the PATH presence of the pipeline's helper tools. gh/yq absence is
 // Warn (pipeline tooling); rk absence is Info — rk is fail-silent optional
 // tooling by the _preamble convention, so its absence must never read as a
@@ -120,127 +119,6 @@ func ProbeVersions(binaryVersion, kitDir, projectPin string) []Finding {
 		})
 	}
 	return findings
-}
-
-// ProbeOverrideMasking runs the behavioral bottle-skew check: for each
-// capability-bearing override (interactive_command / headless_command /
-// native) under clis.<name> in the system or project config tier, it
-// introspects the binary's OWN embedded defaults (internal/agent's
-// BuiltinCLI — the go:embed'd defaults.yaml, never the kit cache) and
-// flags any override on a CLI+key the embedded defaults do not define.
-// Such an override is LOAD-BEARING against the installed binary: unsetting it
-// silently changes behavior — the exact 2026-08-10 #573 incident shape (a
-// system-tier agy interactive_command masking a bottle built without it).
-// Findings are Warn: the doctor reports the mask rather than calling it an
-// error. CLIs absent from the embedded table entirely are skipped — a
-// user-defined CLI is a definition, not a mask.
-//
-// The tiers are raw decoded layer maps (config.LoadLayers' System/Project), so
-// the check sees what EACH tier sets independently of the merged cascade.
-func ProbeOverrideMasking(system, project map[string]any) []Finding {
-	var findings []Finding
-	for _, tier := range []struct {
-		label string
-		m     map[string]any
-	}{
-		{"system", system},
-		{"project", project},
-	} {
-		if len(tier.m) == 0 {
-			continue
-		}
-		tierCfg, err := config.FromMap(tier.m)
-		if err != nil {
-			continue // the cascade loader already reported the malformed tier
-		}
-		names := tierCfg.CLINames()
-		sort.Strings(names)
-		for _, name := range names {
-			embedded, ok := agent.BuiltinCLI(name)
-			if !ok {
-				continue // user-defined CLI — a definition, not a mask
-			}
-			override, _ := tierCfg.GetCLI(name)
-			masked := maskedCapabilities(override, embedded)
-			for _, key := range masked {
-				findings = append(findings, Finding{
-					Check:    "config",
-					Severity: Warn,
-					Subject:  fmt.Sprintf("clis.%s.%s", name, key),
-					Detail: fmt.Sprintf("%s-tier override clis.%s.%s is load-bearing against your installed binary — the embedded defaults do not define it, so unsetting the override changes behavior (bottle-skew shape)",
-						tier.label, name, key),
-				})
-			}
-		}
-	}
-	return findings
-}
-
-// ProbeDeprecatedSpellings warns on every live pre-2.31 CLI spelling — the
-// top-level `providers:` table and `agent.profiles.<role>.provider` in the project
-// and system files, and the FAB_PROVIDERS environment variable — naming the
-// spelling that replaces it. Findings are Warn, never Fail: the binary keeps
-// reading the old spellings for one minor release, so nothing is broken, but the
-// /fab-setup migrations step rewrites the files. Ordinary config reads stay silent
-// (skills parse their output); this diagnostic is the read-side warning seam.
-// projectUses/systemUses come from config.RawDeprecatedUses (an un-normalized
-// read — the cascade loaders fold the old spellings away); lookupEnv is os.LookupEnv
-// in production.
-func ProbeDeprecatedSpellings(projectPath string, projectUses, systemUses []config.DeprecatedUse, systemPath string, lookupEnv func(string) (string, bool)) []Finding {
-	var findings []Finding
-	for _, file := range []struct {
-		path string
-		uses []config.DeprecatedUse
-	}{
-		{projectPath, projectUses},
-		{systemPath, systemUses},
-	} {
-		for _, use := range file.uses {
-			findings = append(findings, Finding{
-				Check:    "config",
-				Severity: Warn,
-				Subject:  use.Old,
-				Detail:   fmt.Sprintf("%s is deprecated; rename to %s in %s (fab-setup migrations)", use.Old, use.New, file.path),
-			})
-		}
-	}
-	if lookupEnv != nil {
-		if v, set := lookupEnv("FAB_PROVIDERS"); set && v != "" {
-			findings = append(findings, Finding{
-				Check:    "config",
-				Severity: Warn,
-				Subject:  "FAB_PROVIDERS",
-				Detail:   "FAB_PROVIDERS is deprecated; rename the environment variable to FAB_CLIS",
-			})
-		}
-	}
-	return findings
-}
-
-// maskedCapabilities returns the capability keys the override SETS that the
-// embedded defaults leave undefined — the mask condition. The deprecated
-// spellings (session_command / dispatch_command) count as their modern
-// equivalents, matching ResolveCLI's read-time aliases.
-func maskedCapabilities(override, embedded config.CLIConfig) []string {
-	var masked []string
-	interactive := override.InteractiveCommand
-	if interactive == "" {
-		interactive = override.SessionCommand
-	}
-	if interactive != "" && embedded.InteractiveCommand == "" {
-		masked = append(masked, "interactive_command")
-	}
-	headless := override.HeadlessCommand
-	if headless == "" {
-		headless = override.DispatchCommand
-	}
-	if headless != "" && embedded.HeadlessCommand == "" {
-		masked = append(masked, "headless_command")
-	}
-	if override.NativeSet && override.Native && !embedded.Native {
-		masked = append(masked, "native")
-	}
-	return masked
 }
 
 // ProbeDispatchMode reports whether the configured dispatch.mode preference is

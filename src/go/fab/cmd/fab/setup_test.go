@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/configupgrade"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
 )
 
@@ -17,7 +18,7 @@ import (
 // fab/.fab-version), a stub PATH dir with the given fake executables, and a
 // stub kit cache (VERSION file) wired through FAB_KIT_PATH — then chdirs into
 // the repo with TMUX scrubbed and HOME isolated (the system config tier must
-// not leak the developer machine's own ~/.fab-kit/config.yaml into the run).
+// not leak the developer machine's own ~/.config/fab-kit/config.yaml into the run).
 // version is "dev" under test, and dev is never compared, so no fixture
 // VERSION value can produce a skew warning.
 func setupCheckFixture(t *testing.T, configYAML string, pathStubs ...string) string {
@@ -101,19 +102,24 @@ func TestSetupWizard_AllEnterRunIsZeroWrite(t *testing.T) {
 	setupCheckFixture(t, "", "claude")
 	forceTTY(t, true)
 
-	err, out, _ := runSetupWizardCmd(t, "\n\n\n\n\n")
+	err, out, _ := runSetupWizardCmd(t, "\n\n\n")
 	if err != nil {
 		t.Fatalf("all-Enter run error = %v; output:\n%s", err, out)
 	}
-	for _, want := range []string{"Configuring the system tier", "agent.session", "agent.workers", "dispatch.mode", "nothing to change"} {
+	for _, want := range []string{"Configuring the system tier", "dispatch.mode", "nothing to change"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("all-Enter run output missing %q, got:\n%s", want, out)
+		}
+	}
+	for _, retired := range []string{"agent.session", "agent.workers", "agent.profiles"} {
+		if strings.Contains(out, retired) {
+			t.Errorf("the wizard no longer asks about %q (gig owns agent choice), got:\n%s", retired, out)
 		}
 	}
 	if strings.Contains(out, "Yet to be implemented") {
 		t.Errorf("the placeholder string must be gone, got:\n%s", out)
 	}
-	if _, statErr := os.Stat(filepath.Join(os.Getenv("HOME"), ".fab-kit", "config.yaml")); !os.IsNotExist(statErr) {
+	if _, statErr := os.Stat(filepath.Join(os.Getenv("HOME"), ".config", "fab-kit", "config.yaml")); !os.IsNotExist(statErr) {
 		t.Errorf("all-Enter run must write NO file, stat err = %v", statErr)
 	}
 }
@@ -121,7 +127,7 @@ func TestSetupWizard_AllEnterRunIsZeroWrite(t *testing.T) {
 func TestSetupWizard_SystemScaffoldWarmup(t *testing.T) {
 	writeSystem := func(t *testing.T, content string) string {
 		t.Helper()
-		path := filepath.Join(os.Getenv("HOME"), ".fab-kit", "config.yaml")
+		path := filepath.Join(os.Getenv("HOME"), ".config", "fab-kit", "config.yaml")
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -173,7 +179,7 @@ func TestSetupWizard_SystemScaffoldWarmup(t *testing.T) {
 	t.Run("failure warns and continues", func(t *testing.T) {
 		setupCheckFixture(t, "", "claude")
 		forceTTY(t, false)
-		path := writeSystem(t, "agent: [\n")
+		path := writeSystem(t, "dispatch: [\n")
 		err, out, errOut := runSetupWizardCmd(t, "", "--defaults")
 		if err != nil {
 			t.Fatalf("warm-up error aborted the setup interview: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
@@ -184,7 +190,7 @@ func TestSetupWizard_SystemScaffoldWarmup(t *testing.T) {
 		if !strings.Contains(out, "Configuring the system tier") {
 			t.Fatalf("interview did not continue after warm-up failure: %q", out)
 		}
-		if got, _ := os.ReadFile(path); string(got) != "agent: [\n" {
+		if got, _ := os.ReadFile(path); string(got) != "dispatch: [\n" {
 			t.Fatalf("failed warm-up changed malformed config: %q", got)
 		}
 	})
@@ -194,19 +200,19 @@ func TestSetupWizard_ChangedAnswerDiffsAndWritesSystemTier(t *testing.T) {
 	setupCheckFixture(t, "", "claude", "codex")
 	forceTTY(t, true)
 
-	// Q1 Enter, Q2 codex, Q3 Enter, Q4 n, confirm y.
-	err, out, _ := runSetupWizardCmd(t, "\ncodex\n\nn\ny\n")
+	// Q1 dispatch.mode headless, Q2 advanced n, confirm y.
+	err, out, _ := runSetupWizardCmd(t, "headless\nn\ny\n")
 	if err != nil {
 		t.Fatalf("changed-answer run error = %v; output:\n%s", err, out)
 	}
-	if !strings.Contains(out, "agent.workers: claude → codex") {
-		t.Errorf("diff summary missing the agent.workers change, got:\n%s", out)
+	if !strings.Contains(out, "dispatch.mode: native → headless") {
+		t.Errorf("diff summary missing the dispatch.mode change, got:\n%s", out)
 	}
-	data, readErr := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".fab-kit", "config.yaml"))
+	data, readErr := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".config", "fab-kit", "config.yaml"))
 	if readErr != nil {
 		t.Fatalf("confirmed write must land in the system tier: %v\noutput:\n%s", readErr, out)
 	}
-	if !strings.Contains(string(data), "workers: codex") {
+	if !strings.Contains(string(data), "mode: headless") {
 		t.Errorf("system config must carry the surgical write, got:\n%s", string(data))
 	}
 }
@@ -215,15 +221,15 @@ func TestSetupWizard_DeclinedConfirmationWritesNothing(t *testing.T) {
 	setupCheckFixture(t, "", "claude", "codex")
 	forceTTY(t, true)
 
-	// Q2 changed to codex, but the write confirmation is declined.
-	err, out, _ := runSetupWizardCmd(t, "\ncodex\n\nn\nn\n")
+	// Q1 changed to headless, but the write confirmation is declined.
+	err, out, _ := runSetupWizardCmd(t, "headless\nn\nn\n")
 	if err != nil {
 		t.Fatalf("declined-confirmation run error = %v; output:\n%s", err, out)
 	}
 	if !strings.Contains(out, "No changes written.") {
 		t.Errorf("declined confirmation must say so, got:\n%s", out)
 	}
-	if _, statErr := os.Stat(filepath.Join(os.Getenv("HOME"), ".fab-kit", "config.yaml")); !os.IsNotExist(statErr) {
+	if _, statErr := os.Stat(filepath.Join(os.Getenv("HOME"), ".config", "fab-kit", "config.yaml")); !os.IsNotExist(statErr) {
 		t.Errorf("a declined confirmation must write NO file, stat err = %v", statErr)
 	}
 }
@@ -232,7 +238,7 @@ func TestSetupWizard_ProjectFlagWritesProjectConfig(t *testing.T) {
 	repo := setupCheckFixture(t, "", "claude", "codex")
 	forceTTY(t, true)
 
-	err, out, _ := runSetupWizardCmd(t, "\ncodex\n\nn\ny\n", "--project")
+	err, out, _ := runSetupWizardCmd(t, "headless\nn\ny\n", "--project")
 	if err != nil {
 		t.Fatalf("--project run error = %v; output:\n%s", err, out)
 	}
@@ -243,10 +249,10 @@ func TestSetupWizard_ProjectFlagWritesProjectConfig(t *testing.T) {
 	if readErr != nil {
 		t.Fatalf("project config unreadable after --project write: %v", readErr)
 	}
-	if !strings.Contains(string(data), "workers: codex") {
+	if !strings.Contains(string(data), "mode: headless") {
 		t.Errorf("--project write must land in fab/project/config.yaml, got:\n%s", string(data))
 	}
-	if _, statErr := os.Stat(filepath.Join(os.Getenv("HOME"), ".fab-kit", "config.yaml")); !os.IsNotExist(statErr) {
+	if _, statErr := os.Stat(filepath.Join(os.Getenv("HOME"), ".config", "fab-kit", "config.yaml")); !os.IsNotExist(statErr) {
 		t.Errorf("--project must not touch the system tier, stat err = %v", statErr)
 	}
 }
@@ -284,7 +290,7 @@ func TestSetupWizard_DefaultsRunWithMissingConfigIsNonInteractiveAndZeroWrite(t 
 			t.Errorf("--defaults output missing %q, got:\n%s", want, out)
 		}
 	}
-	if _, statErr := os.Stat(filepath.Join(os.Getenv("HOME"), ".fab-kit", "config.yaml")); !os.IsNotExist(statErr) {
+	if _, statErr := os.Stat(filepath.Join(os.Getenv("HOME"), ".config", "fab-kit", "config.yaml")); !os.IsNotExist(statErr) {
 		t.Errorf("--defaults with a missing system config must be a zero-write run, stat err = %v", statErr)
 	}
 }
@@ -328,62 +334,38 @@ func TestSetupWizard_NonTTYWithoutDefaultsFails(t *testing.T) {
 	}
 }
 
-func TestSetupWizard_CLIOptionsFilterToDetected(t *testing.T) {
-	// Only claude's binary is on PATH: codex/agy/kimi are dropped outright,
-	// and claude carries its capability annotation.
-	setupCheckFixture(t, "", "claude")
-	forceTTY(t, true)
-
-	err, out, _ := runSetupWizardCmd(t, "\n\n\n\n\n")
-	if err != nil {
-		t.Fatalf("run error = %v; output:\n%s", err, out)
-	}
-	q1 := out[strings.Index(out, "Q1:"):strings.Index(out, "Q2:")]
-	if !strings.Contains(q1, "claude (interactive, headless, native)") {
-		t.Errorf("Q1 must annotate claude's capabilities, got:\n%s", q1)
-	}
-	for _, absent := range []string{"codex", "agy", "kimi"} {
-		if strings.Contains(q1, absent) {
-			t.Errorf("Q1 must drop undetected CLI %q, got:\n%s", absent, q1)
-		}
-	}
-}
-
 func TestSetupWizard_DispatchModeFiltersWithoutTmux(t *testing.T) {
 	// The fixture scrubs $TMUX: pane is not viable, and the ladder semantics
 	// must be stated in the question text.
 	setupCheckFixture(t, "", "claude")
 	forceTTY(t, true)
 
-	err, out, _ := runSetupWizardCmd(t, "\n\n\n\n\n")
+	err, out, _ := runSetupWizardCmd(t, "\n\n\n")
 	if err != nil {
 		t.Fatalf("run error = %v; output:\n%s", err, out)
 	}
-	q3 := out[strings.Index(out, "Q3:"):strings.Index(out, "Q4:")]
+	q3 := out[strings.Index(out, "Q1:"):strings.Index(out, "Q2:")]
 	if strings.Contains(q3, "pane") && !strings.Contains(q3, "pane →") {
-		t.Errorf("Q3 must not OFFER pane without tmux, got:\n%s", q3)
+		t.Errorf("Q1 must not OFFER pane without tmux, got:\n%s", q3)
 	}
 	for _, want := range []string{"native", "headless", "never ascends"} {
 		if !strings.Contains(q3, want) {
-			t.Errorf("Q3 missing %q, got:\n%s", want, q3)
+			t.Errorf("Q1 missing %q, got:\n%s", want, q3)
 		}
 	}
 }
 
 func TestSetupWizard_AdvancedOptInAsksAllKeys(t *testing.T) {
-	// Fresh machine (empty config): opting in asks all four advanced questions
-	// anyway — the sparse profile keys render their depth-correct inherit
-	// indication — and an all-Enter pass through them still writes nothing.
+	// Fresh machine (empty config): opting in asks both advanced questions at
+	// their built-in values, and an all-Enter pass through them still writes nothing.
 	setupCheckFixture(t, "", "claude")
 	forceTTY(t, true)
 
-	err, out, _ := runSetupWizardCmd(t, "\n\n\ny\n\n\n\n\n")
+	err, out, _ := runSetupWizardCmd(t, "\ny\n\n\n")
 	if err != nil {
 		t.Fatalf("run error = %v; output:\n%s", err, out)
 	}
 	for _, prompt := range []string{
-		"agent.profiles.operator.cli [(inherit agent.session)]:",
-		"agent.profiles.review.cli [(inherit agent.workers)]:",
 		"dispatch.column_width [45]:",
 		"dispatch.reap_done [true]:",
 	} {
@@ -394,7 +376,7 @@ func TestSetupWizard_AdvancedOptInAsksAllKeys(t *testing.T) {
 	if !strings.Contains(out, "nothing to change") {
 		t.Errorf("an all-Enter advanced pass must record zero changes, got:\n%s", out)
 	}
-	if _, statErr := os.Stat(filepath.Join(os.Getenv("HOME"), ".fab-kit", "config.yaml")); !os.IsNotExist(statErr) {
+	if _, statErr := os.Stat(filepath.Join(os.Getenv("HOME"), ".config", "fab-kit", "config.yaml")); !os.IsNotExist(statErr) {
 		t.Errorf("an all-Enter advanced pass must write NO file, stat err = %v", statErr)
 	}
 }
@@ -406,7 +388,7 @@ func TestSetupWizard_StdinReadErrorAbortsWrite(t *testing.T) {
 	setupCheckFixture(t, "", "claude", "codex")
 	forceTTY(t, true)
 
-	stdin := &errAfterReader{r: strings.NewReader("\ncodex\n\nn\n"), err: errors.New("input/output error")}
+	stdin := &errAfterReader{r: strings.NewReader("headless\nn\n"), err: errors.New("input/output error")}
 	err, out, _ := runSetupWizardCmdReader(t, stdin)
 	if err == nil {
 		t.Fatalf("a stdin read error must abort the run, output:\n%s", out)
@@ -414,32 +396,22 @@ func TestSetupWizard_StdinReadErrorAbortsWrite(t *testing.T) {
 	if !strings.Contains(err.Error(), "stdin read failed") || !strings.Contains(err.Error(), "input/output error") {
 		t.Errorf("error must name the stdin failure and wrap its cause, got: %v", err)
 	}
-	if _, statErr := os.Stat(filepath.Join(os.Getenv("HOME"), ".fab-kit", "config.yaml")); !os.IsNotExist(statErr) {
+	if _, statErr := os.Stat(filepath.Join(os.Getenv("HOME"), ".config", "fab-kit", "config.yaml")); !os.IsNotExist(statErr) {
 		t.Errorf("a read-error run must write NO file, stat err = %v", statErr)
 	}
 }
 
-func TestSetupWizard_NoDetectedCLIsFailsFast(t *testing.T) {
-	// No CLI executable on PATH: Q1/Q2's option set would be empty and
-	// the questions would degrade to unvalidated free-form input — the wizard
-	// must refuse up front instead, pointing at the read-only doctor.
-	setupCheckFixture(t, "")
-	forceTTY(t, true)
-
-	err, _, _ := runSetupWizardCmd(t, "")
-	if err == nil {
-		t.Fatal("zero detected CLIs must fail fast")
-	}
-	if !strings.Contains(err.Error(), "no agent CLIs detected") || !strings.Contains(err.Error(), "fab setup check") {
-		t.Errorf("error must state the cause and point at the doctor, got: %v", err)
-	}
-}
-
 func TestSetupWizard_NoViableDispatchModeFailsFast(t *testing.T) {
-	// Only an interactive-only custom CLI is detected and the fixture
-	// scrubs $TMUX: pane, native, and headless are all unviable, so Q3's
-	// option set would be empty — the wizard must refuse up front.
-	setupCheckFixture(t, "clis:\n  soloui:\n    interactive_command: soloui\n", "soloui")
+	// Every role resolves to an interactive-only CLI (no headless run, not
+	// native-capable) and the fixture scrubs $TMUX: pane, native, and headless are
+	// all unviable, so the dispatch.mode option set would be empty — the wizard
+	// must refuse up front instead of degrading to unvalidated free-form input.
+	setupCheckFixture(t, "", "soloui")
+	fake := gigtest.Install(t)
+	solo := gigtest.ClaudeAnswer("session")
+	solo.CLI, solo.Command.Start, solo.Command.Run = "soloui", []string{"soloui"}, nil
+	solo.Can = gig.Can{}
+	fake.WhoAny(t, solo)
 	forceTTY(t, true)
 
 	err, _, _ := runSetupWizardCmd(t, "")
@@ -453,12 +425,12 @@ func TestSetupWizard_NoViableDispatchModeFailsFast(t *testing.T) {
 
 func TestSetupWizard_AdvancedOverriddenKeyIsAsked(t *testing.T) {
 	// dispatch.column_width overridden at the project tier: its question
-	// defaults to the override with its origin, and the other three keys are
-	// asked too (at their built-in default / inherit indication).
+	// defaults to the override with its origin, and dispatch.reap_done is asked
+	// too (at its built-in default).
 	setupCheckFixture(t, "dispatch:\n  column_width: 42\n", "claude")
 	forceTTY(t, true)
 
-	err, out, _ := runSetupWizardCmd(t, "\n\n\ny\n\n\n\n\n")
+	err, out, _ := runSetupWizardCmd(t, "\ny\n\n\n")
 	if err != nil {
 		t.Fatalf("run error = %v; output:\n%s", err, out)
 	}
@@ -466,8 +438,6 @@ func TestSetupWizard_AdvancedOverriddenKeyIsAsked(t *testing.T) {
 		t.Errorf("the overridden key must be asked with its current value as default, got:\n%s", out)
 	}
 	for _, prompt := range []string{
-		"agent.profiles.operator.cli [(inherit agent.session)]:",
-		"agent.profiles.review.cli [(inherit agent.workers)]:",
 		"dispatch.reap_done [true]:",
 	} {
 		if !strings.Contains(out, prompt) {
@@ -476,31 +446,31 @@ func TestSetupWizard_AdvancedOverriddenKeyIsAsked(t *testing.T) {
 	}
 }
 
-func TestSetupWizard_AdvancedFirstTimeProfileWriteLandsSystemTier(t *testing.T) {
-	// A never-set profile key answered with a detected cli: the diff
-	// summary renders the inherit indication as the old side, and the
-	// confirmed write lands exactly that key in the system tier.
-	setupCheckFixture(t, "", "claude", "codex")
+func TestSetupWizard_AdvancedFirstTimeWriteLandsSystemTier(t *testing.T) {
+	// A never-set advanced key answered with a value: the diff summary shows the
+	// built-in as the old side, and the confirmed write lands exactly that key in
+	// the system tier.
+	setupCheckFixture(t, "", "claude")
 	forceTTY(t, true)
 
-	// Q1-Q3 Enter, Q4 y, operator=codex, review/width/reap Enter, confirm y.
-	err, out, _ := runSetupWizardCmd(t, "\n\n\ny\ncodex\n\n\n\ny\n")
+	// Q1 Enter, Q2 y, column_width=60, reap_done Enter, confirm y.
+	err, out, _ := runSetupWizardCmd(t, "\ny\n60\n\ny\n")
 	if err != nil {
 		t.Fatalf("run error = %v; output:\n%s", err, out)
 	}
-	if !strings.Contains(out, "agent.profiles.operator.cli: (inherit agent.session) → codex") {
-		t.Errorf("diff summary must render the inherit indication as the old side, got:\n%s", out)
+	if !strings.Contains(out, "dispatch.column_width: 45 → 60") {
+		t.Errorf("diff summary must render the built-in as the old side, got:\n%s", out)
 	}
-	data, readErr := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".fab-kit", "config.yaml"))
+	data, readErr := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".config", "fab-kit", "config.yaml"))
 	if readErr != nil {
 		t.Fatalf("confirmed write must land in the system tier: %v\noutput:\n%s", readErr, out)
 	}
-	if !strings.Contains(string(data), "operator") || !strings.Contains(string(data), "cli: codex") {
-		t.Errorf("system config must carry the operator profile write, got:\n%s", string(data))
+	if !strings.Contains(string(data), "column_width: 60") {
+		t.Errorf("system config must carry the column_width write, got:\n%s", string(data))
 	}
 	live := strings.SplitN(string(data), "# >>> fab reference", 2)[0]
-	if strings.Contains(live, "review") {
-		t.Errorf("only the answered key may be written — review profile must be absent, got:\n%s", string(data))
+	if strings.Contains(live, "reap_done") {
+		t.Errorf("only the answered key may be written — reap_done must be absent, got:\n%s", string(data))
 	}
 }
 

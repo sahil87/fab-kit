@@ -208,7 +208,7 @@ func TestDispatchStart_LadderReadsGigCapabilities(t *testing.T) {
 	t.Run("can.native=true with an aliasable model stays native", func(t *testing.T) {
 		setupDispatchRepoGig(t, "", "")
 		_, err := runStart(t, "p\n", "abcd", "apply")
-		if err == nil || !strings.Contains(err.Error(), "fab agent apply -o yaml") {
+		if err == nil || !strings.Contains(err.Error(), "fab dispatch resolve apply -o yaml") {
 			t.Errorf("err = %v, want the native refusal", err)
 		}
 	})

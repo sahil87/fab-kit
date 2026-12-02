@@ -37,7 +37,6 @@ func batchSwitchCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&listFlag, "list", false, "Show available changes")
 	cmd.Flags().BoolVar(&allFlag, "all", false, "Open tabs for all changes")
 	cmd.Flags().BoolVarP(&quietFlag, "quiet", "q", false, "Suppress per-change progress output")
-	cmd.Flags().String("workers", "", "ignored for one release (prints a notice): `gig preset` chooses worker agents now")
 
 	return cmd
 }
@@ -94,7 +93,6 @@ func runBatchSwitch(cmd *cobra.Command, args []string, listFlag, allFlag, quietF
 	// Each worker's session command is composed from gig's `session` answer for
 	// its own worktree (see sessionSpawnCommand) and interpolated into a tmux
 	// new-window shell command.
-	noteWorkersFlagIfSet(cmd)
 	client := gigClientFor(cmd, "")
 
 	// Process each change

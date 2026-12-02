@@ -1,7 +1,17 @@
+// Package agent holds the small, fab-owned policy that stays on fab's side of the
+// gig seam: which gig role each pipeline stage asks for, the Claude model-alias
+// rules the native dispatch rung needs, and the skill-invocation prefix. Which
+// CLI, model and effort actually play a role is gig's decision (internal/gig);
+// nothing here resolves one.
 package agent
 
-// The gig roles fab asks for. fab's stages and its retired role names map onto
-// these four; gig owns what each role means (which CLI, model and effort).
+import (
+	"sort"
+	"strings"
+)
+
+// The gig roles fab asks for. fab's stages map onto these four; gig owns what
+// each role means (which CLI, model and effort).
 const (
 	GigRoleSession = "session" // the agents a user talks to; intake
 	GigRoleWorker  = "worker"  // execution: apply, review-pr, hydrate
@@ -20,18 +30,7 @@ var gigStageRoles = map[string]string{
 	"ship":      GigRoleQuick,
 }
 
-// gigRoleAliases map fab's retired role names to gig roles for one release.
-// `operator` joined the Brief's four so hexokit's operator tier, which still
-// resolves through `fab agent operator`, lands on the session depth.
-var gigRoleAliases = map[string]string{
-	"default":  GigRoleSession,
-	"operator": GigRoleSession,
-	"doing":    GigRoleWorker,
-	"fast":     GigRoleQuick,
-	"hydrate":  GigRoleWorker,
-}
-
-// gigRoleNames are the roles fab passes through unchanged (kind "role").
+// gigRoleNames are gig's four shipped roles, accepted as selectors as themselves.
 var gigRoleNames = map[string]bool{
 	GigRoleSession: true, GigRoleWorker: true, GigRoleReview: true, GigRoleQuick: true,
 }
@@ -43,24 +42,45 @@ func GigRoleForStage(stage string) (string, bool) {
 	return role, ok
 }
 
-// GigRole resolves what a `fab agent` / `fab resolve-agent` selector means to
-// gig: a retired role name via the alias table, else a stage via the stage map,
-// else the name itself (gig warns and resolves an unregistered role as a worker).
-// An empty selector is the session role. kind is "stage" for a stage name and
-// "role" otherwise; role names win over stages, so the shared names (review,
-// hydrate) report as roles.
-func GigRole(selector string) (role, kind string) {
-	if selector == "" {
-		return GigRoleSession, "role"
+// StageNames returns the pipeline stage names fab maps to gig roles, sorted
+// (stable for help text, the stage_hooks reference and the doc drift guard).
+func StageNames() []string {
+	names := make([]string, 0, len(gigStageRoles))
+	for stage := range gigStageRoles {
+		names = append(names, stage)
 	}
-	if role, ok := gigRoleAliases[selector]; ok {
-		return role, "role"
+	sort.Strings(names)
+	return names
+}
+
+// GigRoleNames returns gig's four shipped roles, sorted.
+func GigRoleNames() []string {
+	names := make([]string, 0, len(gigRoleNames))
+	for role := range gigRoleNames {
+		names = append(names, role)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// GigRole resolves a `fab dispatch resolve` selector to the gig role it asks
+// for: a pipeline stage maps through the stage map (kind "stage"); one of gig's
+// four shipped roles passes through as itself (kind "role"). A stage name wins,
+// so `review` — both a stage and a role, asking gig for the same role either
+// way — reports as the stage the pipeline skills typed. Anything else, including
+// the retired fab role aliases (default, operator, doing, fast), is not a
+// selector: ok is false.
+func GigRole(selector string) (role, kind string, ok bool) {
+	if role, ok := gigStageRoles[selector]; ok {
+		return role, "stage", true
 	}
 	if gigRoleNames[selector] {
-		return selector, "role"
+		return selector, "role", true
 	}
-	if role, ok := gigStageRoles[selector]; ok {
-		return role, "stage"
-	}
-	return selector, "role"
+	return "", "", false
+}
+
+// SelectorHelp names every valid selector for usage errors.
+func SelectorHelp() string {
+	return "stages: " + strings.Join(StageNames(), ", ") + "; roles: " + strings.Join(GigRoleNames(), ", ")
 }

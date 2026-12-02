@@ -6,14 +6,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
-
-	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/configref"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/configupgrade"
@@ -24,7 +20,7 @@ import (
 // A malformed reference (bad indentation, an un-quoted value) would fail here.
 func TestConfigReferenceRoundTrips(t *testing.T) {
 	// Isolate HOME so config.LoadPath does not merge the developer's real
-	// ~/.fab-kit/config.yaml over the reference (the cascade, lpb5, reads the
+	// ~/.config/fab-kit/config.yaml over the reference (the cascade, lpb5, reads the
 	// system layer at every LoadPath). We assert the REFERENCE's own live keys.
 	t.Setenv("HOME", t.TempDir())
 
@@ -46,49 +42,11 @@ func TestConfigReferenceRoundTrips(t *testing.T) {
 
 	// The live baseline keys populate their Config fields (sanity that the
 	// live/commented split landed as intended — not just that it parsed).
-	prov, ok := cfg.GetCLI("claude")
-	if !ok || prov.InteractiveCommand == "" {
-		t.Error("clis.claude.interactive_command should be a live key with a value in the reference")
-	}
-	if prov.HeadlessCommand != agent.DefaultHeadlessCommand || !prov.Native {
-		t.Errorf("clis.claude capabilities = %+v, want live dispatch command and native=true", prov)
-	}
-	// codex, agy and kimi are Go BUILT-IN CLIs whose reference blocks render
-	// LIVE like claude's — all four blocks uniform, so a fence hoist of any one
-	// yields exactly the built-in the block restates (a live copy PINS those
-	// fills against kit-release refreshes; presence=intent still holds because
-	// the reference file is documentation, not a project config).
-	for _, name := range []string{"codex", "agy", "kimi"} {
-		want, _ := agent.ResolveCLI(nil, name)
-		got, ok := cfg.GetCLI(name)
-		if !ok {
-			t.Errorf("clis.%s must be live in the reference (all four built-ins render uniformly)", name)
-			continue
-		}
-		if got.InteractiveCommand != want.InteractiveCommand || got.HeadlessCommand != want.HeadlessCommand {
-			t.Errorf("clis.%s = {%q, %q}, want the built-in {%q, %q}",
-				name, got.InteractiveCommand, got.HeadlessCommand, want.InteractiveCommand, want.HeadlessCommand)
-		}
-	}
 	if len(cfg.TestPaths) == 0 {
 		t.Error("test_paths should be a live key with a value in the reference")
 	}
 	if len(cfg.TrueImpactExclude) == 0 {
 		t.Error("true_impact_exclude should be a live key with a value in the reference")
-	}
-	// The two advertised depth knobs are shown LIVE at their built-in value — they
-	// are the whole advertised agent surface (260806-j9nh), so they must parse.
-	if got := cfg.GetAgentSession(); got != "claude" {
-		t.Errorf("agent.session must be live in the reference at its built-in value, got %q", got)
-	}
-	if got := cfg.GetAgentWorkers(); got != "claude" {
-		t.Errorf("agent.workers must be live in the reference at its built-in value, got %q", got)
-	}
-	// agent.profiles is the DEMOTED machinery beneath them: documented in the
-	// segment's pointer lines, but never live (a live per-role profile would pin
-	// today's models into every project's config — presence=intent).
-	if _, ok := cfg.GetAgentProfile("doing"); ok {
-		t.Error("agent.profiles must be commented-out in the reference (parsed as live)")
 	}
 	// The opt-in override block must stay commented-out (uncommenting = opting in).
 	if len(cfg.StageHooks) != 0 {
@@ -271,7 +229,7 @@ func TestConfigInitProjectPrintMatchesWrite(t *testing.T) {
 func TestConfigInitSystemPrintMatchesWrite(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	path := filepath.Join(home, ".fab-kit", "config.yaml")
+	path := filepath.Join(home, ".config", "fab-kit", "config.yaml")
 
 	printed, err := runConfigInit(t, "--system", "--print")
 	if err != nil {
@@ -327,7 +285,7 @@ func TestConfigInitPrintIgnoresExistingFile(t *testing.T) {
 	t.Run("system", func(t *testing.T) {
 		home := t.TempDir()
 		t.Setenv("HOME", home)
-		path := filepath.Join(home, ".fab-kit", "config.yaml")
+		path := filepath.Join(home, ".config", "fab-kit", "config.yaml")
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -396,7 +354,7 @@ func TestConfigInitForceOverwrites(t *testing.T) {
 	t.Run("system", func(t *testing.T) {
 		home := t.TempDir()
 		t.Setenv("HOME", home)
-		path := filepath.Join(home, ".fab-kit", "config.yaml")
+		path := filepath.Join(home, ".config", "fab-kit", "config.yaml")
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -459,7 +417,7 @@ func TestConfigInitPrintForceIsPurePreview(t *testing.T) {
 	t.Run("system", func(t *testing.T) {
 		home := t.TempDir()
 		t.Setenv("HOME", home)
-		path := filepath.Join(home, ".fab-kit", "config.yaml")
+		path := filepath.Join(home, ".config", "fab-kit", "config.yaml")
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -642,503 +600,6 @@ func TestConfigExplainDocsIndexRootsNavNote(t *testing.T) {
 	}
 }
 
-// TestConfigReferenceMentionsCommandPlaceholders guards that the reference's
-// CLIs block documents the optional {model}/{effort} placeholders (the codex
-// example command carries them, showing template-substitution mode).
-func TestConfigReferenceMentionsCommandPlaceholders(t *testing.T) {
-	out, err := configref.Render()
-	if err != nil {
-		t.Fatalf("Render returned an error: %v", err)
-	}
-	for _, placeholder := range []string{"{model}", "{effort}"} {
-		if !strings.Contains(out, placeholder) {
-			t.Errorf("reference CLIs comment must document the optional %s placeholder", placeholder)
-		}
-	}
-}
-
-// TestConfigReferenceDocumentsBothSubstitutionSources is the nvad contract: the
-// interactive_command comment must name BOTH sources of the {model}/{effort}
-// substitution — the resolved role profile (role path) and the --model/--effort
-// flags on `fab agent --cli <name>`, which bypasses role resolution. This
-// literal renders into every project's config.yaml reference fence, so a
-// role-only claim there is a user-facing documentation inaccuracy.
-func TestConfigReferenceDocumentsBothSubstitutionSources(t *testing.T) {
-	out, err := configref.Render()
-	if err != nil {
-		t.Fatalf("Render returned an error: %v", err)
-	}
-	// The rendered comment is hard-wrapped with "# " prefixes, so assert against
-	// the unwrapped form — the contract is the sentence, not where it breaks.
-	flat := unwrapComment(out)
-	for _, phrase := range []string{
-		"substituted from the resolved role profile, or from the",
-		"--model/--effort flags on `fab agent --cli <name>`",
-		"(which bypasses role resolution)",
-	} {
-		if !strings.Contains(flat, phrase) {
-			t.Errorf("interactive_command comment must document %q (both substitution sources)", phrase)
-		}
-	}
-	// The superseded single-source claim must not survive anywhere in the reference.
-	if strings.Contains(out, "substituted from the resolved tier profile (the built-in") {
-		t.Error("interactive_command comment still carries the single-source substitution claim")
-	}
-}
-
-// TestConfigReferenceDocumentsCLIs guards that the generated reference
-// documents the CLIs table with both command fields, native capability, and
-// the load-bearing no-substitution semantic.
-func TestConfigReferenceDocumentsCLIs(t *testing.T) {
-	out, err := configref.Render()
-	if err != nil {
-		t.Fatalf("Render returned an error: %v", err)
-	}
-	for _, token := range []string{"clis:", "interactive_command", "headless_command", "native"} {
-		if !strings.Contains(out, token) {
-			t.Errorf("reference must document %q in the CLIs block", token)
-		}
-	}
-	if !strings.Contains(out, "substitution between command fields") {
-		t.Error("reference must document that command fields do not substitute for one another")
-	}
-}
-
-// TestConfigReferenceDocumentsBuiltInCLIs is the j3cm contract (which
-// supersedes ho9y's starter-template contract): the CLIs block documents
-// fab-kit's FOUR BUILT-IN CLIs — claude (the default), codex, agy and kimi —
-// with every command string sourced from its canonical agent constant. agy carries
-// no {effort} placeholder (its model IDs embed the reasoning level), and kimi
-// deliberately ships no fills at all.
-func TestConfigReferenceDocumentsBuiltInCLIs(t *testing.T) {
-	out, err := configref.Render()
-	if err != nil {
-		t.Fatalf("Render returned an error: %v", err)
-	}
-
-	// All four CLI names appear as text in the CLIs block.
-	for _, cli := range []string{"claude:", "codex:", "agy:", "kimi:"} {
-		if !strings.Contains(out, cli) {
-			t.Errorf("CLIs block must document the %q CLI", cli)
-		}
-	}
-
-	// Every command field a non-claude built-in ships is documented. All three carry
-	// both forms. The expectations are DERIVED from the agent command vars (never literal
-	// copies), so a grammar change touches only internal/agent. They are compared in
-	// their YAML-SCALAR form — the nested-shell dispatch commands contain single
-	// quotes, which the renderer must double, so asserting the raw string would
-	// demand exactly the invalid YAML the escaping exists to prevent.
-	for _, cmd := range []string{
-		agent.DefaultCodexInteractiveCommand,
-		agent.DefaultCodexHeadlessCommand,
-		agent.DefaultAgyInteractiveCommand,
-		agent.DefaultAgyHeadlessCommand,
-		agent.DefaultKimiInteractiveCommand,
-		agent.DefaultKimiHeadlessCommand,
-	} {
-		quoted := configref.YAMLSingleQuoted(cmd)
-		if !strings.Contains(out, quoted) {
-			t.Errorf("CLIs block must document the built-in command %q (as the YAML scalar %s)", cmd, quoted)
-		}
-	}
-	for _, want := range []string{
-		"--dangerously-bypass-approvals-and-sandbox",
-		"--dangerously-skip-permissions",
-		"unattended stage workers cannot answer approval",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("CLIs block must document the built-in full-auto policy with %q", want)
-		}
-	}
-
-	// agy carries NO {effort} placeholder — its model IDs embed the reasoning level
-	// as an ID suffix, so a separate effort flag would fight the suffix. kimi's
-	// approval flag is per FORM: its DISPATCH form carries none (`kimi -p` already
-	// auto-approves and errors on --yolo/--auto), while its INTERACTIVE form is
-	// exactly where --auto belongs — so the guard here is against an approval flag on
-	// the dispatch line, not against --auto appearing anywhere in the document.
-	for _, bad := range []string{
-		"agy --dangerously-skip-permissions --model {model} --effort",
-		"agy --dangerously-skip-permissions --model {model} -c model_reasoning_effort",
-		"kimi --yolo",
-		"kimi --auto -m {model} -p",
-	} {
-		if strings.Contains(out, bad) {
-			t.Errorf("rendered CLI commands must not contain %q", bad)
-		}
-	}
-
-	// agy's block opens on interactive_command like the other pane-capable built-ins.
-	if !strings.Contains(out, "  agy:\n    interactive_command: ") {
-		t.Error("the agy block must open on interactive_command — every built-in is pane-capable")
-	}
-	// kimi's probe closed (260810-ki9v), so its block opens on interactive_command
-	// like codex's — the rendered ordering a reader hoisting the block gets.
-	if !strings.Contains(out, "  kimi:\n    interactive_command: ") {
-		t.Error("the kimi block must open on interactive_command — kimi is pane-capable since its 2026-08-10 probe")
-	}
-	// The prose carries the corrected capability model and agy's gate behavior.
-	for _, phrase := range []string{"Every supported agent", "HEADLESS prompt grammar", "ordinary readiness-gate judgment round", "settings.json"} {
-		if !strings.Contains(out, phrase) {
-			t.Errorf("CLIs block must explain pane-by-default capability with %q", phrase)
-		}
-	}
-
-	if !strings.Contains(out, agent.DefaultHeadlessCommand) || !strings.Contains(out, "native: true") {
-		t.Error("CLIs block must document claude's headless and native capabilities")
-	}
-
-	// The superseded ho9y framing must not survive: the non-claude built-ins are no longer
-	// "template text only" awaiting an uncomment, and the Go table is no longer
-	// claude-only. These literals render into every project's config fence, so a
-	// stale claim there is a user-facing documentation inaccuracy.
-	for _, retired := range []string{
-		"No new built-in CLIs are added in Go",
-		"template text only until you uncomment them",
-		"uncomment and adapt a block to add that CLI",
-		"starter\n# TEMPLATE",
-	} {
-		if strings.Contains(out, retired) {
-			t.Errorf("CLIs block still carries the retired ho9y claim %q", retired)
-		}
-	}
-
-	// The built-ins are named as built-in, and the refresh policy that
-	// replaced the grammar-only rule (260806-ywkx) is stated: claude's fills are
-	// family aliases that track the tool, codex's and agy's are concrete IDs
-	// refreshed at kit-release cadence, and any fill is overridable in one line.
-	for _, phrase := range []string{
-		"FOUR built-in CLIs",
-		"the family ALIASES (opus / sonnet)",
-		"fills are concrete IDs, refreshed at KIT-RELEASE cadence",
-		"clis.<name>.profiles.<role>.model",
-		// Every CLI renders its `profiles:` map, claude's included — the prose
-		// must say so, since the whole point is that a reader never has to reach for
-		// --json to see what the default CLI resolves.
-		"EVERY CLI's fill map is printed below, claude's included",
-		// kimi's empty fill map is a deliberate design point, not an omission, so
-		// the reference has to say so where a reader would otherwise see a gap.
-		"kimi deliberately ships NO fills",
-	} {
-		if !strings.Contains(out, phrase) {
-			t.Errorf("CLIs block must state %q (claude's fills are aliases; codex's and agy's are concrete IDs refreshed at kit cadence)", phrase)
-		}
-	}
-	// The superseded j3cm framing must not survive either — it renders into
-	// `fab config explain` and would now be a user-facing inaccuracy.
-	for _, retired := range []string{
-		"GRAMMAR ONLY",
-		"fab ships no model ID",
-		// The pre-260829 omission clause: claude's fills render now, so a surviving
-		// "they are deliberately absent" line would be a user-facing inaccuracy.
-		"rendering choice, not a missing fill",
-		"Only the non-claude maps are PRINTED",
-		"resolves today with an EMPTY model",
-	} {
-		if strings.Contains(out, retired) {
-			t.Errorf("CLIs block still carries the retired grammar-only claim %q", retired)
-		}
-	}
-}
-
-// TestConfigReferenceCLIBlocksParse is the promise the CLIs segment
-// makes in its own prose: the four built-in blocks render LIVE and uniformly, and
-// what you read is exactly what the built-in table resolves — so a reader who
-// hoists a block out of their fence (strip the leading '# ' from every line)
-// gets a working override, not a parse error.
-//
-// It is not a theoretical guard. The agy and kimi dispatch commands nest a shell
-// (`sh -c '… -p "$(cat)"'`), so they carry single quotes inside a YAML
-// single-quoted scalar; without doubling them the scalar closes early and a user
-// who follows the documented instruction gets a parse error instead of a working
-// override.
-func TestConfigReferenceCLIBlocksParse(t *testing.T) {
-	out, err := configref.Render()
-	if err != nil {
-		t.Fatalf("Render returned an error: %v", err)
-	}
-
-	var parsed struct {
-		CLIs map[string]config.CLIConfig `yaml:"clis"`
-	}
-	if err := yaml.Unmarshal([]byte(out), &parsed); err != nil {
-		t.Fatalf("the rendered reference must parse as valid YAML: %v", err)
-	}
-
-	for _, name := range agent.CLINames(nil) {
-		want, _ := agent.ResolveCLI(nil, name)
-		got, ok := parsed.CLIs[name]
-		if !ok {
-			t.Errorf("no live `%s:` block found in the rendered reference", name)
-			continue
-		}
-		if got.InteractiveCommand != want.InteractiveCommand || got.HeadlessCommand != want.HeadlessCommand {
-			t.Errorf("rendered %s block = {%q, %q}, want the built-in {%q, %q}",
-				name, got.InteractiveCommand, got.HeadlessCommand, want.InteractiveCommand, want.HeadlessCommand)
-		}
-	}
-}
-
-// TestConfigReferenceDocumentsCLIFill is the fill contract, reshaped by
-// 260806-j9nh and completed by 260806-ywkx: the CLIs block documents the
-// PER-ROLE `profiles` fill map and the fill precedence, and the registry row's
-// Default exposes EVERY built-in's fills — claude's six roles (moved off the agent
-// side by j9nh) plus codex's dense map and agy's sparse one (shipped by ywkx,
-// codex densified by 260908-wcib). kimi ships no
-// fills at all, so it must project none. What the projection still refuses is the
-// DEPRECATED flat pair, on every CLI.
-func TestConfigReferenceDocumentsCLIFill(t *testing.T) {
-	out, err := configref.Render()
-	if err != nil {
-		t.Fatalf("Render returned an error: %v", err)
-	}
-	for _, phrase := range []string{
-		"profiles.<role>",
-		"cross-role fallback",
-		"flag > agent.profiles.<role> field > profiles.<role> >",
-	} {
-		if !strings.Contains(unwrapComment(out), phrase) {
-			t.Errorf("CLIs block must document %q (the per-role fill map and its precedence)", phrase)
-		}
-	}
-	// The retired flat-fill surface must not be advertised as the fill any more —
-	// it survives only as the documented deprecated alias.
-	if strings.Contains(out, "DEFAULT FILL") {
-		t.Error("CLIs block still advertises the retired flat clis.<name>.model/.effort fill")
-	}
-
-	// The RENDERED reference must carry EVERY built-in's shipped fills, not just
-	// the JSON projection below: those fill lines ARE the user-facing half of
-	// R7, and without this assertion they can be dropped from clisSegment with
-	// the whole suite staying green. Expectations are DERIVED from ResolveCLI,
-	// shaped by the same omitempty rule the renderer applies — so codex's dense
-	// model+effort rows and agy's model-only rows are both pinned, a fill bump in
-	// defaults.yaml moves both sides together, and no model ID is written as a
-	// literal here.
-	//
-	// claude is in this list as of 260829. It was previously excluded — the rendered
-	// block showed its commands but not its fills — which left the DEFAULT CLI
-	// as the only one whose resolved models a reader could not see without --json.
-	for _, name := range []string{"claude", "codex", "agy"} {
-		prov, ok := agent.ResolveCLI(nil, name)
-		if !ok {
-			t.Errorf("built-in CLI %q does not resolve", name)
-			continue
-		}
-		if len(prov.Profiles) == 0 {
-			t.Errorf("built-in CLI %q resolves no per-role fills for the reference to render", name)
-		}
-		for _, role := range agent.RoleNames() {
-			fill, ok := prov.Profiles[role]
-			if !ok {
-				continue // sparse map: an omitted role takes this CLI's `default`
-			}
-			var set []string
-			if fill.Model != "" {
-				set = append(set, "model: "+fill.Model)
-			}
-			if fill.Effort != "" {
-				set = append(set, "effort: "+fill.Effort)
-			}
-			want := "      " + role + ": { " + strings.Join(set, ", ") + " }"
-			if !strings.Contains(out, want) {
-				t.Errorf("CLIs block must render %s's %s fill as %q", name, role, want)
-			}
-		}
-	}
-
-	// The JSON registry row must advertise all four built-ins and no fill values.
-	jsonOut, err := configref.RenderJSON()
-	if err != nil {
-		t.Fatalf("RenderJSON returned an error: %v", err)
-	}
-	// Decode leniently (row defaults have per-field shapes) and pick the CLIs
-	// row out of the array.
-	var rows []map[string]any
-	if err := json.Unmarshal([]byte(jsonOut), &rows); err != nil {
-		t.Fatalf("--json output did not decode: %v", err)
-	}
-	var row map[string]any
-	for _, r := range rows {
-		if r["key"] == "clis" {
-			row = r
-			break
-		}
-	}
-	if row == nil {
-		t.Fatal("--json output has no `clis` row")
-	}
-	defaults, ok := row["default"].(map[string]any)
-	if !ok {
-		t.Fatalf("CLIs row default = %v, want an object of built-in CLIs", row["default"])
-	}
-	for _, name := range []string{"claude", "codex", "agy", "kimi"} {
-		entry, ok := defaults[name].(map[string]any)
-		if !ok {
-			t.Errorf("CLIs default must advertise the built-in %q, got %v", name, defaults[name])
-			continue
-		}
-		// The flat fill is gone from the shipped surface for EVERY built-in.
-		if _, ok := entry["model"]; ok {
-			t.Errorf("built-in %q must carry no flat model fill in the registry default", name)
-		}
-		if _, ok := entry["effort"]; ok {
-			t.Errorf("built-in %q must carry no flat effort fill in the registry default", name)
-		}
-		profiles, hasProfiles := entry["profiles"].(map[string]any)
-		if name == "kimi" {
-			// kimi ships NO fills, so it must project none — an empty `profiles`
-			// object would advertise a fill surface it deliberately does not have.
-			if hasProfiles {
-				t.Errorf("built-in kimi must project no per-role profiles (it ships none), got %v", profiles)
-			}
-			continue
-		}
-		if !hasProfiles {
-			t.Errorf("built-in %q must carry its per-role profiles in the registry default, got %v", name, entry)
-			continue
-		}
-		// Every built-in's map must at least carry `default` — the cross-role
-		// fallback that makes a SPARSE map well-defined for the roles it omits.
-		if _, ok := profiles[agent.RoleDefault]; !ok {
-			t.Errorf("built-in %q's registry default has no %q fill (the cross-role fallback), got %v", name, agent.RoleDefault, profiles)
-		}
-		for role := range profiles {
-			if !agent.IsRoleName(role) {
-				t.Errorf("built-in %q's registry default carries a fill for %q, which is not a role name", name, role)
-			}
-		}
-		if name != agent.DefaultCLIName {
-			continue
-		}
-		// claude is the one built-in whose map is EXHAUSTIVE. Derived from
-		// agent.RoleNames so a role added or renamed surfaces here rather than
-		// drifting silently.
-		for _, role := range agent.RoleNames() {
-			if _, ok := profiles[role]; !ok {
-				t.Errorf("built-in claude's registry default is missing the %q role fill", role)
-			}
-		}
-	}
-	desc, _ := row["description"].(string)
-	for _, phrase := range []string{"per-role fills", "four built-in CLIs", "kit-release cadence"} {
-		if !strings.Contains(desc, phrase) {
-			t.Errorf("CLIs row description must mention %q, got %q", phrase, desc)
-		}
-	}
-}
-
-// TestConfigReferenceCLIsDefaultTracksAgentTable is the DERIVATION contract:
-// the CLIs row's registry default is built by walking agent.CLINames(nil)
-// and resolving each name through agent.ResolveCLI(nil, …) — it is NOT a
-// hand-maintained list of built-in names. Asserting the key set EQUALS the agent
-// table (rather than merely contains the three names known today) is what makes a
-// built-in added or renamed in defaults.yaml surface here automatically instead of
-// silently drifting out of `fab config explain --json`.
-//
-// It also pins the projection: the two command fields and the per-role fill map
-// cross over verbatim from ResolveCLI, while the DEPRECATED flat pair never
-// does — the contract that keeps a nonexistent model/effort fill from being
-// asserted (see configref.cliDefault).
-func TestConfigReferenceCLIsDefaultTracksAgentTable(t *testing.T) {
-	jsonOut, err := configref.RenderJSON()
-	if err != nil {
-		t.Fatalf("RenderJSON returned an error: %v", err)
-	}
-	var rows []map[string]any
-	if err := json.Unmarshal([]byte(jsonOut), &rows); err != nil {
-		t.Fatalf("--json output did not decode: %v", err)
-	}
-	var row map[string]any
-	for _, r := range rows {
-		if r["key"] == "clis" {
-			row = r
-			break
-		}
-	}
-	if row == nil {
-		t.Fatal("--json output has no `clis` row")
-	}
-	defaults, ok := row["default"].(map[string]any)
-	if !ok {
-		t.Fatalf("CLIs row default = %v, want an object of built-in CLIs", row["default"])
-	}
-
-	// Key set must EQUAL the agent table's built-in set (nil cfg = no project
-	// overrides), not merely overlap it.
-	want := agent.CLINames(nil)
-	got := make([]string, 0, len(defaults))
-	for name := range defaults {
-		got = append(got, name)
-	}
-	sort.Strings(got)
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("CLIs default keys = %v, want agent.CLINames(nil) = %v", got, want)
-	}
-
-	// Each entry's commands and native capability must be ResolveCLI's verbatim.
-	for _, name := range want {
-		p, ok := agent.ResolveCLI(nil, name)
-		if !ok {
-			t.Errorf("agent.CLINames reported %q but ResolveCLI does not resolve it", name)
-			continue
-		}
-		entry, ok := defaults[name].(map[string]any)
-		if !ok {
-			t.Errorf("CLIs default is missing the built-in %q, got %v", name, defaults[name])
-			continue
-		}
-		for field, wantCmd := range map[string]string{
-			"interactive_command": p.InteractiveCommand,
-			"headless_command":    p.HeadlessCommand,
-		} {
-			raw, present := entry[field]
-			if wantCmd == "" {
-				if present {
-					t.Errorf("CLI %q: %s must be absent when ResolveCLI carries none, got %v", name, field, raw)
-				}
-				continue
-			}
-			if !present {
-				t.Errorf("CLI %q: %s missing, want %q", name, field, wantCmd)
-				continue
-			}
-			if raw != wantCmd {
-				t.Errorf("CLI %q: %s = %v, want ResolveCLI's %q", name, field, raw, wantCmd)
-			}
-		}
-		if gotNative, _ := entry["native"].(bool); gotNative != p.Native {
-			t.Errorf("CLI %q: native = %v, want %v", name, gotNative, p.Native)
-		}
-
-		// The per-role fill map must cross over VERBATIM too — every shipped role,
-		// model AND effort. Comparing the whole object is what makes a dropped role,
-		// a rewritten value, or an asserted-but-unshipped field fail here; the
-		// command assertions above would pass regardless. `want` is built with the
-		// same omitempty rule the JSON shape uses, so agy's model-only rows assert
-		// no empty effort, and a CLI carrying no fills asserts no `profiles` key.
-		var wantProfiles map[string]any
-		if len(p.Profiles) > 0 {
-			wantProfiles = make(map[string]any, len(p.Profiles))
-			for role, fill := range p.Profiles {
-				projected := map[string]any{}
-				if fill.Model != "" {
-					projected["model"] = fill.Model
-				}
-				if fill.Effort != "" {
-					projected["effort"] = fill.Effort
-				}
-				wantProfiles[role] = projected
-			}
-		}
-		gotProfiles, _ := entry["profiles"].(map[string]any)
-		if !reflect.DeepEqual(gotProfiles, wantProfiles) {
-			t.Errorf("CLI %q: profiles = %v, want ResolveCLI's %v (verbatim, per role and per field)", name, gotProfiles, wantProfiles)
-		}
-	}
-}
-
 // TestConfigReferenceRetiresLegacyKeys guards that the removed keys no longer
 // appear in the reference: review_tools (retired to code-review.md § Review Tools),
 // agent.spawn_command (relocated to clis.claude.interactive_command), and
@@ -1227,11 +688,6 @@ func TestConfigReferenceJSONEmptyDefaultConvention(t *testing.T) {
 	// "no built-in default" and MUST render as JSON null (not [], {}, or "").
 	hasDefault := map[string]bool{
 		"docs_index.roots":      true, // implicit memory root is a real built-in default
-		"clis":                  true,
-		"agent_presets":         true, // the three built-in presets
-		"agent.profiles":        true,
-		"agent.session":         true, // the knob's built-in value IS claude, not "absent"
-		"agent.workers":         true,
 		"dispatch.mode":         true, // string: the built-in mode IS a real default, not "absent"
 		"dispatch.column_width": true, // int: an absent yaml int reads as unset, so the built-in width is real
 		"dispatch.min_cols":     true, // int: the geometry floor's width half — same absent-reads-as-unset posture
@@ -1372,14 +828,15 @@ func TestConfigReferenceScopeAssignments(t *testing.T) {
 		"true_impact_exclude":        configref.ScopeProject,
 		"checklist.extra_categories": configref.ScopeProject,
 		"consolidate.detectors":      configref.ScopeProject,
-		"clis":                       configref.ScopeBoth,
-		"agent.session":              configref.ScopeBoth,
-		"agent.workers":              configref.ScopeBoth,
-		"agent.profiles":             configref.ScopeBoth,
 		"dispatch.mode":              configref.ScopeBoth,
 		"dispatch.column_width":      configref.ScopeBoth,
 		"dispatch.reap_done":         configref.ScopeBoth,
 		"stage_hooks":                configref.ScopeProject,
+	}
+	for _, retired := range []string{"clis", "agent.session", "agent.workers", "agent.profiles", "agent.preset", "agent_presets"} {
+		if _, ok := got[retired]; ok {
+			t.Errorf("registry still carries the retired field %q", retired)
+		}
 	}
 	for key, wantScope := range want {
 		gotScope, ok := got[key]
@@ -1591,24 +1048,6 @@ func yamlKeySegments(t reflect.Type) map[string]struct{} {
 	}
 	walk(t)
 	return segments
-}
-
-// keyTokenBoundary matches a word boundary for a config key token (letters,
-// digits, underscore). Used so `test_paths` matches `test_paths:` but a search
-// for `paths` would not spuriously match `test_paths`.
-// unwrapComment flattens a rendered comment block into one whitespace-normalized
-// line: each line's leading `#` marker is stripped and the remainders are joined
-// with single spaces. Reference prose is hard-wrapped, so a SEMANTIC pin ("this
-// sentence is documented") asserted against the raw render breaks whenever a
-// segment is re-wrapped — and a re-wrap is not a contract change. Assert
-// wrap-sensitive facts (indentation, column alignment) on the raw output.
-func unwrapComment(rendered string) string {
-	lines := strings.Split(rendered, "\n")
-	stripped := make([]string, 0, len(lines))
-	for _, line := range lines {
-		stripped = append(stripped, strings.TrimPrefix(strings.TrimSpace(line), "#"))
-	}
-	return strings.Join(strings.Fields(strings.Join(stripped, " ")), " ")
 }
 
 func containsKeyToken(haystack, token string) bool {
@@ -1988,73 +1427,5 @@ func TestConfigUpgradeCheckMissingFileExitsNonZeroCreatesNothing(t *testing.T) {
 	}
 	if _, statErr := os.Stat(cfgPath); !os.IsNotExist(statErr) {
 		t.Errorf("--check must not create config.yaml, stat: %v", statErr)
-	}
-}
-
-func TestConfigSetToolDefaultModel(t *testing.T) {
-	cases := []struct {
-		name        string
-		projectYAML string
-		args        []string
-		wantSource  string
-	}{
-		{
-			name:       "agent profile in system config",
-			args:       []string{"set", "agent.profiles.review.model", agent.ToolDefaultModel, "--system"},
-			wantSource: "agent.profiles.review",
-		},
-		{
-			name: "CLI role fill in project config",
-			projectYAML: `agent:
-  profiles:
-    review: { cli: codex }
-`,
-			args:       []string{"set", "clis.codex.profiles.review.model", agent.ToolDefaultModel},
-			wantSource: "clis.codex.profiles.review",
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			setupConfigRepo(t, tc.projectYAML)
-			if _, _, err := runConfigSplit(t, tc.args...); err != nil {
-				t.Fatalf("config %v: %v", tc.args, err)
-			}
-			cfg, err := loadRepoConfig("")
-			if err != nil {
-				t.Fatalf("load config: %v", err)
-			}
-			profile, source, err := agent.ResolveRoleWithSource(cfg, agent.RoleReview, agent.Overrides{})
-			if err != nil {
-				t.Fatalf("resolve review: %v", err)
-			}
-			if profile.Model != "" || source.Model != tc.wantSource {
-				t.Errorf("model/source.model = %q/%q, want empty/%q", profile.Model, source.Model, tc.wantSource)
-			}
-		})
-	}
-}
-
-func TestConfigSetEmptyValueModelHint(t *testing.T) {
-	setupConfigRepo(t, "")
-	_, _, err := runConfigSplit(t, "set", "agent.profiles.review.model", "")
-	if err == nil {
-		t.Fatal("empty model value must be refused")
-	}
-	for _, want := range []string{"fab config unset agent.profiles.review.model", "fab config set agent.profiles.review.model " + agent.ToolDefaultModel} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("model refusal = %q, want it to contain %q", err, want)
-		}
-	}
-
-	_, _, err = runConfigSplit(t, "set", "dispatch.mode", "")
-	want := `refusing to set "dispatch.mode" to an empty value: an empty leaf (null, "", [], {}) falls through to the next config tier and can never be effective — run ` + "`fab config unset dispatch.mode`" + ` to remove the override instead`
-	if err == nil || err.Error() != want {
-		t.Errorf("non-model refusal = %q, want byte-identical legacy message %q", err, want)
-	}
-	if strings.Contains(err.Error(), agent.ToolDefaultModel) {
-		t.Errorf("non-model refusal must not mention %q: %v", agent.ToolDefaultModel, err)
-	}
-	if !strings.Contains(configSetCmd().Long, agent.ToolDefaultModel) {
-		t.Errorf("config set Long help must mention %q", agent.ToolDefaultModel)
 	}
 }

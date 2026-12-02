@@ -28,7 +28,6 @@ func batchNewCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&listFlag, "list", false, "Show pending backlog items and their IDs")
 	cmd.Flags().BoolVar(&allFlag, "all", false, "Open tabs for all pending backlog items")
-	cmd.Flags().String("workers", "", "ignored for one release (prints a notice): `gig preset` chooses worker agents now")
 
 	return cmd
 }
@@ -90,7 +89,6 @@ func runBatchNew(cmd *cobra.Command, args []string, listFlag, allFlag bool) erro
 	// Each worker's session command is composed from gig's `session` answer for
 	// its own worktree (see sessionSpawnCommand) and interpolated into a tmux
 	// new-window shell command.
-	noteWorkersFlagIfSet(cmd)
 	client := gigClientFor(cmd, "")
 
 	// Process each ID. Launch failures (wt create, tmux new-window) are

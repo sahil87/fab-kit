@@ -144,9 +144,9 @@ Each prefix step SHALL dispatch a `general-purpose` subagent with the standard c
 
 | Prefix step | Resolve command |
 |-------------|-----------------|
-| `_intake` Create-Intake Procedure | `fab agent session -o yaml` |
-| `/fab-switch` | `fab agent quick -o yaml` |
-| `/git-branch` | `fab agent quick -o yaml` |
+| `_intake` Create-Intake Procedure | `fab dispatch resolve session -o yaml` |
+| `/fab-switch` | `fab dispatch resolve quick -o yaml` |
+| `/git-branch` | `fab dispatch resolve quick -o yaml` |
 
 The final `/fab-fff` invocation owns pipeline-stage dispatch under `_preamble.md` § CLI-Adapter Dispatch.
 

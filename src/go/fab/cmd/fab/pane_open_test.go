@@ -69,11 +69,11 @@ func TestPaneOpenCmd(t *testing.T) {
 		}
 	})
 
-	t.Run("role defaults to the default role", func(t *testing.T) {
+	t.Run("role defaults to the session role", func(t *testing.T) {
 		cmd := paneOpenCmd()
 		role, _ := cmd.Flags().GetString("role")
-		if role != agent.RoleDefault {
-			t.Errorf("role default = %q, want %q", role, agent.RoleDefault)
+		if role != agent.GigRoleSession {
+			t.Errorf("role default = %q, want %q", role, agent.GigRoleSession)
 		}
 	})
 

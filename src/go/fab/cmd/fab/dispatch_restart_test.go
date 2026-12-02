@@ -287,9 +287,9 @@ func TestDispatchRestart_NativeSelectionRequiresAgentYAML(t *testing.T) {
 
 	_, err := runRestart(t, "abcd", "apply")
 	if err == nil {
-		t.Fatal("expected native dispatch to be delegated to fab agent YAML")
+		t.Fatal("expected native dispatch to be delegated to `fab dispatch resolve`")
 	}
-	for _, want := range []string{"native", "fab agent apply -o yaml"} {
+	for _, want := range []string{"native", "fab dispatch resolve apply -o yaml"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error = %q, want %q", err.Error(), want)
 		}

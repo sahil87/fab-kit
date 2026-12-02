@@ -1,13 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
 	"gopkg.in/yaml.v3"
 )
@@ -25,18 +23,6 @@ func agentGigRepo(t *testing.T, configBody string) (root string, fake *gigtest.F
 	for _, role := range []string{"session", "worker", "review", "quick"} {
 		fake.Who(t, role, gigtest.ClaudeAnswer(role))
 	}
-	fake.CLIShow(t, "claude", gig.CLIDef{
-		Name:   "claude",
-		Start:  []string{"claude", "--permission-mode", "bypassPermissions", "-n", "{dir}", "--model", "{model}", "--effort", "{effort}"},
-		Run:    []string{"claude", "-p", "--permission-mode", "bypassPermissions", "--model", "{model}", "--effort", "{effort}"},
-		Prompt: "stdin",
-	})
-	fake.CLIShow(t, "codex", gig.CLIDef{
-		Name:   "codex",
-		Start:  []string{"codex", "--dangerously-bypass-approvals-and-sandbox", "-m", "{model}", "-c", "model_reasoning_effort={effort}"},
-		Run:    []string{"codex", "exec", "--dangerously-bypass-approvals-and-sandbox", "-m", "{model}", "-c", "model_reasoning_effort={effort}"},
-		Prompt: "stdin",
-	})
 
 	root = t.TempDir()
 	projectDir := filepath.Join(root, "fab", "project")
@@ -55,64 +41,6 @@ func agentTestRepo(t *testing.T, configBody string) string {
 	t.Helper()
 	root, _ := agentGigRepo(t, configBody)
 	return root
-}
-
-// runAgentCapture executes `fab agent <args>` and returns stdout, stderr and the
-// error separately.
-func runAgentCapture(t *testing.T, args ...string) (stdout, stderr string, err error) {
-	t.Helper()
-	cmd := agentCmd()
-	cmd.SilenceUsage = true
-	cmd.SilenceErrors = true
-	var out, errb bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&errb)
-	cmd.SetArgs(args)
-	err = cmd.Execute()
-	return out.String(), errb.String(), err
-}
-
-// runAgentPrint executes `fab agent --print <args>`; stdout only.
-func runAgentPrint(t *testing.T, args ...string) (string, error) {
-	t.Helper()
-	out, _, err := runAgentCapture(t, append([]string{"--print"}, args...)...)
-	return out, err
-}
-
-// runAgentExec captures agentCmd's stdout+stderr combined (for `-t`/`-o`).
-func runAgentExec(t *testing.T, args ...string) (string, error) {
-	t.Helper()
-	out, errb, err := runAgentCapture(t, args...)
-	return out + errb, err
-}
-
-// runAgentYAML executes `fab agent -o <args>` — pass "yaml" first.
-func runAgentYAML(t *testing.T, args ...string) (string, error) {
-	t.Helper()
-	return runAgentExec(t, append([]string{"-o"}, args...)...)
-}
-
-// execCall is what the stubbed execAgent seam recorded.
-type execCall struct {
-	called bool
-	path   string
-	argv   []string
-	env    []string
-	cwd    string
-}
-
-// stubExecAgent replaces the process-replacing exec seam for one test.
-func stubExecAgent(t *testing.T) *execCall {
-	t.Helper()
-	rec := &execCall{}
-	orig := execAgent
-	execAgent = func(path string, argv []string, env []string) error {
-		rec.called, rec.path, rec.argv, rec.env = true, path, argv, env
-		rec.cwd, _ = os.Getwd()
-		return nil
-	}
-	t.Cleanup(func() { execAgent = orig })
-	return rec
 }
 
 // yamlKeys unmarshals a `-o yaml` document and returns its top-level key set.

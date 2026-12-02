@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/configref"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/configupgrade"
@@ -59,20 +58,26 @@ func configUpgradeCmd() *cobra.Command {
 		Long: "Rewrites a config file mechanically against the binary's field " +
 			"registry through the shared comment-aware writer. Bare upgrade and --project " +
 			"target fab/project/config.yaml and require a fab repo; --system targets " +
-			"~/.fab-kit/config.yaml and works from any directory; --all reconciles both " +
+			"~/.config/fab-kit/config.yaml and works from any directory; --all reconciles both " +
 			"layers and therefore requires a fab repo. Live (overridden) " +
 			"fields are kept verbatim, including your own comments; the managed fence of " +
 			"commented reference fields is regenerated (byte-stable, idempotent); a field " +
 			"no longer in the registry is PARKED in a comment block below the fence (never " +
-			"silently deleted); a renamed field is carried to its new key. Running it twice " +
-			"is byte-identical.\n\n" +
+			"silently deleted); a renamed field is carried to its new key.\n\n" +
+			"The retired agent keys — agent, agent_presets, clis and the pre-2.31 providers — " +
+			"are DELETED, with their value block and leading comments, and each is reported: " +
+			"gig chooses agents now (`gig preset`), and fab imports nothing into it.\n\n" +
+			"--system and --all also move a legacy ~/.fab-kit/config.yaml to " +
+			"~/.config/fab-kit/config.yaml, then reconcile it. When both files exist, only the " +
+			"new one is reconciled; the old one is left untouched and reported (delete it when " +
+			"done). Running it twice is byte-identical.\n\n" +
 			"With --check, computes exactly the same reconciliation but writes NOTHING: it " +
 			"prints what a run would change and exits non-zero when the file has drifted " +
-			"(a stale fence kit-version stamp, unparked removed keys, a missing fence, or " +
-			"any rendered-content delta — including a missing config.yaml, which a real run " +
-			"would create), and exits 0 when the file is clean. This is the CI/human probe " +
-			"for config drift. With --all, each layer is reported on its own labelled line " +
-			"and either layer drifting makes the command fail.",
+			"(a stale fence kit-version stamp, retired or unparked removed keys, a missing fence, " +
+			"a file still at the legacy location, or any rendered-content delta — including a missing " +
+			"config.yaml, which a real run would create), and exits 0 when the file is clean. " +
+			"This is the CI/human probe for config drift. With --all, each layer is reported on " +
+			"its own labelled line and either layer drifting makes the command fail.",
 		Example: `  fab config upgrade
   fab config upgrade --system
   fab config upgrade --system --check
@@ -80,11 +85,11 @@ func configUpgradeCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if system {
-				path, err := configMutationPath(true)
+				path, err := systemWritePath()
 				if err != nil {
 					return err
 				}
-				drifted, err := runConfigUpgradeTarget(cmd, configupgrade.SystemTarget(path), check, "", "fab config upgrade --system")
+				drifted, err := runSystemUpgrade(cmd, path, check, "", "fab config upgrade --system")
 				if err != nil {
 					return err
 				}
@@ -100,7 +105,7 @@ func configUpgradeCmd() *cobra.Command {
 			}
 			projectPath := filepath.Join(fabRoot, "project", "config.yaml")
 			if !all {
-				drifted, err := runConfigUpgradeTarget(cmd, configupgrade.ProjectTarget(projectPath), check, "", "fab config upgrade")
+				drifted, err := runConfigUpgradeTarget(cmd, configupgrade.ProjectTarget(projectPath), check, "", "fab config upgrade", nil)
 				if err != nil {
 					return err
 				}
@@ -110,15 +115,15 @@ func configUpgradeCmd() *cobra.Command {
 				return nil
 			}
 
-			systemPath, err := configMutationPath(true)
+			systemPath, err := systemWritePath()
 			if err != nil {
 				return err
 			}
-			projectDrifted, err := runConfigUpgradeTarget(cmd, configupgrade.ProjectTarget(projectPath), check, "project", "fab config upgrade")
+			projectDrifted, err := runConfigUpgradeTarget(cmd, configupgrade.ProjectTarget(projectPath), check, "project", "fab config upgrade", nil)
 			if err != nil {
 				return err
 			}
-			systemDrifted, err := runConfigUpgradeTarget(cmd, configupgrade.SystemTarget(systemPath), check, "system", "fab config upgrade --system")
+			systemDrifted, err := runSystemUpgrade(cmd, systemPath, check, "system", "fab config upgrade --system")
 			if err != nil {
 				return err
 			}
@@ -129,14 +134,61 @@ func configUpgradeCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&check, "check", false, "Report what an upgrade would change without writing; exit non-zero when the file has drifted")
-	cmd.Flags().BoolVar(&system, "system", false, "Reconcile ~/.fab-kit/config.yaml without requiring a fab repo")
+	cmd.Flags().BoolVar(&system, "system", false, "Reconcile ~/.config/fab-kit/config.yaml (moving a legacy ~/.fab-kit/config.yaml there first) without requiring a fab repo")
 	cmd.Flags().BoolVar(&project, "project", false, "Reconcile fab/project/config.yaml (the default; requires a fab repo)")
 	cmd.Flags().BoolVar(&all, "all", false, "Reconcile both project and system config (requires a fab repo)")
 	cmd.MarkFlagsMutuallyExclusive("system", "project", "all")
 	return cmd
 }
 
-func runConfigUpgradeTarget(cmd *cobra.Command, target configupgrade.Target, check bool, label, command string) (bool, error) {
+// runSystemUpgrade reconciles the machine config at path, first moving a legacy
+// ~/.fab-kit/config.yaml there (see configupgrade.MoveSystemConfig). With check
+// nothing is written: a pending move is reported (and counts as drift) and the
+// legacy file is reconciled in memory in the new file's place. With both files
+// present only the new one is reconciled; the old one is reported and untouched.
+func runSystemUpgrade(cmd *cobra.Command, path string, check bool, label, command string) (bool, error) {
+	oldPath, _ := config.LegacySystemConfigPath()
+	var notes []string
+	target := configupgrade.SystemTarget(path)
+	moveDrift := false
+	if check {
+		switch src, err := config.ResolveSystemSource(); {
+		case err != nil:
+			return false, err
+		case src.Legacy:
+			notes = append(notes, fmt.Sprintf("would move %s to %s", config.LegacySystemConfigDisplay, config.SystemConfigDisplay))
+			target = configupgrade.SystemTarget(oldPath) // reconcile what the move would carry over
+			moveDrift = true
+		case src.OldIgnored:
+			notes = append(notes, leftInPlaceNote())
+		}
+	} else {
+		res, err := configupgrade.MoveSystemConfig(path, oldPath)
+		if err != nil {
+			return false, err
+		}
+		switch {
+		case res.Moved:
+			notes = append(notes, fmt.Sprintf("moved %s to %s", config.LegacySystemConfigDisplay, config.SystemConfigDisplay))
+		case res.LeftInPlace:
+			notes = append(notes, leftInPlaceNote())
+		}
+	}
+	drifted, err := runConfigUpgradeTarget(cmd, target, check, label, command, notes)
+	if err != nil {
+		return false, err
+	}
+	return drifted || moveDrift, nil
+}
+
+func leftInPlaceNote() string {
+	return fmt.Sprintf("%s left in place and ignored (%s exists) — delete it when done", config.LegacySystemConfigDisplay, config.SystemConfigDisplay)
+}
+
+// runConfigUpgradeTarget reconciles one target (or, with check, probes it). notes
+// are extra report lines — the machine-file move — printed ahead of the
+// reconciliation's own report.
+func runConfigUpgradeTarget(cmd *cobra.Command, target configupgrade.Target, check bool, label, command string, notes []string) (bool, error) {
 	prefix := ""
 	if label != "" {
 		prefix = label + ": "
@@ -148,9 +200,15 @@ func runConfigUpgradeTarget(cmd *cobra.Command, target configupgrade.Target, che
 		}
 		if !res.Changed {
 			fmt.Fprintf(cmd.OutOrStdout(), "%s%s already up to date (kit %s)\n", prefix, target.Path, version)
+			for _, line := range notes {
+				fmt.Fprintf(cmd.OutOrStdout(), "  - %s\n", line)
+			}
 			return false, nil
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "%s%s has drifted — `%s` would change it (kit %s):\n", prefix, target.Path, command, version)
+		for _, line := range notes {
+			fmt.Fprintf(cmd.OutOrStdout(), "  - %s\n", line)
+		}
 		for _, line := range res.Report {
 			fmt.Fprintf(cmd.OutOrStdout(), "  - %s\n", line)
 		}
@@ -166,6 +224,9 @@ func runConfigUpgradeTarget(cmd *cobra.Command, target configupgrade.Target, che
 	} else {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s%s already up to date (kit %s)\n", prefix, target.Path, version)
 	}
+	for _, line := range notes {
+		fmt.Fprintf(cmd.OutOrStdout(), "  - %s\n", line)
+	}
 	for _, line := range res.Report {
 		fmt.Fprintf(cmd.OutOrStdout(), "  - %s\n", line)
 	}
@@ -175,7 +236,7 @@ func runConfigUpgradeTarget(cmd *cobra.Command, target configupgrade.Target, che
 // configReferenceCmd implements visible `fab config explain` and retains
 // `reference` as an invisible Cobra alias for historical pointers. It is a pure
 // query (no effects, no file writes) in the same family as `fab resolve` / `fab
-// resolve-agent`. It prints the fully-commented reference config.yaml to
+// dispatch resolve`. It prints the fully-commented reference config.yaml to
 // stdout and exits 0 on success. More than one positional arg is a usage error;
 // an unknown keyed lookup or render failure exits non-zero. The output is
 // GENERATED from a per-field metadata table (see
@@ -193,7 +254,7 @@ func configReferenceCmd() *cobra.Command {
 		Long: "Prints a fully-commented reference fab/project/config.yaml to " +
 			"stdout, documenting every available option (both binary-consumed " +
 			"and skill-consumed keys). Baseline keys appear live with example " +
-			"values; optional override blocks (agent.profiles, stage_hooks) " +
+			"values; optional override blocks (stage_hooks) " +
 			"appear commented-out with fab-kit's built-in " +
 			"defaults. The output is generated from a per-field metadata table " +
 			"(never hand-written; defaults sourced from the binary's own " +
@@ -201,32 +262,17 @@ func configReferenceCmd() *cobra.Command {
 			"key to print only its owning segment; pass --json for the matching field " +
 			"row(s). `reference` remains a compatibility alias. Pure query — writes no file.",
 		Example: `  fab config explain
-  fab config explain agent.workers
-  fab config explain clis.codex.interactive_command --json`,
+  fab config explain dispatch.mode
+  fab config explain stage_hooks --json`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key := ""
 			if len(args) == 1 {
 				key = args[0]
 			}
-			// A deprecated spelling (`providers`, `…profiles.<role>.provider`) answers
-			// like its canonical key plus a one-line note, so keyed lookups of the
-			// old name keep working through the deprecation window. The note is a
-			// leading comment on the YAML rendering and a stderr line on --json, whose
-			// stdout must stay a valid JSON document.
-			note := ""
-			if canonical, deprecated := config.CanonicalKey(key); key != "" && deprecated {
-				note = deprecatedKeyNote(key, canonical)
-				key = canonical
-			}
 			out, err := renderReference(asJSON, key)
 			if err != nil {
 				return err
-			}
-			if note != "" && asJSON {
-				fmt.Fprintln(cmd.ErrOrStderr(), "fab: note: "+note)
-			} else if note != "" {
-				out = "# " + note + "\n" + out
 			}
 			fmt.Fprint(cmd.OutOrStdout(), out)
 			return nil
@@ -234,12 +280,6 @@ func configReferenceCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Emit the field metadata table as a JSON array (instead of commented YAML)")
 	return cmd
-}
-
-// deprecatedKeyNote is the one-line explanation shared by `fab config explain`
-// for a key spelled with a deprecated name.
-func deprecatedKeyNote(old, canonical string) string {
-	return old + " is the deprecated spelling of " + canonical
 }
 
 // renderReference selects the reference rendering: the machine-readable JSON
@@ -269,7 +309,7 @@ func renderReference(asJSON bool, key ...string) (string, error) {
 // registry field, the effective value alongside its provenance (the git config
 // --show-origin precedent): environment variable, `system` file path, `project`
 // file path, or `default` — with per-key drill-down for map-valued fields
-// (agent.profiles, CLIs), since maps merge per-key. --origin surfaces a
+// (stage_hooks), since maps merge per-key. --origin surfaces a
 // typo'd override: the field the user meant to set shows `default` when their file
 // was expected to win. KEYED --origin goes further and lists the key's whole
 // stack, so a shadowed override is visible rather than having to be inferred.
@@ -279,7 +319,7 @@ func configShowCmd() *cobra.Command {
 		Use:   "show [key]",
 		Short: "Print the effective (post-cascade) config, optionally with per-field provenance",
 		Long: "Resolves the effective fab config across the cascade — " +
-			"environment > system (~/.fab-kit/config.yaml) > project " +
+			"environment > system (~/.config/fab-kit/config.yaml) > project " +
 			"(fab/project/config.yaml) > built-in " +
 			"defaults — and prints it. Each leaf takes the value of the highest tier " +
 			"that defines it NON-EMPTY: a null, empty string, empty list, or empty map " +
@@ -288,13 +328,13 @@ func configShowCmd() *cobra.Command {
 			"map when a key is supplied. With --origin, prints each field's effective " +
 			"value and its provenance (environment variable / system path / project " +
 			"path / default), drilling down per-key for map-valued fields " +
-			"(agent.profiles, CLIs). With a KEY and --origin, prints the key's " +
+			"(stage_hooks). With a KEY and --origin, prints the key's " +
 			"full stack instead — " +
 			"one line per tier that defines it, the winner marked (effective) and the " +
 			"rest (shadowed). With --json, prints the same data as one machine-readable " +
 			"JSON document: the composed config as an object, a key's typed value, or " +
-			"with --origin an array of {key, value, origin, origin_detail, status} rows " +
-			"(plus derived_from on derived role defaults). Pure query — writes no file.",
+			"with --origin an array of {key, value, origin, origin_detail, status} rows. " +
+			"Pure query — writes no file.",
 		Example: `  # Print the fully composed effective config (built-in defaults included)
   fab config show
 
@@ -302,10 +342,10 @@ func configShowCmd() *cobra.Command {
   fab config show --origin
 
   # Inspect one effective value
-  fab config show agent.workers
+  fab config show dispatch.mode
 
   # List every tier that defines one key, winner first
-  fab config show agent.workers --origin
+  fab config show dispatch.mode --origin
 
   # Machine-readable provenance, one typed row per leaf
   fab config show --origin --json`,
@@ -320,20 +360,12 @@ func configShowCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			defaults, err := readModelDefaults(layers)
+			defaults, err := configref.DefaultsMap()
 			if err != nil {
 				return err
 			}
 			if len(args) == 1 {
-				// A deprecated spelling answers for its canonical key (the layers are
-				// already normalized, so only the new shape exists); the note is
-				// stderr-only so stdout keeps its shape.
-				key := args[0]
-				if canonical, deprecated := config.CanonicalKey(key); deprecated {
-					fmt.Fprintln(cmd.ErrOrStderr(), "fab: note: "+deprecatedKeyNote(key, canonical))
-					key = canonical
-				}
-				out, err := renderShowKey(layers, defaults, key, withOrigin, asJSON)
+				out, err := renderShowKey(layers, defaults, args[0], withOrigin, asJSON)
 				if err != nil {
 					return err
 				}
@@ -370,22 +402,6 @@ func loadReadLayers() (*config.Layers, error) {
 	return config.LoadLayers(filepath.Join(fabRoot, "project", "config.yaml"))
 }
 
-// readModelDefaults projects the registry's built-in defaults into the bottom
-// tier of the read model, composed against the LIVE config so the derived
-// agent.profiles rows report the CLI a depth knob actually selects (they are
-// resolved from the knob + the CLI's fills, not stored anywhere). It takes
-// the ALREADY-LOADED layers rather than re-running the cascade: a second load
-// would re-read the system file and re-emit every fail-open `fab: warning:`. A
-// merged tree that will not unmarshal leaves the projection knob-blind rather
-// than failing the query.
-func readModelDefaults(layers *config.Layers) (map[string]any, error) {
-	cfg, err := config.FromLayers(layers)
-	if err != nil {
-		return configref.DefaultsMap()
-	}
-	return configref.DefaultsMapFor(cfg)
-}
-
 // renderShowKey resolves exactly one known dotted key across the read model —
 // default < project < system < env, per-leaf with empty-skip — and prints it.
 // Scalars/lists print as the raw value; mappings print their YAML subtree. With
@@ -404,7 +420,7 @@ func renderShowKey(layers *config.Layers, defaults map[string]any, key string, w
 
 	if withOrigin {
 		lines := keyedOriginLines(key, cascadeTiers(defaults, layers, top), layers.EnvOrigins)
-		return emitOriginLines(lines, layers, defaults, asJSON)
+		return emitOriginLines(lines, asJSON)
 	}
 
 	// layers.Effective is MergeLayers(project, system, env) with the active agent
@@ -541,16 +557,14 @@ func renderShowOrigin(layers *config.Layers, defaults map[string]any, asJSON boo
 	}
 	// Deterministic output: registry order already governs the top-level walk;
 	// within a subtree flattenOrigin sorts leaf keys, so the whole thing is stable.
-	return emitOriginLines(lines, layers, defaults, asJSON)
+	return emitOriginLines(lines, asJSON)
 }
 
-// emitOriginLines renders provenance rows as aligned text or as the JSON array. The
-// derived_from annotation is JSON-only, so it is computed only on that path.
-func emitOriginLines(lines []originLine, layers *config.Layers, defaults map[string]any, asJSON bool) (string, error) {
+// emitOriginLines renders provenance rows as aligned text or as the JSON array.
+func emitOriginLines(lines []originLine, asJSON bool) (string, error) {
 	if !asJSON {
 		return renderOriginLines(lines), nil
 	}
-	annotateDerived(lines, layers, defaults)
 	return renderOriginJSON(lines)
 }
 
@@ -573,17 +587,11 @@ type originLine struct {
 	// stacked selects the keyed full-stack text rendering (compact flow values, tier
 	// word before the label, (effective)/(shadowed) marker) over the winner-only one.
 	stacked bool
-	// derived is set only on JSON rows (annotateDerived); the text form never shows it.
-	derived *derivedFrom
-	// preset names the agent preset that supplied this leaf ("" otherwise). kind is
-	// the layer that CHOSE the preset; the text label appends `(preset <name>)` and
-	// the JSON origin_detail is `preset <name>`.
-	preset string
 }
 
 // newOriginLine builds the row for tier t at key.
 func newOriginLine(key string, value any, t cascadeTier, envOrigins map[string]string, status string, stacked bool) originLine {
-	return originLine{key: key, value: value, kind: t.kind, detail: t.detail(key, envOrigins), status: status, stacked: stacked, preset: t.preset}
+	return originLine{key: key, value: value, kind: t.kind, detail: t.detail(key, envOrigins), status: status, stacked: stacked}
 }
 
 func (o originLine) left() string {
@@ -604,22 +612,18 @@ func (o originLine) origin() string {
 	if o.kind == "" {
 		return "(no tier defines this key)"
 	}
-	suffix := ""
-	if o.preset != "" {
-		suffix = " (preset " + o.preset + ")"
-	}
 	if !o.stacked {
-		return originLabel(o.kind, o.detail) + suffix
+		return originLabel(o.kind, o.detail)
 	}
 	marker := "  (shadowed)"
 	if o.status == statusEffective {
 		marker = "  (effective)"
 	}
-	return stackLabel(o.kind, o.detail) + suffix + marker
+	return stackLabel(o.kind, o.detail) + marker
 }
 
 // topLevelKey collapses a dotted registry key to its top-level YAML key
-// ("agent.profiles" → "agent", "project.name" → "project", "source_paths" →
+// ("dispatch.mode" → "dispatch", "project.name" → "project", "source_paths" →
 // "source_paths").
 func topLevelKey(key string) string {
 	if i := strings.IndexByte(key, '.'); i >= 0 {
@@ -632,11 +636,9 @@ func topLevelKey(key string) string {
 // stack listing prints; the winner-only listing prints the tier's LABEL instead
 // (the git config --show-origin precedent).
 const (
-	// The three file/env tiers share the loader's layer names, so a preset's
-	// choosing layer (config.AppliedPreset.Layer) compares against these directly.
-	tierEnv     = config.PresetLayerEnv
-	tierSystem  = config.PresetLayerSystem
-	tierProject = config.PresetLayerProject
+	tierEnv     = "env"
+	tierSystem  = "system"
+	tierProject = "project"
 	tierDefault = "default"
 )
 
@@ -648,11 +650,6 @@ type cascadeTier struct {
 	kind  string
 	label string // file path; empty for env (named per leaf) and for default
 	value any
-	// preset names the agent preset this tier carries (empty for an ordinary tier).
-	// A preset tier is synthetic: it has the KIND and label of the layer that chose
-	// the preset and sits directly below that layer's own tier, mirroring the
-	// loader's splice, so provenance cannot disagree with resolution.
-	preset string
 }
 
 func (t cascadeTier) defines() bool { return !config.IsEmptyValue(t.value) }
@@ -663,10 +660,6 @@ func (t cascadeTier) defines() bool { return !config.IsEmptyValue(t.value) }
 func (t cascadeTier) detail(key string, envOrigins map[string]string) string {
 	switch t.kind {
 	case tierEnv:
-		if t.preset != "" {
-			// The preset was chosen by FAB_AGENT_PRESET, whatever leaf it supplied.
-			return envOrigin(presetSelectorKey, envOrigins)
-		}
 		return envOrigin(key, envOrigins)
 	case tierDefault:
 		return ""
@@ -721,34 +714,12 @@ func (t cascadeTier) stackOrigin(key string, envOrigins map[string]string) strin
 // be "" (HOME unresolvable); it never defines a leaf in that case, so the label is
 // only ever printed for a genuine system-layer leaf.
 func cascadeTiers(defaults map[string]any, layers *config.Layers, top string) []cascadeTier {
-	tiers := []cascadeTier{
+	return []cascadeTier{
 		{kind: tierEnv, value: pruneEmpty(layers.Env[top])},
 		{kind: tierSystem, label: layers.SystemPath, value: pruneEmpty(layers.System[top])},
 		{kind: tierProject, label: layers.ProjectPath, value: pruneEmpty(layers.Project[top])},
 		{kind: tierDefault, value: pruneEmpty(defaults[top])},
 	}
-	if top == "agent" && layers.Preset != nil {
-		tiers = withPresetTier(tiers, layers.Preset)
-	}
-	return tiers
-}
-
-// presetSelectorKey is the dotted key a preset is chosen with.
-const presetSelectorKey = "agent.preset"
-
-// withPresetTier inserts the active preset's synthetic tier directly BELOW the tier
-// of the layer that chose it — the same position the loader splices it at — so an
-// explicit agent.* field at or above that layer still wins, and the preset beats
-// every lower layer's explicit field.
-func withPresetTier(tiers []cascadeTier, p *config.AppliedPreset) []cascadeTier {
-	out := make([]cascadeTier, 0, len(tiers)+1)
-	for _, t := range tiers {
-		out = append(out, t)
-		if t.kind == p.Layer && t.preset == "" {
-			out = append(out, cascadeTier{kind: t.kind, label: t.label, value: pruneEmpty(p.Fields), preset: p.Name})
-		}
-	}
-	return out
 }
 
 // pruneEmptyKey is the throwaway wrapper key pruneEmpty merges under; the merge
@@ -798,7 +769,7 @@ func mergeableTiers(tiers []cascadeTier) []cascadeTier {
 		if !isMap {
 			break
 		}
-		out = append(out, cascadeTier{kind: t.kind, label: t.label, value: m, preset: t.preset})
+		out = append(out, cascadeTier{kind: t.kind, label: t.label, value: m})
 	}
 	return out
 }
@@ -809,7 +780,7 @@ func childTiers(tiers []cascadeTier, key string) []cascadeTier {
 	out := make([]cascadeTier, 0, len(tiers))
 	for _, t := range tiers {
 		m, _ := asGenericMap(t.value)
-		out = append(out, cascadeTier{kind: t.kind, label: t.label, value: m[key], preset: t.preset})
+		out = append(out, cascadeTier{kind: t.kind, label: t.label, value: m[key]})
 	}
 	return out
 }
@@ -940,7 +911,7 @@ func stackLines(prefix string, tiers []cascadeTier, envOrigins map[string]string
 // no variable is recorded for it (unreachable in practice — the overlay and the
 // origin map are written together). Origins are stored at registry-row
 // granularity, so leaves beneath a map-valued row use the longest matching
-// dotted-key prefix (agent.profiles.review.cli → $FAB_AGENT_PROFILES).
+// dotted-key prefix (stage_hooks.apply.pre → $FAB_STAGE_HOOKS).
 func envOrigin(key string, origins map[string]string) string {
 	bestKey, bestVar := "", ""
 	for registryKey, variable := range origins {
@@ -1017,49 +988,33 @@ func configSetCmd() *cobra.Command {
 			"comment-preserving config engine. Collection-valued keys and values require a manual " +
 			"config-file edit. An EMPTY value is refused: an empty leaf falls through to the next " +
 			"tier and can never be effective — `fab config unset` is the verb for removing an " +
-			"override. On `.model` keys, `fab config set <key> " + agent.ToolDefaultModel + "` requests " +
-			"the tool's own default model. A value outside the key's accepted set or range is refused before " +
+			"override. A value outside the key's accepted set or range is refused before " +
 			"anything is written (dispatch.mode, dispatch.column_width, dispatch.min_cols, " +
-			"dispatch.min_rows, and the CLI keys agent.session, " +
-			"agent.workers, agent.profiles.<role>.cli). When a higher-precedence tier " +
+			"dispatch.min_rows). When a higher-precedence tier " +
 			"already defines the key, the write succeeds (exit 0) with a warning naming the " +
-			"tier that wins. Use --system for ~/.fab-kit/config.yaml; project-scoped keys " +
+			"tier that wins. Use --system for ~/.config/fab-kit/config.yaml (a legacy " +
+			"~/.fab-kit/config.yaml is moved there first); project-scoped keys " +
 			"are refused there.",
-		Example: `  fab config set agent.workers codex
-  fab config set dispatch.column_width 42
-  fab config set agent.session codex --system`,
+		Example: `  fab config set dispatch.column_width 42
+  fab config set dispatch.mode pane --system`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key, rawValue := args[0], args[1]
-			// A deprecated spelling (`providers.…`, `….provider`) is mapped to its
-			// canonical key BEFORE the empty-value refusal, the value gate, the write
-			// and the shadow notice, so all of them speak about the key actually
-			// written. The deprecation warning follows a successful write.
-			oldKey := ""
-			if canonical, deprecated := config.CanonicalKey(key); deprecated {
-				oldKey, key = key, canonical
-			}
-			if err := rejectReservedPresetKey(key); err != nil {
-				return err
-			}
 			if isEmptySetValue(rawValue) {
 				message := fmt.Sprintf("refusing to set %q to an empty value: an empty leaf (null, \"\", [], {}) "+
 					"falls through to the next config tier and can never be effective — "+
 					"run `fab config unset %s` to remove the override instead", key, key)
-				if strings.HasSuffix(key, ".model") {
-					message += fmt.Sprintf(", or `fab config set %s %s` to use the tool's own default model", key, agent.ToolDefaultModel)
-				}
 				return errors.New(message)
 			}
-			// ONE read-model load per invocation, shared by the value gate and the
-			// shadow notice. Taken before the write: the notice only asks about tiers
-			// ABOVE the write target, which the write cannot change. Fail-open — a
-			// load error leaves layers nil and the notice silent.
+			// ONE read-model load per invocation for the shadow notice. Taken before
+			// the write: the notice only asks about tiers ABOVE the write target,
+			// which the write cannot change. Fail-open — a load error leaves layers
+			// nil and the notice silent.
 			layers, _ := loadReadLayers()
-			if err := validateSetValue(key, rawValue, layers); err != nil {
+			if err := validateSetValue(key, rawValue); err != nil {
 				return err
 			}
-			path, err := configMutationPath(system)
+			path, err := configMutationPath(cmd, system)
 			if err != nil {
 				return err
 			}
@@ -1080,14 +1035,11 @@ func configSetCmd() *cobra.Command {
 			for _, line := range result.Report {
 				fmt.Fprintf(cmd.OutOrStdout(), "  - %s\n", line)
 			}
-			if oldKey != "" {
-				fmt.Fprintf(cmd.ErrOrStderr(), "fab: warning: %s is deprecated, wrote %s\n", oldKey, key)
-			}
 			warnIfShadowed(cmd, key, mutationTier(system), layers)
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&system, "system", false, "Write ~/.fab-kit/config.yaml instead of the project config")
+	cmd.Flags().BoolVar(&system, "system", false, "Write ~/.config/fab-kit/config.yaml instead of the project config")
 	return cmd
 }
 
@@ -1184,7 +1136,7 @@ func effectiveTierFor(key string) (cascadeTier, map[string]string, bool) {
 
 // effectiveTierIn is effectiveTierFor over an already-loaded read model.
 func effectiveTierIn(layers *config.Layers, key string) (cascadeTier, map[string]string, bool) {
-	defaults, err := readModelDefaults(layers)
+	defaults, err := configref.DefaultsMap()
 	if err != nil {
 		return cascadeTier{}, nil, false
 	}
@@ -1211,20 +1163,13 @@ func configUnsetCmd() *cobra.Command {
 			"restoring the value the tier below supplies. An absent key is an exit-zero " +
 			"no-op whose notice names the tier where the key IS live — another file, or the " +
 			"environment variable unset cannot remove. Use --system to target " +
-			"~/.fab-kit/config.yaml.",
-		Example: `  fab config unset agent.workers
-  fab config unset agent.session --system`,
+			"~/.config/fab-kit/config.yaml (a legacy ~/.fab-kit/config.yaml is moved there first).",
+		Example: `  fab config unset dispatch.mode
+  fab config unset dispatch.column_width --system`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key := args[0]
-			oldKey := ""
-			if canonical, deprecated := config.CanonicalKey(key); deprecated {
-				oldKey, key = key, canonical
-			}
-			if err := rejectReservedPresetKey(key); err != nil {
-				return err
-			}
-			path, err := configMutationPath(system)
+			path, err := configMutationPath(cmd, system)
 			if err != nil {
 				return err
 			}
@@ -1251,9 +1196,6 @@ func configUnsetCmd() *cobra.Command {
 					fmt.Fprintln(cmd.OutOrStdout(), line)
 				}
 			}
-			if oldKey != "" {
-				fmt.Fprintf(cmd.ErrOrStderr(), "fab: warning: %s is deprecated, unset %s (both spellings are removed)\n", oldKey, key)
-			}
 			if !result.Changed {
 				if notice := liveTierNotice(key, mutationTier(system)); notice != "" {
 					fmt.Fprintln(cmd.OutOrStdout(), notice)
@@ -1262,17 +1204,30 @@ func configUnsetCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&system, "system", false, "Write ~/.fab-kit/config.yaml instead of the project config")
+	cmd.Flags().BoolVar(&system, "system", false, "Write ~/.config/fab-kit/config.yaml instead of the project config")
 	return cmd
 }
 
-func configMutationPath(system bool) (string, error) {
+// configMutationPath resolves the file a write targets. With system it is the
+// machine config, ~/.config/fab-kit/config.yaml; a legacy ~/.fab-kit/config.yaml
+// is MOVED there first (move-then-write), so a write never splits settings across
+// two files. An unresolvable $HOME is an actionable error for system-targeted
+// commands only — the read cascade stays fail-open.
+func configMutationPath(cmd *cobra.Command, system bool) (string, error) {
 	if system {
-		home, err := os.UserHomeDir()
+		path, err := systemWritePath()
 		if err != nil {
-			return "", fmt.Errorf("cannot resolve home directory for the system config: %w", err)
+			return "", err
 		}
-		return filepath.Join(home, ".fab-kit", "config.yaml"), nil
+		oldPath, _ := config.LegacySystemConfigPath()
+		res, err := configupgrade.MoveSystemConfig(path, oldPath)
+		if err != nil {
+			return "", err
+		}
+		if res.Moved {
+			fmt.Fprintf(cmd.ErrOrStderr(), "fab: moved %s to %s\n", config.LegacySystemConfigDisplay, config.SystemConfigDisplay)
+		}
+		return path, nil
 	}
 	fabRoot, err := resolve.FabRoot()
 	if err != nil {
@@ -1281,8 +1236,13 @@ func configMutationPath(system bool) (string, error) {
 	return filepath.Join(fabRoot, "project", "config.yaml"), nil
 }
 
+// systemWritePath is the machine config path, or the actionable $HOME error.
+func systemWritePath() (string, error) {
+	return config.SystemConfigPath()
+}
+
 // configInitCmd implements `fab config init` in two mutually-exclusive modes:
-//   - --system: writes a ~/.fab-kit/config.yaml scaffold of the system-overridable
+//   - --system: writes a ~/.config/fab-kit/config.yaml scaffold of the system-overridable
 //     fields (all commented).
 //   - --project: generates a fresh fab/project/config.yaml from the registry — the
 //     A-class identity fields (--name/--description/--source-path/--test-path)
@@ -1301,20 +1261,20 @@ func configInitCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "init [--system]",
 		Short: "Generate a project config, or a system scaffold with --system",
-		Long: "With --system, writes a ~/.fab-kit/config.yaml scaffold containing ONLY " +
+		Long: "With --system, writes a ~/.config/fab-kit/config.yaml scaffold containing ONLY " +
 			"the fields overridable at the system layer (scope system/both — today " +
-			"the agent: block and CLIs), all commented, generated from the same " +
+			"the dispatch: block), all commented, generated from the same " +
 			"per-field metadata table as `fab config explain` so it cannot drift. " +
 			"With --project, generates a fresh fab/project/config.yaml from the registry: " +
 			"the A-class identity fields (--name, --description, --source-path, --test-path) " +
-			"written live, followed by the managed reference fence — no agent: key is " +
-			"pinned (presence=intent). Both modes refuse to overwrite an existing file " +
+			"written live, followed by the managed reference fence (presence=intent: " +
+			"no tunable is pinned). Both modes refuse to overwrite an existing file " +
 			"unless --force is given. --print renders the exact file init would write " +
 			"to stdout without writing anything — it is never blocked by an existing " +
 			"file, and --print + --force is a pure preview (zero writes). " +
 			"Bare `fab config init` selects project mode; --project remains " +
 			"available for compatibility.",
-		Example: `  # Write the ~/.fab-kit/config.yaml system-layer scaffold
+		Example: `  # Write the ~/.config/fab-kit/config.yaml system-layer scaffold
   fab config init --system
 
   # Generate fab/project/config.yaml from the field registry
@@ -1339,7 +1299,7 @@ func configInitCmd() *cobra.Command {
 			}
 		},
 	}
-	cmd.Flags().BoolVar(&system, "system", false, "Write the ~/.fab-kit/config.yaml system-layer scaffold")
+	cmd.Flags().BoolVar(&system, "system", false, "Write the ~/.config/fab-kit/config.yaml system-layer scaffold")
 	cmd.Flags().BoolVar(&project, "project", false, "Generate fab/project/config.yaml from the registry (identity fields + fence)")
 	cmd.Flags().StringVar(&name, "name", "", "Project name (--project seed)")
 	cmd.Flags().StringVar(&description, "description", "", "Project description (--project seed)")
@@ -1394,14 +1354,16 @@ func runConfigInitProject(cmd *cobra.Command, seed configupgrade.InitSeed, print
 // scaffold to stdout and touches nothing on disk. Extracted so the
 // overwrite/write logic is testable.
 func runConfigInitSystem(cmd *cobra.Command, printOnly, force bool) error {
-	home, err := os.UserHomeDir()
+	path, err := systemWritePath()
 	if err != nil {
-		return fmt.Errorf("cannot resolve home directory for the system config: %w", err)
+		return err
 	}
-	dir := filepath.Join(home, ".fab-kit")
-	path := filepath.Join(dir, "config.yaml")
+	dir := filepath.Dir(path)
 
 	if !printOnly && !force {
+		if oldPath, err := config.LegacySystemConfigPath(); err == nil && fileExistsAt(oldPath) {
+			return fmt.Errorf("a system config already exists at %s — run `fab config upgrade --system` to move it to %s instead of scaffolding a second one", config.LegacySystemConfigDisplay, config.SystemConfigDisplay)
+		}
 		if _, err := os.Stat(path); err == nil {
 			return fmt.Errorf("refusing to overwrite existing system config %s (it is user-owned once created; edit it directly or remove it first)", path)
 		} else if !os.IsNotExist(err) {
@@ -1425,4 +1387,9 @@ func runConfigInitSystem(cmd *cobra.Command, printOnly, force bool) error {
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "Wrote system config scaffold to %s\n", path)
 	return nil
+}
+
+func fileExistsAt(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }

@@ -3,18 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
-	"github.com/sahil87/fab-kit/src/go/fab/internal/resolve"
 	"github.com/spf13/cobra"
 )
 
 func TestClassifyProcess(t *testing.T) {
-	agents := agentBinaryNames(nil)
+	agents := agentBinaryNames()
 	tests := []struct {
 		name     string
 		comm     string
@@ -42,83 +38,6 @@ func TestClassifyProcess(t *testing.T) {
 			result := classifyProcess(tc.comm, tc.cmdline, agents)
 			if result != tc.expected {
 				t.Errorf("classifyProcess(%q, %q) = %q, want %q", tc.comm, tc.cmdline, result, tc.expected)
-			}
-		})
-	}
-}
-
-func TestAgentBinaryNames(t *testing.T) {
-	cfg := &config.Config{CLIs: map[string]config.CLIConfig{
-		"custom":        {InteractiveCommand: "TOKEN='a b' /opt/agents/my-agent --model m"},
-		"path-equals":   {InteractiveCommand: "/opt/agents/my=agent --model m"},
-		"shell-wrapper": {InteractiveCommand: "FAB_TOKEN=x /bin/zsh -lc my-agent"},
-	}}
-	names := agentBinaryNames(cfg)
-
-	for _, name := range []string{"claude", "claude-code", "codex", "agy", "kimi", "my-agent", "my=agent"} {
-		if !names[name] {
-			t.Errorf("agentBinaryNames omitted %q: %v", name, names)
-		}
-	}
-	for _, shell := range []string{"sh", "bash", "zsh", "fish"} {
-		if names[shell] {
-			t.Errorf("agentBinaryNames included shell %q: %v", shell, names)
-		}
-	}
-}
-
-// TestLoadAgentBinaryNames_NoProjectAppliesSystemLayer: outside a fab project
-// the loader falls back to the project-free cascade rather than built-ins only,
-// so a system-layer (~/.fab-kit) CLI definition still counts as liveness
-// evidence.
-func TestLoadAgentBinaryNames_NoProjectAppliesSystemLayer(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	if err := os.MkdirAll(filepath.Join(home, ".fab-kit"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	system := "clis:\n  sysagent:\n    interactive_command: /opt/agents/sys-agent --auto\n"
-	if err := os.WriteFile(filepath.Join(home, ".fab-kit", "config.yaml"), []byte(system), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	origWd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(t.TempDir()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(origWd) })
-	if _, err := resolve.FabRoot(); err == nil {
-		t.Fatal("test cwd unexpectedly resolves a fab project — precondition broken")
-	}
-
-	names := loadAgentBinaryNames()
-	if !names["sys-agent"] {
-		t.Errorf("loadAgentBinaryNames() = %v, want the system-layer CLI binary %q outside a project", names, "sys-agent")
-	}
-}
-
-func TestInteractiveCommandBinary(t *testing.T) {
-	tests := []struct {
-		name    string
-		command string
-		want    string
-	}{
-		{"quoted assignment value", "TOKEN='a b' /opt/agents/my-agent --flag", "my-agent"},
-		{"equals in executable path", "/opt/agents/my=agent --flag", "my=agent"},
-		{"plain assignment prefix", "FOO=1 kimi --auto", "kimi"},
-		{"multiple assignment prefixes", "FOO=1 _BAR_2='x y' codex", "codex"},
-		{"quoted assignment-looking word is executable", "'FOO=1' /opt/agents/my-agent", "foo=1"},
-		{"assignment only", "FOO=1 BAR='x y'", ""},
-		{"empty", "", ""},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := interactiveCommandBinary(tc.command); got != tc.want {
-				t.Errorf("interactiveCommandBinary(%q) = %q, want %q", tc.command, got, tc.want)
 			}
 		})
 	}
@@ -171,7 +90,7 @@ func TestParsePSCmdlines(t *testing.T) {
 
 func TestHasAgentInTree(t *testing.T) {
 	t.Run("CLI extension drives has_agent", func(t *testing.T) {
-		agents := agentBinaryNames(nil)
+		agents := agentBinaryNames()
 		nodes := []ProcessNode{
 			{
 				PID: 100, Comm: "zsh", Classification: classifyProcess("zsh", "/bin/zsh", agents),
@@ -491,4 +410,20 @@ func TestPaneProcessServerFlag(t *testing.T) {
 			t.Errorf("expected server=\"runKit\", got %q", val)
 		}
 	})
+}
+
+// TestAgentBinaryNames: the roster is the fixed set of gig's shipped CLIs (plus the
+// claude-code alias); shells are never positive liveness evidence.
+func TestAgentBinaryNames(t *testing.T) {
+	names := agentBinaryNames()
+	for _, name := range []string{"claude", "claude-code", "codex", "agy", "kimi"} {
+		if !names[name] {
+			t.Errorf("agentBinaryNames omitted %q: %v", name, names)
+		}
+	}
+	for _, shell := range []string{"sh", "bash", "zsh", "fish"} {
+		if names[shell] {
+			t.Errorf("agentBinaryNames included shell %q: %v", shell, names)
+		}
+	}
 }

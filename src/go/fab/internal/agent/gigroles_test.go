@@ -3,13 +3,13 @@ package agent
 import (
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 )
 
 // TestGigStageRoleMap pins the fixed stage → gig role map. The map is Go policy
-// (not user-overridable); the spec table in docs/specs/stage-models.md still
-// describes fab's retired roles and is rewritten by F2, so this guard covers
-// the Go map alone.
+// (not user-overridable); docs/specs/stage-models.md mirrors it and
+// TestStageRoleTableMatchesSpec guards the mirror.
 func TestGigStageRoleMap(t *testing.T) {
 	want := map[string]string{
 		"intake":    "session",
@@ -39,35 +39,46 @@ func TestGigStageRoleMap(t *testing.T) {
 	}
 }
 
-func TestGigRole_AliasesStagesAndPassthrough(t *testing.T) {
+func TestGigRole_StagesAndShippedRolesOnly(t *testing.T) {
 	cases := []struct {
 		selector, role, kind string
 	}{
-		// bare selector → session
-		{"", "session", "role"},
-		// one-release aliases (role-alias first)
-		{"default", "session", "role"},
-		{"operator", "session", "role"},
-		{"doing", "worker", "role"},
-		{"fast", "quick", "role"},
-		{"hydrate", "worker", "role"},
-		// gig roles pass through unchanged
+		// gig's four shipped roles pass through as themselves
 		{"session", "session", "role"},
 		{"worker", "worker", "role"},
-		{"review", "review", "role"},
+		{"review", "review", "stage"}, // both a stage and a role, the same gig role either way; the stage name wins
 		{"quick", "quick", "role"},
 		// stages
 		{"intake", "session", "stage"},
 		{"apply", "worker", "stage"},
 		{"review-pr", "worker", "stage"},
+		{"hydrate", "worker", "stage"},
 		{"ship", "quick", "stage"},
-		// unknown names pass through; gig warns and resolves them as a worker
-		{"scribe", "scribe", "role"},
 	}
 	for _, c := range cases {
-		role, kind := GigRole(c.selector)
-		if role != c.role || kind != c.kind {
-			t.Errorf("GigRole(%q) = (%q, %q), want (%q, %q)", c.selector, role, kind, c.role, c.kind)
+		role, kind, ok := GigRole(c.selector)
+		if !ok || role != c.role || kind != c.kind {
+			t.Errorf("GigRole(%q) = (%q, %q, %v), want (%q, %q, true)", c.selector, role, kind, ok, c.role, c.kind)
+		}
+	}
+}
+
+// TestGigRole_RetiredAliasesAndUnknownNamesAreNotSelectors: fab's retired role
+// names (default, operator, doing, fast) and anything else are not selectors, so
+// they can never reach gig as a role.
+func TestGigRole_RetiredAliasesAndUnknownNamesAreNotSelectors(t *testing.T) {
+	for _, selector := range []string{"", "default", "operator", "doing", "fast", "scribe", "Apply"} {
+		if role, kind, ok := GigRole(selector); ok {
+			t.Errorf("GigRole(%q) = (%q, %q, true), want not ok", selector, role, kind)
+		}
+	}
+}
+
+func TestSelectorHelpNamesEveryStageAndRole(t *testing.T) {
+	help := SelectorHelp()
+	for _, name := range append(StageNames(), GigRoleNames()...) {
+		if !strings.Contains(help, name) {
+			t.Errorf("SelectorHelp() = %q, missing %q", help, name)
 		}
 	}
 }

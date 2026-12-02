@@ -9,11 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
-	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
-	"github.com/sahil87/fab-kit/src/go/fab/internal/resolve"
-	"github.com/sahil87/fab-kit/src/go/fab/internal/shellparse"
 	"github.com/spf13/cobra"
 )
 
@@ -46,35 +42,18 @@ type processJSON struct {
 	HasAgent  bool          `json:"has_agent"`
 }
 
-// agentBinaryNames returns the process basenames that identify a live agent.
-// The CLI table is the merged resolvable set (built-ins plus project
-// overrides); interactive_command is the relevant grammar because operator
-// panes use the interactive spawn shape. Shell names are deliberately excluded
-// so a configured shell wrapper can never become positive liveness evidence.
-func agentBinaryNames(cfg *config.Config) map[string]bool {
-	names := map[string]bool{
-		"claude":      true,
-		"claude-code": true,
-	}
-	for _, cliName := range agent.CLINames(cfg) {
-		cli, ok := agent.ResolveCLI(cfg, cliName)
-		if !ok {
-			continue
-		}
-		name := interactiveCommandBinary(cli.InteractiveCommand)
-		if name != "" && !pane.IsShellCommand(name) {
-			names[name] = true
-		}
+// agentBinaryNames returns the process basenames that identify a live agent: the
+// executables of gig's shipped CLI definitions (claude, codex, agy, kimi) plus the
+// claude-code alias. Which CLI a role resolves to is gig's decision, and asking gig
+// on every process probe would add a call and a failure mode to a hot path, so the
+// roster is the fixed shipped set. Shell names are deliberately excluded so a
+// shell wrapper can never become positive liveness evidence.
+func agentBinaryNames() map[string]bool {
+	names := map[string]bool{}
+	for _, name := range []string{"claude", "claude-code", "codex", "agy", "kimi"} {
+		names[name] = true
 	}
 	return names
-}
-
-// interactiveCommandBinary returns the basename of the quote-aware leading
-// command word, skipping only true POSIX NAME=value assignment prefixes.
-// CLI command strings are document-don't-validate data, so an empty or
-// assignment-only string simply contributes no name.
-func interactiveCommandBinary(command string) string {
-	return processBinaryName(shellparse.LeadingCommand(command))
 }
 
 // processBinaryName normalizes comm/cmdline tokens for exact set matching.
@@ -111,21 +90,6 @@ func classifyProcess(comm, cmdline string, agents map[string]bool) string {
 	default:
 		return "other"
 	}
-}
-
-// loadAgentBinaryNames resolves project config when available and otherwise
-// falls back to the project-free cascade (env > system > built-ins), so
-// system-layer CLI definitions still count outside a project. A config
-// read failure is best-effort and silent: built-in names still provide useful
-// classification.
-func loadAgentBinaryNames() map[string]bool {
-	var cfg *config.Config
-	if fabRoot, err := resolve.FabRoot(); err == nil {
-		cfg, _ = config.Load(fabRoot)
-	} else {
-		cfg = config.LoadNoProject()
-	}
-	return agentBinaryNames(cfg)
 }
 
 // parsePSCmdlines parses `ps -axo pid=,args=` output into a PID→args map.
@@ -205,7 +169,7 @@ func runPaneProcess(cmd *cobra.Command, args []string) error {
 
 	// Discover process tree (platform-specific) with the same CLI-aware
 	// classifier the operator tick uses for liveness confirmation.
-	tree, err := discoverProcessTree(pid, loadAgentBinaryNames())
+	tree, err := discoverProcessTree(pid, agentBinaryNames())
 	if err != nil {
 		return fmt.Errorf("process discovery: %w", err)
 	}

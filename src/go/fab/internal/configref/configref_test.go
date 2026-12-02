@@ -12,7 +12,7 @@ import (
 )
 
 // TestFieldKeysMatchConfigscopeDottedKeys is the cycle-free registry parity
-// lint. internal/config cannot import this package (configref → agent → config),
+// lint. internal/config cannot import this package (configref imports config),
 // so its generic environment walk consumes configscope.DottedKeys instead. This
 // guard makes the leaf enumeration equivalent to the canonical registry rather
 // than allowing a copied list to drift.
@@ -36,39 +36,30 @@ func TestResolveKey(t *testing.T) {
 		wantKind  configvalue.Kind
 		wantErr   bool
 	}{
-		{key: "agent.workers", wantOK: true, wantField: "agent.workers", wantOwner: "agent.session", wantKind: configvalue.KindString},
-		{key: "agent.profiles.review.model", wantOK: true, wantField: "agent.profiles", wantOwner: "agent.session", wantKind: configvalue.KindString},
-		{key: "clis.codex.headless_command", wantOK: true, wantField: "clis", wantOwner: "clis", wantKind: configvalue.KindString},
-		{key: "clis.codex.models_command", wantOK: true, wantField: "clis", wantOwner: "clis", wantKind: configvalue.KindString},
-		{key: "clis.codex.profiles.review.effort", wantOK: true, wantField: "clis", wantOwner: "clis", wantKind: configvalue.KindString},
 		{key: "stage_hooks.apply.pre", wantOK: true, wantField: "stage_hooks", wantOwner: "stage_hooks", wantKind: configvalue.KindString},
 		{key: "source_paths", wantOK: true, wantField: "source_paths", wantOwner: "source_paths", wantKind: configvalue.KindSequence},
 		{key: "dispatch.column_width", wantOK: true, wantField: "dispatch.column_width", wantOwner: "dispatch.mode", wantKind: configvalue.KindInt},
 		{key: "dispatch.min_cols", wantOK: true, wantField: "dispatch.min_cols", wantOwner: "dispatch.mode", wantKind: configvalue.KindInt},
 		{key: "dispatch.min_rows", wantOK: true, wantField: "dispatch.min_rows", wantOwner: "dispatch.mode", wantKind: configvalue.KindInt},
 		{key: "project", wantOK: true, wantField: "project.name", wantOwner: "project.name", wantKind: configvalue.KindMapping},
-		{key: "agent", wantOK: true, wantField: "agent.session", wantOwner: "agent.session", wantKind: configvalue.KindMapping},
-		{key: "agent.profiles.review", wantOK: true, wantField: "agent.profiles", wantOwner: "agent.session", wantKind: configvalue.KindMapping},
-		{key: "clis.codex", wantOK: true, wantField: "clis", wantOwner: "clis", wantKind: configvalue.KindMapping},
-		{key: "clis.codex.profiles", wantOK: true, wantField: "clis", wantOwner: "clis", wantKind: configvalue.KindMapping},
-		{key: "clis.codex.profiles.default", wantOK: true, wantField: "clis", wantOwner: "clis", wantKind: configvalue.KindMapping},
 		{key: "stage_hooks.apply", wantOK: true, wantField: "stage_hooks", wantOwner: "stage_hooks", wantKind: configvalue.KindMapping},
-		{key: "agent.profile.review.model"},
 		{key: "dispatch.colum_width"},
-		{key: "agent.profiles.unknown.model"},
-		{key: "clis.codex.profiles.unknown.model"},
 		{key: "stage_hooks.unknown.pre"},
-		{key: `"agent".workers`},
-		{key: "clis.123.interactive_command", wantOK: true, wantField: "clis", wantOwner: "clis", wantKind: configvalue.KindString},
-		{key: "clis.true.interactive_command", wantOK: true, wantField: "clis", wantOwner: "clis", wantKind: configvalue.KindString},
-		{key: "clis.on.interactive_command", wantOK: true, wantField: "clis", wantOwner: "clis", wantKind: configvalue.KindString},
-		{key: "clis.-local.interactive_command", wantOK: true, wantField: "clis", wantOwner: "clis", wantKind: configvalue.KindString},
-		{key: "clis.测试.interactive_command", wantOK: true, wantField: "clis", wantOwner: "clis", wantKind: configvalue.KindString},
-		{key: "clis.#local.interactive_command", wantErr: true},
-		{key: "clis.local:dev.interactive_command", wantErr: true},
-		{key: "clis. local.interactive_command", wantErr: true},
-		{key: "clis.local\nname.interactive_command", wantErr: true},
-		{key: "clis.claude.v2.interactive_command"},
+		// The retired agent rows are unknown keys now: gig owns agent choice.
+		{key: "agent"},
+		{key: "agent.session"},
+		{key: "agent.workers"},
+		{key: "agent.preset"},
+		{key: "agent.profiles"},
+		{key: "agent.profiles.review.model"},
+		{key: "agent_presets"},
+		{key: "agent_presets.mine.workers"},
+		{key: "clis"},
+		{key: "clis.codex"},
+		{key: "clis.codex.headless_command"},
+		{key: "clis.codex.profiles.review.effort"},
+		{key: "providers"},
+		{key: `"dispatch".mode`},
 	}
 
 	for _, tt := range tests {
@@ -96,11 +87,22 @@ func TestResolveKey(t *testing.T) {
 	}
 }
 
-func TestKeyedRenderAcceptsOpaqueCLINames(t *testing.T) {
-	for _, name := range []string{"123", "true", "on", "-local", "测试"} {
-		key := "clis." + name + ".interactive_command"
-		if _, err := RenderKey(key); err != nil {
-			t.Errorf("RenderKey(%q): %v", key, err)
+func TestRetiredKeysDoNotRender(t *testing.T) {
+	for _, key := range []string{"agent.workers", "agent_presets", "clis.codex.interactive_command", "providers"} {
+		if _, err := RenderKey(key); err == nil {
+			t.Errorf("RenderKey(%q) succeeded; a retired key must be unknown", key)
+		}
+		if _, err := RenderJSONKey(key); err == nil {
+			t.Errorf("RenderJSONKey(%q) succeeded; a retired key must be unknown", key)
+		}
+	}
+	text, err := Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, retired := range []string{"agent.session", "agent.workers", "agent_presets", "clis:", "FAB_AGENT"} {
+		if strings.Contains(text, retired) {
+			t.Errorf("the reference still documents retired %q", retired)
 		}
 	}
 }
@@ -113,7 +115,7 @@ func TestRenderedRegistryGuidanceUsesExplain(t *testing.T) {
 	if strings.Contains(text, "fab config reference") {
 		t.Fatalf("current registry guidance advertises the invisible alias:\n%s", text)
 	}
-	for _, want := range []string{"fab config explain", "fab config explain --json"} {
+	for _, want := range []string{"fab config explain"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("registry guidance is missing %q", want)
 		}
@@ -121,15 +123,15 @@ func TestRenderedRegistryGuidanceUsesExplain(t *testing.T) {
 }
 
 func TestKeyedRenderUsesOwningSegment(t *testing.T) {
-	agentText, err := RenderKey("agent.profiles.review.model")
+	dispatchText, err := RenderKey("dispatch.min_rows")
 	if err != nil {
 		t.Fatalf("RenderKey: %v", err)
 	}
-	if !strings.Contains(agentText, "agent:") || !strings.Contains(agentText, "workers:") {
-		t.Fatalf("agent descendant did not resolve to the owning agent segment:\n%s", agentText)
+	if !strings.Contains(dispatchText, "dispatch:") || !strings.Contains(dispatchText, "column_width:") {
+		t.Fatalf("dispatch descendant did not resolve to the owning dispatch segment:\n%s", dispatchText)
 	}
 
-	jsonText, err := RenderJSONKey("agent.workers")
+	jsonText, err := RenderJSONKey("dispatch.column_width")
 	if err != nil {
 		t.Fatalf("RenderJSONKey: %v", err)
 	}
@@ -141,7 +143,7 @@ func TestKeyedRenderUsesOwningSegment(t *testing.T) {
 	for _, row := range rows {
 		keys = append(keys, row["key"].(string))
 	}
-	want := []string{"agent.session", "agent.workers", "agent.preset", "agent.profiles"}
+	want := []string{"dispatch.mode", "dispatch.column_width", "dispatch.min_cols", "dispatch.min_rows", "dispatch.reap_done"}
 	if strings.Join(keys, ",") != strings.Join(want, ",") {
 		t.Fatalf("keyed JSON keys = %v, want %v", keys, want)
 	}
@@ -218,53 +220,5 @@ func TestDocsIndexRootsRowDocumentsExclude(t *testing.T) {
 	}
 	if !strings.Contains(row.Segment, "#     #   exclude:") {
 		t.Errorf("segment must carry a commented exclude example:\n%s", row.Segment)
-	}
-}
-
-func TestCLIsDocumentModelsCommand(t *testing.T) {
-	fields, err := FieldsForKey("clis")
-	if err != nil || len(fields) != 1 {
-		t.Fatalf("FieldsForKey: %v (%d rows)", err, len(fields))
-	}
-	row := fields[0]
-	for _, text := range []string{row.Description, row.Segment} {
-		for _, want := range []string{"models_command", "fab agent models", "JSON"} {
-			if !strings.Contains(text, want) {
-				t.Errorf("CLIs reference missing %q:\n%s", want, text)
-			}
-		}
-	}
-	defaults := row.Default.(map[string]cliDefault)
-	for name, cli := range defaults {
-		if cli.ModelsCommand != "" {
-			t.Errorf("built-in %s models_command = %q, want omitted", name, cli.ModelsCommand)
-		}
-	}
-}
-
-func TestAgentModelRowsDocumentToolDefault(t *testing.T) {
-	fields, err := Fields()
-	if err != nil {
-		t.Fatal(err)
-	}
-	rows := make(map[string]Field, len(fields))
-	for _, field := range fields {
-		rows[field.Key] = field
-	}
-	for _, key := range []string{"agent.profiles", "clis"} {
-		row, ok := rows[key]
-		if !ok {
-			t.Fatalf("registry row %s missing", key)
-		}
-		for _, want := range []string{"tool-default", "wins over lower tiers", "empty model", "native inherits the session model"} {
-			if !strings.Contains(row.Description, want) {
-				t.Errorf("%s description missing %q:\n%s", key, want, row.Description)
-			}
-		}
-	}
-	for _, want := range []string{"tool-default", "beats lower tiers", "native inherits the"} {
-		if !strings.Contains(rows["clis"].Segment, want) {
-			t.Errorf("CLIs segment missing %q", want)
-		}
 	}
 }

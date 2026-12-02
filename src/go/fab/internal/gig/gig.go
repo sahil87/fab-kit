@@ -1,7 +1,7 @@
 // Package gig is fab's only client of the `gig` binary: the tool that answers
 // "which agent CLI, model and effort plays this role here, and how do I start
 // it". fab maps its stages to gig roles, asks `gig who <role> --json`, and
-// composes launches from the answer. The gig CLI and its schema 1 JSON envelope
+// composes launches and dispatch decisions from the answer. The gig CLI and its schema 1 JSON envelope
 // are the whole contract — this package never links gig code and never reads
 // gig's files.
 //
@@ -13,7 +13,6 @@ package gig
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -33,8 +32,6 @@ const (
 // gig subcommand and flag names.
 const (
 	cmdWho    = "who"
-	cmdClis   = "clis"
-	cmdShow   = "show"
 	flagJSON  = "--json"
 	flagPre   = "--preset"
 	flagCLI   = "--cli"
@@ -42,18 +39,9 @@ const (
 	flagEff   = "--effort"
 )
 
-// Subcommands fab execs or delegates to.
-const (
-	SubStart = "start"
-	SubRun   = "run"
-)
-
 // MissingNotice is printed once per process, on stderr, the first time a role
 // resolves without gig installed.
 const MissingNotice = "fab: gig is not installed; every agent role falls back to Claude Code with its default model (install gig to choose agents per role)"
-
-// ErrNotInstalled is returned by calls that have no fallback (delegation).
-var ErrNotInstalled = errors.New("gig is not installed; install gig to use this command")
 
 // Command is gig's launch argv for a role: start (interactive), run (headless)
 // and how run receives its prompt ("stdin", "argument" or "flag:<name>").
@@ -95,19 +83,6 @@ type Answer struct {
 
 	Sources  []Source `json:"-"`
 	Warnings []string `json:"-"`
-}
-
-// CLIDef is `result` of `gig clis show`: the unsubstituted definition.
-type CLIDef struct {
-	Name        string            `json:"name"`
-	Source      string            `json:"source,omitempty"`
-	Description string            `json:"description,omitempty"`
-	Start       []string          `json:"start"`
-	Run         []string          `json:"run"`
-	Prompt      string            `json:"prompt"`
-	Can         Can               `json:"can"`
-	Env         map[string]string `json:"env,omitempty"`
-	SkillPrefix string            `json:"skill_prefix,omitempty"`
 }
 
 // Overrides are the invocation-time `gig who` flags. A flag is forwarded only
@@ -233,19 +208,6 @@ func (c Client) Who(dir, role string, o Overrides) (Answer, error) {
 	return a, nil
 }
 
-// CLIShow returns the unsubstituted definition of the named CLI. With gig
-// missing it returns ErrNotInstalled.
-func (c Client) CLIShow(dir, name string) (CLIDef, error) {
-	if _, ok := Installed(); !ok {
-		return CLIDef{}, ErrNotInstalled
-	}
-	var def CLIDef
-	if _, err := c.call(dir, []string{cmdClis, cmdShow, name, flagJSON}, &def); err != nil {
-		return CLIDef{}, err
-	}
-	return def, nil
-}
-
 // call runs gig with args in dir, decodes the envelope's result into out, and
 // passes gig's stderr and the envelope's warnings through to c.Stderr.
 func (c Client) call(dir string, args []string, out any) (envelope, error) {
@@ -295,38 +257,6 @@ func failureMessage(env envelope, parseErr error, stderr string, runErr error) s
 	return runErr.Error()
 }
 
-// Passthrough runs gig args in dir with the given streams and returns gig's exit
-// code, for commands that delegate wholesale (`gig preset ls`, `gig models`). It
-// returns ErrNotInstalled when gig is missing.
-func (c Client) Passthrough(dir string, args []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
-	if _, ok := Installed(); !ok {
-		return 0, ErrNotInstalled
-	}
-	cmd := exec.Command(Binary, args...)
-	cmd.Dir = dir
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
-	if err := cmd.Run(); err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			return exit.ExitCode(), nil
-		}
-		return 0, err
-	}
-	return 0, nil
-}
-
-// ExecArgv is the argument vector (without the program) for replacing fab's
-// process with `gig <sub> <role> [flags] [-- passthrough...]`; sub is SubStart
-// or SubRun.
-func ExecArgv(sub, role string, o Overrides, passthrough []string) []string {
-	args := append([]string{sub, role}, o.flags()...)
-	if len(passthrough) > 0 {
-		args = append(args, "--")
-		args = append(args, passthrough...)
-	}
-	return args
-}
-
 // Fallback is the answer for every role when gig is not installed: Claude Code
 // with no model and no effort — fab's former claude templates with those pairs
 // dropped. dir (default: the working directory) names the session (`-n <basename>`).
@@ -349,16 +279,4 @@ func Fallback(dir string) Answer {
 		Can:         Can{Run: true, Native: true},
 		SkillPrefix: "/",
 	}
-}
-
-// SourceFor is the first layer of the answer whose `set` names field ("cli",
-// "model" or "effort"): the winner, since gig lists layers by precedence. It is
-// the layer's `layer` name, or "" when none sets the field.
-func (a Answer) SourceFor(field string) string {
-	for _, s := range a.Sources {
-		if _, ok := s.Set[field]; ok {
-			return s.Layer
-		}
-	}
-	return ""
 }

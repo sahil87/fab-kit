@@ -3,9 +3,13 @@
 
 ## 2026-12-02
 - **Update** [distribution](/distribution/distribution.md) — Agent resolution and launch are gig-backed: stage→gig-role map and aliases, Claude fallback, inert legacy agent keys, gig argv composition for pane/headless/batch, presets/models passthrough; F2 follow-ups recorded (6lnw)
+- **Update** [distribution](/distribution/distribution.md) — Removed fab's agent config from memory: gig-only resolution, new fab dispatch resolve, fab agent/resolve-agent exit-2 stubs, retired-key deletion and machine config at ~/.config/fab-kit/ (8ixj)
 - **Update** [kit-architecture](/distribution/kit-architecture.md) — Agent resolution and launch are gig-backed: stage→gig-role map and aliases, Claude fallback, inert legacy agent keys, gig argv composition for pane/headless/batch, presets/models passthrough; F2 follow-ups recorded (6lnw)
+- **Update** [kit-architecture](/distribution/kit-architecture.md) — Removed fab's agent config from memory: gig-only resolution, new fab dispatch resolve, fab agent/resolve-agent exit-2 stubs, retired-key deletion and machine config at ~/.config/fab-kit/ (8ixj)
 - **Update** [migrations](/distribution/migrations.md) — Agent resolution and launch are gig-backed: stage→gig-role map and aliases, Claude fallback, inert legacy agent keys, gig argv composition for pane/headless/batch, presets/models passthrough; F2 follow-ups recorded (6lnw)
+- **Update** [migrations](/distribution/migrations.md) — Removed fab's agent config from memory: gig-only resolution, new fab dispatch resolve, fab agent/resolve-agent exit-2 stubs, retired-key deletion and machine config at ~/.config/fab-kit/ (8ixj)
 - **Update** [setup](/distribution/setup.md) — Agent resolution and launch are gig-backed: stage→gig-role map and aliases, Claude fallback, inert legacy agent keys, gig argv composition for pane/headless/batch, presets/models passthrough; F2 follow-ups recorded (6lnw)
+- **Update** [setup](/distribution/setup.md) — Removed fab's agent config from memory: gig-only resolution, new fab dispatch resolve, fab agent/resolve-agent exit-2 stubs, retired-key deletion and machine config at ~/.config/fab-kit/ (8ixj)
 
 ## 2026-09-03
 - **Update** [distribution](/distribution/distribution.md) — fab skill accepts the reserved topics positional — empty enumeration (zero topic pages), exit 0, per the shll skill standard (psgm)

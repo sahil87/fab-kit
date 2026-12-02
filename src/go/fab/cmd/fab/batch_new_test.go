@@ -119,8 +119,8 @@ func TestBatchNewCmd_Structure(t *testing.T) {
 	if cmd.Flags().Lookup("all") == nil {
 		t.Error("missing --all flag")
 	}
-	if cmd.Flags().Lookup("workers") == nil {
-		t.Error("missing --workers flag")
+	if cmd.Flags().Lookup("workers") != nil {
+		t.Error("--workers was removed with fab's agent config; gig chooses worker agents")
 	}
 }
 

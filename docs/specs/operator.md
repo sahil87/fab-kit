@@ -4,8 +4,8 @@ The operator is owned by HexoKit. Use `rk operator` to launch it, `rk skill
 operator` to read its agent-facing skill, and `rk operator autopilot` for merge
 automation.
 
-Fab retains only the `operator` agent role through `fab agent operator -o yaml`;
-HexoKit uses that resolution when launching the coordinator. Fab ships no
+Fab no longer resolves or launches agents: which agent plays the operator (the `session` role)
+is gig's answer (`gig who session`, `gig start`), which HexoKit uses when launching the coordinator. Fab ships no
 `/fab-operator` skill at project or user level.
 
 `fab sync` removes stale user-level copies that carry fab's generated-by marker

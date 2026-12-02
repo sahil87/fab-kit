@@ -4,45 +4,44 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 )
 
-// legacyConfigKeys are the top-level keys fab no longer reads for agent choice:
-// gig decides now. They stay parseable by `fab config` until the keys are
-// removed, so the only runtime effect of having them is the notice below.
-var legacyConfigKeys = []string{"agent", "agent_presets", "clis"}
-
-// legacyEnvPrefixes mark environment variables of the retired agent layer
+// retiredEnvPrefixes mark environment variables of the retired agent layer
 // (FAB_AGENT_PRESET, FAB_AGENT_WORKERS, FAB_AGENT_PROFILES_..., FAB_CLIS_...); the
 // underscore keeps the unrelated FAB_AGENTS (the `fab sync` target override) out.
-var legacyEnvPrefixes = []string{"FAB_AGENT_", "FAB_CLIS", "FAB_PROVIDERS"}
+var retiredEnvPrefixes = []string{"FAB_AGENT_", "FAB_CLIS", "FAB_PROVIDERS"}
 
-const legacySystemConfig = "~/.fab-kit/config.yaml"
-
-// NoteLegacyConfig prints, once per process, that agent.*, agent_presets and
-// clis found in the project config at projectPath (empty: none), the system
-// config or the environment are ignored. It is a notice, never an error, and it
-// reads nothing but the raw config files' top-level key names, so resolution never
-// depends on them.
+// NoteLegacyConfig prints, once per process, that retired agent keys found in the
+// project config at projectPath (empty: none), the machine config the loader reads
+// or the environment are ignored. It is a notice, never an error, and it reads
+// nothing but the raw config files' top-level key names, so resolution never
+// depends on them. A machine config holding only dispatch.* (and the other live
+// keys) prints nothing.
 func NoteLegacyConfig(w io.Writer, projectPath string) {
 	var where []string
-	if projectPath != "" && hasLegacyKey(readConfigMap(projectPath)) {
+	if projectPath != "" && HasRetiredKey(readConfigMap(projectPath)) {
 		where = append(where, projectPath)
 	}
-	if home, err := os.UserHomeDir(); err == nil && hasLegacyKey(readConfigMap(filepath.Join(home, ".fab-kit", "config.yaml"))) {
-		where = append(where, legacySystemConfig)
+	if src, err := config.ResolveSystemSource(); err == nil && HasRetiredKey(readConfigMap(src.Path)) {
+		if src.Legacy {
+			where = append(where, config.LegacySystemConfigDisplay)
+		} else {
+			where = append(where, config.SystemConfigDisplay)
+		}
 	}
-	if hasLegacyEnv() {
+	if hasRetiredEnv() {
 		where = append(where, "the environment")
 	}
 	if len(where) == 0 {
 		return
 	}
 	noticeOnce(w, "legacy", fmt.Sprintf(
-		"fab: agent.*, agent_presets and clis in %s are ignored — gig now chooses agents; use `gig preset` to set them",
+		"fab: agent.*, agent_presets and clis in %s are ignored — gig now chooses agents; use `gig preset` to set them, and `fab config upgrade --all` (or `/fab-setup migrations`) deletes the keys",
 		joinWhere(where)))
 }
 
@@ -60,8 +59,10 @@ func readConfigMap(path string) map[string]any {
 	return m
 }
 
-func hasLegacyKey(layer map[string]any) bool {
-	for _, key := range legacyConfigKeys {
+// HasRetiredKey reports whether a decoded config layer carries a live retired key.
+// An empty value (`agent: {}`, `clis: null`) defines nothing and does not count.
+func HasRetiredKey(layer map[string]any) bool {
+	for _, key := range config.RetiredConfigKeys {
 		switch v := layer[key].(type) {
 		case nil:
 		case map[string]any:
@@ -75,10 +76,10 @@ func hasLegacyKey(layer map[string]any) bool {
 	return false
 }
 
-func hasLegacyEnv() bool {
+func hasRetiredEnv() bool {
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
-		for _, prefix := range legacyEnvPrefixes {
+		for _, prefix := range retiredEnvPrefixes {
 			if strings.HasPrefix(name, prefix) {
 				return true
 			}

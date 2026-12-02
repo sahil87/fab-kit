@@ -19,28 +19,20 @@
 // (Changes 2-3). See docs/specs/config.md.
 //
 // GENERATED, NOT HAND-WRITTEN. Every default value that has a canonical Go
-// symbol is sourced from that symbol, never copied — the built-in CLIs via
-// agent.ResolveCLI over agent.CLINames (so the CLI SET is derived
-// too, not a hand-maintained name list), the per-role default profiles via
-// agent.DefaultProfile over agent.RoleNames, the pipeline stage names via
+// symbol is sourced from that symbol, never copied — the pipeline stage names via
 // agent.StageNames, and the dispatch defaults (mode, column width, min_cols,
 // min_rows, reap_done) via the config.DefaultDispatch* vars — which carry no
-// literal: internal/agent's init() fills them from defaults.yaml's dispatch:
-// block, the single value source (260809-wll4). The dynamic segments (CLIs, agent, stage_hooks)
-// interpolate those same symbols when the row is built, so the reference text
-// carries no literal copy of any value. The CLIs SEGMENT still names the
-// four built-ins one by one (via agent.DefaultInteractiveCommand and the
-// agent.DefaultCodex*/DefaultAgy*/DefaultKimi* vars) because its per-CLI
-// commentary is bespoke prose, not a derivable projection — only the values are
-// interpolated.
+// literal: internal/config's init fills them from defaults.yaml's dispatch:
+// block, the single value source (260809-wll4). The dynamic segments (dispatch,
+// stage_hooks) interpolate those same symbols when the row is built, so the
+// reference text carries no literal copy of any value.
 //
 // ADVERTISED SURFACE vs. FULL REFERENCE. `advertise` decides only what the managed
-// fence scaffolds into every project's config.yaml. As of 260806-j9nh the advertised
-// agent surface is exactly the two depth knobs (agent.session, agent.workers); the
-// machinery beneath them — agent.profiles and the whole CLIs table — is
-// demoted to advertise:false, so it no longer costs ~90 commented lines in every
-// repo. It keeps its registry rows, its --json defaults, and its rendered segments,
-// because `fab config explain` is the canonical full schema surface and
+// fence scaffolds into every project's config.yaml. Agent choice is not a fab
+// config key (gig owns it), so the surface is dispatch.*, test_paths,
+// docs_index.roots, stage_hooks and friends. A row keeps its registry row, its
+// --json default and its rendered segments either way, because
+// `fab config explain` is the canonical full schema surface and
 // `fab config init --system` / `fab config upgrade --system` render the short
 // form of those same segments.
 //
@@ -66,16 +58,9 @@
 // uniform "no built-in default — the cascade falls back to absent" signal the
 // downstream resolver (Change 2) consumes; distinguishing []string{} from nil
 // would leak an implementation detail with no cascade meaning. A non-nil Default
-// therefore always denotes a real built-in value (the four built-in CLIs'
-// command grammars AND their per-role fills, the resolved per-role profiles, the
-// two depth knobs' built-in CLI, and all five dispatch defaults — the
-// config.DefaultDispatch* vars, filled from defaults.yaml per above).
-// The convention still governs WITHIN a cli: agy's fill map is SPARSE, so a
-// role fab-kit ships no fill for is simply absent rather than emitted as an empty
-// object (codex's map is dense, so every role projects) — and kimi, which ships no
-// fills at all, projects no fill map
-// rather than an empty one. The five dispatch rows are the convention's
-// boundary cases: mode carries its real string default, and an absent yaml int is
+// therefore always denotes a real built-in value (the five dispatch defaults —
+// the config.DefaultDispatch* vars, filled from defaults.yaml per above).
+// The five dispatch rows are the convention's boundary cases: mode carries its real string default, and an absent yaml int is
 // indistinguishable from 0 (which the accessor therefore reads as unset), so each
 // carries its real built-in value rather than
 // the typed-empty placeholder the convention forbids. reap_done is the sharpest of
@@ -85,8 +70,8 @@
 //
 // Render() output is BYTE-STABLE for a given binary version: the field table is
 // fixed and ordered, the interpolated role/stage lists come from the
-// already-sorted agent.RoleNames/agent.StageNames accessors, and no map is
-// range-iterated during rendering. RenderJSON() is byte-stable for the same
+// already-sorted agent.StageNames accessor, and no map is range-iterated during
+// rendering. RenderJSON() is byte-stable for the same
 // reasons (ordered table, deterministic marshalling).
 package configref
 
@@ -94,10 +79,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
@@ -118,7 +101,7 @@ const (
 	// ScopeProject: overridable only in the project file (fab/project/config.yaml).
 	// Semantics-class fields stay repo-reproducible for teammates/CI.
 	ScopeProject = configscope.ScopeProject
-	// ScopeSystem: overridable only in the system file (~/.fab-kit/config.yaml).
+	// ScopeSystem: overridable only in the system file (~/.config/fab-kit/config.yaml).
 	// (No field is system-only today; the value exists for completeness.)
 	ScopeSystem = configscope.ScopeSystem
 	// ScopeBoth: overridable in either layer (preference-class fields).
@@ -152,11 +135,11 @@ func scopeFor(key string) Scope {
 // Field is one row of the per-field metadata table — the single source the two
 // renderings (commented YAML, JSON) are both generated from. It models the
 // override UNIT (a meaningful override surface), which is coarser than a leaf
-// key: map-valued fields (CLIs, agent.profiles, stage_hooks) are single rows
+// key: map-valued fields (stage_hooks) are single rows
 // with structured defaults, matching the downstream per-field deep-merge (maps
 // merge per-key, lists replace, scalars replace).
 type Field struct {
-	// Key is the dotted path of the override surface (e.g. "agent.profiles",
+	// Key is the dotted path of the override surface (e.g. "dispatch.mode",
 	// "project.name", "true_impact_exclude"). It is the identity used by the
 	// JSON dump and the JSON/YAML key-parity check.
 	Key string
@@ -183,12 +166,9 @@ type Field struct {
 	// consumer in this change — data + JSON exposure only.
 	Advertise bool
 	// RenamedFrom is the previous key path for mechanical rename carry-forward.
-	// Two rows carry it today — `agent.profiles`, recording the 260806-j9nh rename
-	// from `agent.tiers`, and `clis`, recording the 261120-f2ly rename from
-	// `providers`; every other row is "". The carry is a top-level-key operation, so
-	// `clis` is carried mechanically by `fab config upgrade` while a same-top-level
-	// rename like `agent.tiers` still ships a hand-written migration. Omitted from
-	// the JSON dump when empty.
+	// No row carries one today (the two that did, `agent.profiles` and `clis`, were
+	// removed with fab's agent config); the mechanism stays for a future rename.
+	// The carry is a top-level-key operation. Omitted from the JSON dump when empty.
 	RenamedFrom string
 	// InitSeed marks an A-class IDENTITY field written LIVE at `fab config init
 	// --project` time from a seed value (the project's name/description/source/test
@@ -225,8 +205,7 @@ type Field struct {
 }
 
 // jsonField is the JSON projection of a Field: stable snake_case keys and
-// renamed_from,omitempty (carried by one row today — agent.profiles — and absent
-// from every other row's dump). Segment is intentionally excluded — it is the YAML rendering of
+// renamed_from,omitempty (carried by no row today). Segment is intentionally excluded — it is the YAML rendering of
 // the same metadata, not part of the machine-readable schema. Kept separate from
 // Field so the Go struct-field names stay idiomatic while the wire shape stays
 // snake_case and stable for Changes 2-3.
@@ -239,148 +218,19 @@ type jsonField struct {
 	RenamedFrom string `json:"renamed_from,omitempty"`
 }
 
-// roleProfileDefault is the structured canonical default for one agent role —
-// what lands in the agent.profiles row's Default (and the JSON dump). Sourced from
-// agent.DefaultProfile; never a literal copy.
-type roleProfileDefault struct {
-	CLI    string `json:"cli"`
-	Model  string `json:"model"`
-	Effort string `json:"effort"`
-}
-
-// cliProfileDefault is one built-in per-role fill on a CLI — the
-// `clis.<name>.profiles.<role>` value. Both fields are `omitempty` so a fill
-// that carries only a model does not assert an empty effort.
-type cliProfileDefault struct {
-	Model  string `json:"model,omitempty"`
-	Effort string `json:"effort,omitempty"`
-}
-
-// cliDefault is the structured canonical default for ONE built-in CLI.
-// Every field is `omitempty` because a built-in may legitimately carry only some.
-// Native is capability data rather than a CLI-name inference. That
-// matches the registry's empty-default convention: a non-nil Default always denotes
-// a real built-in value, so an absent key means "fab-kit ships none", not "empty" —
-// which is also why a sparse fill map (agy) omits the roles it does not fill
-// rather than emitting empty objects for them.
-//
-// The DEPRECATED flat fill (clis.<name>.model/.effort) is deliberately not
-// projected: no built-in carries it, and it exists only as a read-time alias for
-// profiles.default until the 2.16.19-to-2.17.0 migration rewrites a user's config.
-type cliDefault struct {
-	InteractiveCommand string                       `json:"interactive_command,omitempty"`
-	HeadlessCommand    string                       `json:"headless_command,omitempty"`
-	ModelsCommand      string                       `json:"models_command,omitempty"`
-	Native             bool                         `json:"native,omitempty"`
-	Profiles           map[string]cliProfileDefault `json:"profiles,omitempty"`
-}
-
-// cliDefaults is the structured canonical default for the CLIs row:
-// every built-in CLI fab-kit ships, DERIVED from the agent package's own
-// table rather than from a hand-maintained name list. Walking
-// agent.CLINames(nil) and resolving each through agent.ResolveCLI(nil,
-// …) — both nil-safe, and a nil *config.Config resolves exactly the built-in set
-// with no project overrides — means the JSON dump advertises precisely the set
-// `agent.ResolveCLI` resolves with no config, and adding or renaming a
-// built-in in defaults.yaml needs no edit here.
-//
-// Like roleRows, it fails loud on table drift — a name CLINames reports must
-// resolve.
-func cliDefaults() (map[string]cliDefault, error) {
-	names := agent.CLINames(nil)
-	defaults := make(map[string]cliDefault, len(names))
-	for _, name := range names {
-		p, ok := agent.ResolveCLI(nil, name)
-		if !ok {
-			return nil, fmt.Errorf("configref: CLI %q from agent.CLINames does not resolve via agent.ResolveCLI", name)
-		}
-		var profiles map[string]cliProfileDefault
-		if len(p.Profiles) > 0 {
-			profiles = make(map[string]cliProfileDefault, len(p.Profiles))
-			for role, fill := range p.Profiles {
-				profiles[role] = cliProfileDefault{Model: fill.Model, Effort: fill.Effort}
-			}
-		}
-		defaults[name] = cliDefault{
-			InteractiveCommand: p.InteractiveCommand,
-			HeadlessCommand:    p.HeadlessCommand,
-			ModelsCommand:      p.ModelsCommand,
-			Native:             p.Native,
-			Profiles:           profiles,
-		}
-	}
-	return defaults, nil
-}
-
-// roleRow is one resolved role: its name and its default {cli, model, effort}
-// profile (from agent.DefaultProfile). It is the single per-role view both the
-// agent.profiles Default (as roleProfileDefault) and the rendered `agent:` Segment
-// are built from — one walk of agent.RoleNames(), no duplicated loop.
-type roleRow struct {
-	Name    string
-	Profile roleProfileDefault
-}
-
-// roleRows returns the ordered per-role view, one row per agent.RoleNames()
-// entry (sorted, so deterministic). It is the SINGLE source that both the
-// agent.profiles Default and the rendered `agent:` Segment consume — there is no
-// second RoleNames/DefaultProfile loop. It fails loud on role-map drift: a role
-// agent.RoleNames reports must resolve through agent.DefaultProfile.
-func roleRows() ([]roleRow, error) {
-	names := agent.RoleNames()
-	rows := make([]roleRow, 0, len(names))
-	for _, name := range names {
-		p, ok := agent.DefaultProfile(name)
-		if !ok {
-			return nil, fmt.Errorf("configref: role %q from agent.RoleNames does not resolve via agent.DefaultProfile", name)
-		}
-		rows = append(rows, roleRow{
-			Name:    name,
-			Profile: roleProfileDefault{CLI: p.CLI, Model: p.Model, Effort: p.Effort},
-		})
-	}
-	return rows, nil
-}
-
-// roleProfileDefaults projects roleRows into the map keyed by role name that the
-// agent.profiles Field.Default carries (and the JSON dump emits).
-func roleProfileDefaults(rows []roleRow) map[string]roleProfileDefault {
-	out := make(map[string]roleProfileDefault, len(rows))
-	for _, r := range rows {
-		out[r.Name] = r.Profile
-	}
-	return out
-}
-
 // Fields returns the ordered per-field metadata table — the single source for
 // both renderings. Slice order is the rendering order (deterministic, byte-stable).
 // Each row carries its rendered YAML Segment; Render() walks the slice and
 // concatenates the segments, RenderJSON() marshals each row's metadata.
 //
 // It fails loudly on a broken invariant rather than silently emitting a degraded
-// reference:
-//   - agent.DefaultProfile must resolve every role agent.RoleNames reports (via
-//     roleRows) — the symbol-sourced default set must be complete.
-//   - the registry lint (below) rejects any row with an empty Description or an
-//     invalid Scope.
+// reference: the registry lint (below) rejects any row with an empty Description
+// or an invalid Scope.
 //
 // Defaults are sourced from canonical Go symbols where they exist
-// (agent.DefaultInteractiveCommand, agent.DefaultProfile). No literal here duplicates a
-// Go symbol; source_paths/test_paths carry a nil Default because their binary
+// (the config.DefaultDispatch* vars). No literal here duplicates a Go symbol; source_paths/test_paths carry a nil Default because their binary
 // default is empty (their shown values are rendering examples only).
 func Fields() ([]Field, error) {
-	roles, err := roleRows()
-	if err != nil {
-		return nil, err
-	}
-
-	clis, err := cliDefaults()
-	if err != nil {
-		return nil, err
-	}
-
-	roleOrder := agent.RoleNames()
-
 	fields := []Field{
 		{
 			Key:         "project.name",
@@ -614,87 +464,6 @@ checklist:
 			// dispatch.column_width; this row carries no Segment of its own.
 		},
 		{
-			Key:          "agent.session",
-			Default:      agent.DefaultCLIName,
-			Kind:         configvalue.KindString,
-			Description:  "CLI for the Tier-1 (session) roles — the agents you talk to: fab agent, fab operator, fab batch worker sessions (roles default and operator). Names an entry in the CLIs table; applies at launch time. Scope both — settable once machine-wide, where it outranks the project file. Default claude.",
-			Scope:        ScopeBoth,
-			Advertise:    true,
-			Segment:      agentSegment(roles),
-			ShortSegment: agentShortSegment(),
-		},
-		{
-			Key:         "agent.workers",
-			Default:     agent.DefaultCLIName,
-			Kind:        configvalue.KindString,
-			Description: "CLI for the Tier-2 (worker) roles — the agents pipeline stages dispatch to: apply, review, hydrate, ship, review-pr (roles doing, review, hydrate, fast). Names an entry in the CLIs table; applies at every stage dispatch. Scope both — settable once machine-wide, where it outranks the project file. Default claude.",
-			Scope:       ScopeBoth,
-			Advertise:   true,
-			// Rendered inline in the agent.session Segment (agent is one YAML block,
-			// so a second `agent:` parent would collide into a duplicate key); this
-			// row carries no Segment of its own. Same pattern as project.description
-			// and dispatch.column_width.
-		},
-		{
-			Key:         "agent.preset",
-			Default:     nil,
-			Kind:        configvalue.KindString,
-			Description: "Selects ONE named preset from the agent_presets table — a name for a whole role assignment (session, workers and per-role {cli, model, effort}) — so a group, a workspace or a single tab can say \"this runs on Codex workers\" with one value. Exactly one preset is active: the value of agent.preset at the highest layer that sets it (env FAB_AGENT_PRESET > system > project). Its fields enter AT THE LAYER THAT CHOSE IT, directly below that layer's own explicit agent.* fields, so it beats every agent.* field in lower layers while an explicit agent.* field in the same or a higher layer still beats it; invocation flags stay on top. The reserved value `none` participates like a name but activates no preset (opt a tab or a machine out of a lower layer's preset). An unknown name warns (`fab: warning:`) at resolve time and is treated as unset — a spawn never fails for a stale name — while `fab config set agent.preset <name>` rejects an undefined name. Built-in presets: " + builtinPresetNames() + ". Unset by default. Scope both — settable once machine-wide, where it outranks the project file.",
-			Scope:       ScopeBoth,
-			Advertise:   true,
-			// Rendered inline in the agent.session Segment (one `agent:` block); this
-			// row carries no Segment of its own, like agent.workers.
-		},
-		{
-			Key:         "agent.profiles",
-			Default:     roleProfileDefaults(roles),
-			Kind:        configvalue.KindMapping,
-			Description: "Sparse per-role override beneath the two depth knobs. Keyed by role (default/operator/doing/review/hydrate/fast), each value a {cli, model, effort} with every field optional: a set CLI beats the role's depth knob, a set model/effort beats the CLI's own fill. The reserved model value `tool-default` is a real value that wins over lower tiers and resolves to an empty model: CLI rungs use the tool's own default, while native inherits the session model. There is no cross-role inheritance — agent.profiles.default is the default role's override, not a fallback for the others. The stage→role mapping and the role→depth partition are fixed and fab-owned.",
-			Scope:       ScopeBoth,
-			// Demoted from the managed fence (260806-j9nh): the advertised agent
-			// surface is the two knobs, and scaffolding the six role profiles into
-			// every project's config.yaml was ~30 of the ~90 lines the fence spent on
-			// machinery nobody overrides. Still fully documented — in the `agent:`
-			// segment's pointer lines, in --json (this row's Default), and in
-			// docs/specs/config.md.
-			Advertise:   false,
-			RenamedFrom: "agent.tiers",
-			// Rendered inline in the agent.session Segment (one `agent:` block).
-		},
-		{
-			Key:         "clis",
-			Default:     clis,
-			Kind:        configvalue.KindMapping,
-			Description: "Named agent capability grammars: four built-in CLIs with per-role fills on the kit-release cadence. Each CLI MAY carry interactive_command (pane/session), headless_command (headless stage task), optional models_command (JSON model rows for fab agent models, replacing its built-in adapter), and native (native Agent-tool capability); presence describes how and never selects dispatch mode. Command fields are never merged or substituted for one another. profiles supplies {model}/{effort} placeholders with precedence invocation flag > agent.profiles.<role> field > clis.<p>.profiles.<role> > clis.<p>.profiles.default > empty. The reserved model value `tool-default` is a real value that wins over lower tiers and resolves to an empty model: CLI rungs use the tool's own default, while native inherits the session model. Fill roster: claude and codex ship all six role fills (dense maps), agy a sparse map whose `default` entry is the cross-role fallback, and kimi NO fills at all (its -m takes a user-config model alias, so the empty model drops the flag and the CLI's own default_model applies). CLI names are opaque, user-chosen strings. Formerly `providers:` — that spelling (and `agent.profiles.<role>.provider`, `FAB_PROVIDERS`) is still read for one minor release; the older command-field spellings session_command and dispatch_command remain read-time aliases of interactive_command and headless_command.",
-			Scope:       ScopeBoth,
-			// Demoted from the managed fence (260806-j9nh) for the same reason as
-			// agent.profiles: naming a built-in in a knob needs no clis: block at
-			// all, so ~60 commented lines of grammar per repo bought nothing. Still
-			// rendered here and in `fab config init --system`.
-			Advertise: false,
-			// `providers` is the pre-2.31 name of this table (261120-f2ly rename). It is
-			// a genuine top-level → top-level rename, so `fab config upgrade`'s
-			// mechanical carry rewrites a live `providers:` key to `clis:` (value
-			// block verbatim). The older NESTED renames inside the table (2.19.0:
-			// session_command → interactive_command, dispatch_command →
-			// headless_command) cannot ride this one-string field; they are recorded
-			// in the row's description and handled by the 2.18.1-to-2.19.0 migration
-			// plus the read-time alias.
-			RenamedFrom:  "providers",
-			Segment:      clisSegment(clis, roleOrder),
-			ShortSegment: clisShortSegment(clis, roleOrder),
-		},
-		{
-			Key:          "agent_presets",
-			Default:      presetDefaults(),
-			Kind:         configvalue.KindMapping,
-			Description:  "Definitions table for the agent.preset selector: a map of preset name → a SPARSE definition that may set only description (one line shown by `fab agent presets`), session and workers (the two depth-knob CLIs), and profiles.<role>.{cli, model, effort} for the six fixed roles. Definitions merge per key across layers (built-in < project < system < env), so a project can add a preset and a system file can tweak one field of a built-in. Built-in presets (inert until selected): " + builtinPresetNames() + ". A CLI a preset names re-derives model/effort from that CLI's own fills, exactly like an agent.profiles.<role>.cli override. The name `none` is reserved and cannot be defined. `fab agent presets [--json]` lists the defined set. Scope both.",
-			Scope:        ScopeBoth,
-			Advertise:    false,
-			Segment:      presetsSegment(),
-			ShortSegment: presetsShortSegment(),
-		},
-		{
 			Key:          "docs_index.roots",
 			Default:      config.DefaultDocsIndexRoots(),
 			Kind:         configvalue.KindSequence,
@@ -729,406 +498,14 @@ const referenceHeader = `# Full reference of all available options: fab config e
 #
 # This is the canonical, generated reference for fab/project/config.yaml. Every
 # key below is documented — baseline keys appear live with example values;
-# optional override blocks (agent.profiles, stage_hooks) are shown
-# commented-out with fab-kit's built-in defaults. Uncomment a block to opt in.
+# optional override blocks (stage_hooks) are shown commented-out with
+# fab-kit's built-in defaults. Uncomment a block to opt in.
 # Values here are examples/defaults, not your project's settings.
 #
-# This is the FULL reference. Your project's own config.yaml carries a slimmer
-# managed fence: only the advertised fields are scaffolded there, so the agent
-# machinery below (agent.profiles, CLIs) is documented here rather than
-# copied into every repo. See docs/specs/config.md.`
-
-// clisSegment renders the CLIs block. Every command string is
-// interpolated from its canonical agent var (no literal copy):
-// agent.DefaultInteractiveCommand / agent.DefaultHeadlessCommand for claude, and the
-// agent.DefaultCodex*/DefaultAgy*/DefaultKimi* vars for the other three built-ins
-// (all three carry both commands).
-// The per-role FILLS are interpolated the same way, from the already-derived
-// cliDefaults() view — so the shipped values appear here without a literal copy,
-// and a bump in defaults.yaml reaches the rendered reference by itself. kimi ships no
-// fills, so profilesLines renders no `profiles:` key for it at all.
-//
-// Fill lines are emitted in roleOrder (agent.RoleNames(), sorted) so the output stays
-// BYTE-STABLE: the profiles map is looked up by key, never range-iterated.
-//
-// Presentation: all four CLIs are BUILT-IN, so all four blocks render
-// uniformly LIVE — claude's baseline and the codex/agy/kimi blocks at the same
-// indentation. In a rendered fence or `init --system` scaffold,
-// configupgrade.CommentOutSegment prefixes every line alike (its column-0
-// rule), so each CLI line carries exactly one LEADING `#` prefix — no
-// doubled `# #` marker (an inline `# ...` note on a command line stays
-// content, not a second marker) — and the "strip the leading '# ' from every
-// line of a block" instruction below restores this text byte-exactly. The commented form registers no project override
-// (presence=intent holds for BEHAVIOR: a built-in CLI is inert until a
-// knob, a role override, or a flag names it) — but a hoisted copy PINS the
-// fills it carries against kit-release refreshes, which is what the prose's
-// NOTE warns about.
-func clisSegment(clis map[string]cliDefault, roleOrder []string) string {
-	return "# CLIs — named independent interactive, headless, and native launch capabilities plus their per-role fills. This\n" +
-		"# block is MACHINERY: naming a built-in on a depth knob (agent.session /\n" +
-		"# agent.workers, above) needs no `clis:` entry at all, so it is documented\n" +
-		"# here rather than scaffolded into your config. Full schema: docs/specs/config.md.\n" +
-		"#\n" +
-		"# Each CLI MAY carry two launch command fields, optional model discovery,\n" +
-		"# plus native capability (the launch fields are NOT merged):\n" +
-		"#   interactive_command — opens an interactive agent SESSION (fab batch /\n" +
-		"#                         fab agent). {model}/{effort} placeholders\n" +
-		"#                         are substituted from the resolved role profile, or\n" +
-		"#                         from the --model/--effort flags on `fab agent\n" +
-		"#                         --cli <name>` (which bypasses role resolution);\n" +
-		"#                         the built-in commands below are all templated this\n" +
-		"#                         way. A command carrying NO placeholder instead gets\n" +
-		"#                         --model/--effort appended.\n" +
-		"#   headless_command    — runs ONE headless stage task via fab dispatch. There\n" +
-		"#                         is NO substitution between command fields; fab\n" +
-		"#                         dispatch pipes the stage prompt to the command's\n" +
-		"#                         STDIN.\n" +
-		"#   models_command      — optional discovery override for fab agent models. Runs\n" +
-		"#                         through sh -c and prints a JSON array of model rows;\n" +
-		"#                         replaces the CLI's built-in discovery adapter.\n" +
-		"#   native              — declares native Agent-tool capability. CLI names\n" +
-		"#                         are opaque, so fab never infers this capability from a\n" +
-		"#                         name.\n" +
-		"# Presence is capability data (how), never mode policy (whether). dispatch.mode\n" +
-		"# owns the preference and descends pane → native → headless.\n" +
-		"# (`session_command` / `dispatch_command` are the pre-2.19.0 spellings of those\n" +
-		"# two command fields — still read as PER-FIELD aliases, so a half-migrated\n" +
-		"# config resolves; the 2.18.1-to-2.19.0 migration rewrites them on disk, and\n" +
-		"# `fab config set/unset` accepts the new spellings only.)\n" +
-		"# (`providers:` is the pre-2.31.0 spelling of this whole table — still read\n" +
-		"# for one minor release, like `agent.profiles.<role>.provider` for `.cli` and\n" +
-		"# $FAB_PROVIDERS for $FAB_CLIS; `fab config upgrade` carries a live `providers:`\n" +
-		"# key to `clis:`, and `fab config set/unset` maps the old keys with a warning.)\n" +
-		"# Each CLI also carries a per-role fill map that supplies those placeholders:\n" +
-		"#   profiles.<role>     — {model, effort} for when THIS CLI plays THAT\n" +
-		"#                         role. Keyed by the six role names; `default` doubles\n" +
-		"#                         as this CLI's cross-role fallback. Precedence:\n" +
-		"#                         invocation flag > agent.profiles.<role> field >\n" +
-		"#                         profiles.<role> > profiles.default > empty (empty\n" +
-		"#                         drops the placeholder's token, so the CLI's own\n" +
-		"#                         default applies). The reserved model value tool-default\n" +
-		"#                         is a real value that beats lower tiers, then resolves to\n" +
-		"#                         empty: CLI rungs use the tool default; native inherits the\n" +
-		"#                         session model. Scope `both`, so a machine-wide fill\n" +
-		"#                         is settable once in ~/.fab-kit/config.yaml, where it\n" +
-		"#                         outranks the project file. (The pre-2.17.0 flat\n" +
-		"#                         clis.<name>.model / .effort is still read as an\n" +
-		"#                         alias for profiles.default; the 2.16.19-to-2.17.0\n" +
-		"#                         migration rewrites it.)\n" +
-		"# CLI names are opaque, user-chosen strings — fab NEVER infers a CLI\n" +
-		"# from a model string, and values pass through verbatim with no validation.\n" +
-		"#\n" +
-		"# fab-kit ships FOUR built-in CLIs — claude (the default), codex, agy and\n" +
-		"# kimi — so `agent.workers: codex` needs no clis: block at all. claude, codex\n" +
-		"# and agy carry per-role fills, and every role still resolves a model suited to it.\n" +
-		"# claude's and codex's maps are dense (every role pins its own model); agy's is\n" +
-		"# SPARSE: a role absent from it takes agy's `default` entry. claude's fills are\n" +
-		"# the family ALIASES (opus / sonnet), which claude resolves to the newest model\n" +
-		"# of the family, so they track the installed tool with no kit release. Only\n" +
-		"# codex's and agy's fills are concrete IDs, refreshed at KIT-RELEASE cadence.\n" +
-		"# Every fill passes through unvalidated — override one with\n" +
-		"# clis.<name>.profiles.<role>.model to pin a specific model.\n" +
-		"# kimi deliberately ships NO fills (see its note below), so it resolves an\n" +
-		"# empty model and the -m flag drops out.\n" +
-		"# EVERY CLI's fill map is printed below, claude's included — the rendered\n" +
-		"# reference is the user-facing half of this block, and a reader must not have to\n" +
-		"# reach for --json to see what the default CLI actually resolves. The same\n" +
-		"# values are also projected by `fab config explain clis --json` and resolved\n" +
-		"# per stage or role by `fab agent <stage|role> -o yaml`.\n" +
-		"# All four blocks below render LIVE and uniformly — claude's baseline and the\n" +
-		"# codex, agy and kimi blocks at the same indentation, one `#` deep in your\n" +
-		"# fence. Claude carries all three capabilities; codex, agy and kimi carry pane +\n" +
-		"# headless and therefore descend from the default native preference to headless.\n" +
-		"# interactive_command is pure LAUNCH GRAMMAR: fab appends nothing to it, and a\n" +
-		"# pane worker's stage prompt is delivered afterwards by `fab dispatch deliver`,\n" +
-		"# which types a pointer through tmux and verifies it landed. fab's dispatch, pane,\n" +
-		"# operator and batch launches run both commands under the user's interactive\n" +
-		"# shell (${SHELL:-/bin/sh} -i -c '...') so rc-exported env (auth tokens, PATH) is\n" +
-		"# present — hand-wrapping a command that way here is unnecessary. Every supported agent\n" +
-		"# CLI has an interactive mode, so pane launch grammar is the built-in expectation;\n" +
-		"# the generic readiness gate owns first-run walls and input-echo validation. What\n" +
-		"# varies by CLI and needs probing is HEADLESS prompt grammar. A user-defined\n" +
-		"# CLI may still omit interactive_command to opt out of pane dispatch; automatic\n" +
-		"# resolution then skips that rung and a forced pane launch errors actionably.\n" +
-		"#\n" +
-		"# Per-CLI notes (kept out of the blocks below so a block hoisted into your\n" +
-		"# config stays valid YAML — strip the leading '# ' from every line of the\n" +
-		"# block in its fence/scaffold form):\n" +
-		"#   claude.headless_command — claude -p reads the prompt from stdin.\n" +
-		"#   codex — codex exec reads the prompt from stdin; both commands carry\n" +
-		"#     --dangerously-bypass-approvals-and-sandbox. Its -m takes a concrete model\n" +
-		"#     SLUG, so the fills below are pinned IDs: override one to pin a newer model.\n" +
-		"#   agy — the Antigravity CLI. Its interactive command carries the same\n" +
-		"#     --dangerously-skip-permissions posture as headless. A fresh workspace's trust\n" +
-		"#     wall is an ordinary readiness-gate judgment round, remembered for that exact\n" +
-		"#     path; users may additionally seed trustedWorkspaces in\n" +
-		"#     ~/.gemini/antigravity-cli/settings.json. There is no {effort}: its model IDs EMBED the\n" +
-		"#     reasoning level (gemini-3.1-pro-high), so its fills are model-only. `agy -p`\n" +
-		"#     takes the prompt as an ARGUMENT and ignores stdin, so headless_command nests\n" +
-		"#     a shell — POSIX expands $(cat) before fab dispatch's stdin redirect applies,\n" +
-		"#     making the inner sh's stdin the prompt. --print-timeout is raised well above\n" +
-		"#     its 5m default because stage workers run far longer.\n" +
-		"#   kimi — the kimi-code CLI, and the one built-in shipping NO fills: its -m takes\n" +
-		"#     a USER-CONFIG model alias rather than a catalog ID, so a pinned value would\n" +
-		"#     break non-managed installs. The empty model drops `-m` and kimi falls back to\n" +
-		"#     your own default_model; pin one with clis.kimi.profiles.<role>.model if\n" +
-		"#     you want per-role differentiation. Same nested-shell stdin idiom as agy, and\n" +
-		"#     no approval flag on dispatch: `kimi -p` already auto-approves tools and\n" +
-		"#     REJECTS --yolo/--auto — which is why the full-auto flag rides its\n" +
-		"#     interactive_command (--auto) instead. That command ships because kimi's\n" +
-		"#     interactive first run WAS probed: its `Trust this folder?` wall is one\n" +
-		"#     readiness-gate answer (remembered per folder), and its side-bordered input\n" +
-		"#     box verifies now that delivery ignores box-drawing runes when checking the\n" +
-		"#     echo. So kimi is pane-capable.\n" +
-		"# The bypass flags are deliberate: unattended stage workers cannot answer approval\n" +
-		"# prompts. Override the corresponding CLI command to restore an\n" +
-		"# approval-gated posture.\n" +
-		"#\n" +
-		"# NOTE: uncommenting a whole CLI block makes its fills a live override\n" +
-		"# that PINS the shown values — kit releases refresh the built-in fills, but a\n" +
-		"# pinned copy shadows every refresh. Prefer overriding a single field\n" +
-		"# (clis.<name>.profiles.<role>.model) instead of hoisting a block.\n" +
-		clisYAML(clis, roleOrder)
-}
-
-// YAMLSingleQuoted wraps a command string as a YAML single-quoted scalar, doubling
-// any interior `'` per the YAML spec.
-//
-// It is load-bearing rather than cosmetic: the segment's own prose promises that
-// stripping the leading `# ` from a whole block yields VALID YAML, and the agy/kimi
-// dispatch commands nest a shell (`sh -c '… -p "$(cat)"'`) so they contain single
-// quotes. Naive wrapping would close the scalar early and hand a user who uncomments
-// the block a parse error.
-//
-// Exported because the rendering rule has exactly one owner: tests that assert the
-// rendered form (cmd/fab, internal/configupgrade) call this rather than re-deriving
-// the doubling, so a change to the quoting can never leave an assertion behind.
-func YAMLSingleQuoted(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
-}
-
-// profilesLines renders a CLI's per-role fill map as YAML lines under a
-// `profiles:` key, one role per line in roleOrder (so the output is
-// byte-stable — the map is looked up by key, never ranged over). A role absent from
-// the map is skipped, which is what keeps a SPARSE built-in rendering sparse. The
-// effort half is omitted for a fill that carries none (agy), so the rendered YAML
-// never asserts an effort the CLI has no flag for.
-//
-// Returns "" for a CLI with no fills, so a grammar-only built-in (kimi) renders
-// no `profiles:` key at all rather than an empty one.
-func profilesLines(profiles map[string]cliProfileDefault, roleOrder []string) string {
-	if len(profiles) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString("    profiles:\n")
-	for _, role := range roleOrder {
-		fill, ok := profiles[role]
-		if !ok {
-			continue
-		}
-		// Only the fields the fill actually carries are rendered: an effort-only
-		// entry inherits its model from `default` and must not claim an empty one,
-		// and a model-only entry must not assert an effort its CLI has no flag for.
-		var set []string
-		if fill.Model != "" {
-			set = append(set, "model: "+fill.Model)
-		}
-		if fill.Effort != "" {
-			set = append(set, "effort: "+fill.Effort)
-		}
-		if len(set) == 0 {
-			continue
-		}
-		fmt.Fprintf(&b, "      %s: { %s }\n", role, strings.Join(set, ", "))
-	}
-	return b.String()
-}
-
-// agentSegment renders the WHOLE `agent:` block — the two advertised depth knobs
-// live, plus a commented agent.profiles pointer/example — since `agent` is one YAML
-// block and two separately-uncommentable `agent:` parents would collide into a
-// duplicate key (the project.name / dispatch.mode precedent). The
-// agent.workers and agent.profiles registry rows therefore carry no Segment of
-// their own.
-//
-// This is the ONLY agent-side block the managed fence scaffolds, which is the whole
-// point of the 260806-j9nh demotion: the fixed role→referent grouping and the
-// built-in per-role profiles are emitted from the single roleRows() walk — the same
-// rows the agent.profiles Default is built from — so no value here is a literal copy
-// and the loop is not duplicated.
-func agentSegment(roles []roleRow) string {
-	var b strings.Builder
-	b.WriteString("# agent.session / agent.workers — the two knobs, one per agent DEPTH. `session`\n")
-	b.WriteString("# is what YOU talk to (fab agent, fab operator, fab batch); `workers` is what\n")
-	b.WriteString("# pipeline STAGES dispatch to. Each names an entry in the `clis:` table,\n")
-	b.WriteString("# which `fab config explain` prints in full (it is machinery, so the managed\n")
-	b.WriteString("# fence omits it) — fab-kit ships claude, codex, agy and kimi, so `workers: codex`\n")
-	b.WriteString("# needs no other config. Both default to claude. Scope `both`, so the choice is\n")
-	b.WriteString("# settable once machine-wide in ~/.fab-kit/config.yaml, where it outranks\n")
-	b.WriteString("# the project file.\n")
-	b.WriteString("#\n")
-	// The role→depth partition, compacted to one line per depth. internal/agent OWNS
-	// the partition; agent.IsSessionRole is the exported read of it, so this rendering
-	// never re-encodes which roles sit at which depth. The full role→referent table
-	// (which stages each role governs) lives in docs/specs/stage-models.md — the fence
-	// carries the ADVERTISED surface, not the taxonomy behind it.
-	var session, workers []string
-	for _, r := range roles {
-		if agent.IsSessionRole(r.Name) {
-			session = append(session, r.Name)
-			continue
-		}
-		workers = append(workers, r.Name)
-	}
-	fmt.Fprintf(&b, "#   session roles: %s\n", strings.Join(session, ", "))
-	fmt.Fprintf(&b, "#   workers roles: %s\n", strings.Join(workers, ", "))
-	b.WriteString("#\n")
-	b.WriteString("# agent.preset names ONE bundle from the `agent_presets:` table (built-in: " + builtinPresetNames() + ")\n")
-	b.WriteString("# — a whole role assignment in one value. It enters at the layer that chose it,\n")
-	b.WriteString("# below that layer's own explicit agent.* fields; FAB_AGENT_PRESET in the\n")
-	b.WriteString("# environment picks one per tab, and `none` opts out of a lower layer's preset.\n")
-	b.WriteString("# `fab agent presets` lists them. Unset by default.\n")
-	b.WriteString("#\n")
-	b.WriteString("# agent.profiles.<role> is the sparse per-role escape hatch beneath the knobs —\n")
-	b.WriteString("# {cli, model, effort}, every field optional, no cross-role inheritance.\n")
-	b.WriteString("# Reach for it only to dial ONE role; see `fab config explain --json` and\n")
-	b.WriteString("# docs/specs/config.md. (`agent.tiers` is its pre-2.17.0 spelling — still read,\n")
-	b.WriteString("# rewritten by the 2.16.19-to-2.17.0 migration; `.provider` is the pre-2.31.0\n")
-	b.WriteString("# spelling of `.cli`, still read for one minor release.)\n")
-	b.WriteString("agent:\n")
-	b.WriteString("  session: " + agent.DefaultCLIName + "                    # Tier 1 — the agents you talk to\n")
-	b.WriteString("  workers: " + agent.DefaultCLIName + "                    # Tier 2 — the agents stages dispatch to\n")
-	b.WriteString("  # preset: codex-review         # example: one named role assignment\n")
-	b.WriteString("  # profiles:\n")
-	b.WriteString("  #   operator: { cli: codex }    # example: coordinate from another CLI\n")
-	b.WriteString("  #   review: { cli: codex }      # example: run just the critic elsewhere\n")
-	// Trim the trailing newline: Render() re-inserts the inter-field separator.
-	return strings.TrimRight(b.String(), "\n")
-}
-
-// builtinPresetNames renders the built-in preset names, sorted, for the registry
-// prose. They come from config.BuiltinAgentPresets (pushed from defaults.yaml by
-// internal/agent's init), never a literal copy.
-func builtinPresetNames() string {
-	names := make([]string, 0, len(config.BuiltinAgentPresets))
-	for name := range config.BuiltinAgentPresets {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return strings.Join(names, ", ")
-}
-
-// presetDefault is the structured canonical default for ONE built-in preset (the
-// agent_presets row's Default, and the JSON dump). Every field is omitempty — a
-// preset is sparse, and an unset field asserts nothing. The json names match the
-// real config keys so the defaults projection lines up with the layer maps.
-type presetDefault struct {
-	Description string                       `json:"description,omitempty"`
-	Session     string                       `json:"session,omitempty"`
-	Workers     string                       `json:"workers,omitempty"`
-	Profiles    map[string]presetRoleDefault `json:"profiles,omitempty"`
-}
-
-// presetRoleDefault is one preset's per-role entry — sparse like the preset itself.
-type presetRoleDefault struct {
-	CLI    string `json:"cli,omitempty"`
-	Model  string `json:"model,omitempty"`
-	Effort string `json:"effort,omitempty"`
-}
-
-// presetDefaults projects config.BuiltinAgentPresets onto the registry's typed
-// default shape.
-func presetDefaults() map[string]presetDefault {
-	out := make(map[string]presetDefault, len(config.BuiltinAgentPresets))
-	for name, p := range config.BuiltinAgentPresets {
-		d := presetDefault{Description: p.Description, Session: p.Session, Workers: p.Workers}
-		if len(p.Profiles) > 0 {
-			d.Profiles = make(map[string]presetRoleDefault, len(p.Profiles))
-			for role, rp := range p.Profiles {
-				d.Profiles[role] = presetRoleDefault{CLI: rp.CLI, Model: rp.Model, Effort: rp.Effort}
-			}
-		}
-		out[name] = d
-	}
-	return out
-}
-
-// presetsSegment renders the commented `agent_presets:` block: the prose, then each
-// built-in preset as a sparse commented definition, walked from
-// config.BuiltinAgentPresets (sorted) so no value is a literal copy.
-func presetsSegment() string {
-	var b strings.Builder
-	b.WriteString("# agent_presets — named, SPARSE role assignments selected with `agent.preset`\n")
-	b.WriteString("# (FAB_AGENT_PRESET in the environment). A definition may set only:\n")
-	b.WriteString("# description (one line, shown by `fab agent presets`), session and workers\n")
-	b.WriteString("# (the two depth-knob CLIs) and profiles.<role>.{cli, model, effort}. The chosen\n")
-	b.WriteString("# preset's fields enter at the layer that chose it, directly below that layer's\n")
-	b.WriteString("# own explicit agent.* fields; a CLI a preset names re-derives model/effort\n")
-	b.WriteString("# from that CLI's own fills. Definitions merge per key across layers (built-in <\n")
-	b.WriteString("# project < system < env). Built-in presets are inert until selected. `none` is\n")
-	b.WriteString("# reserved and cannot be defined. Scope `both`.\n")
-	b.WriteString("# agent_presets:\n")
-	b.WriteString(presetBlockLines("#   "))
-	return strings.TrimRight(b.String(), "\n")
-}
-
-// presetsShortSegment is the file-bound short form of presetsSegment.
-func presetsShortSegment() string {
-	return shortAdvert(ScopeBoth,
-		"agent_presets — named, sparse role assignments (session, workers, per-role\n"+
-			"profiles) selected with agent.preset. Built-in: "+builtinPresetNames()+".",
-		"agent_presets",
-		"agent_presets.<name>.<field> <value>") +
-		"# agent_presets:\n" + strings.TrimRight(presetBlockLines("#   "), "\n")
-}
-
-// presetBlockLines renders every built-in preset as indented commented YAML, one
-// definition per block, sorted by name. prefix is the per-line comment indent.
-func presetBlockLines(prefix string) string {
-	names := make([]string, 0, len(config.BuiltinAgentPresets))
-	for name := range config.BuiltinAgentPresets {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	var b strings.Builder
-	for _, name := range names {
-		p := config.BuiltinAgentPresets[name]
-		b.WriteString(prefix + name + ":\n")
-		if p.Description != "" {
-			b.WriteString(prefix + "  description: " + YAMLSingleQuoted(p.Description) + "\n")
-		}
-		if p.Session != "" {
-			b.WriteString(prefix + "  session: " + p.Session + "\n")
-		}
-		if p.Workers != "" {
-			b.WriteString(prefix + "  workers: " + p.Workers + "\n")
-		}
-		if len(p.Profiles) > 0 {
-			b.WriteString(prefix + "  profiles:\n")
-			roles := make([]string, 0, len(p.Profiles))
-			for role := range p.Profiles {
-				roles = append(roles, role)
-			}
-			sort.Strings(roles)
-			for _, role := range roles {
-				rp := p.Profiles[role]
-				var set []string
-				if rp.CLI != "" {
-					set = append(set, "cli: "+rp.CLI)
-				}
-				if rp.Model != "" {
-					set = append(set, "model: "+rp.Model)
-				}
-				if rp.Effort != "" {
-					set = append(set, "effort: "+rp.Effort)
-				}
-				b.WriteString(prefix + "    " + role + ": { " + strings.Join(set, ", ") + " }\n")
-			}
-		}
-	}
-	return b.String()
-}
+# This is the FULL reference. Your project's own config.yaml carries a managed
+# fence: only the advertised fields are scaffolded there. Which agent CLI, model
+# and effort plays a role is gig's to decide (gig preset), not a config key.
+# See docs/specs/config.md.`
 
 // dispatchSegment renders the whole `dispatch:` block — ALL FIVE keys under it,
 // since `dispatch` is one YAML block and two separately-uncommentable `# dispatch:`
@@ -1156,7 +533,7 @@ func dispatchSegment() string {
 		"# HOW, never WHETHER. `pane` is the watchable preference (no `auto` value):\n" +
 		"# outside tmux it descends to native or headless. Default native reproduces the\n" +
 		"# shipped behavior (claude native; codex/agy/kimi headless). Scope `both`, so it\n" +
-		"# is settable once machine-wide in ~/.fab-kit/config.yaml, where it outranks\n" +
+		"# is settable once machine-wide in ~/.config/fab-kit/config.yaml, where it outranks\n" +
 		"# the project file. Invalid values warn and fail open to " + config.DefaultDispatchMode + ".\n" +
 		"#\n" +
 		"# dispatch.column_width — width, in PERCENT of the window, of the pane-worker\n" +
@@ -1170,7 +547,7 @@ func dispatchSegment() string {
 		"# unsized split with a warning rather than failing the dispatch. A computed\n" +
 		"# worker pane below the dispatch.min_cols / dispatch.min_rows floor opens in a\n" +
 		"# manually-sized window instead of splitting. Scope `both`,\n" +
-		"# so it is settable once machine-wide in ~/.fab-kit/config.yaml, where it\n" +
+		"# so it is settable once machine-wide in ~/.config/fab-kit/config.yaml, where it\n" +
 		"# outranks the project file.\n" +
 		"#\n" +
 		"# dispatch.min_cols / dispatch.min_rows — the GEOMETRY FLOOR for pane-mode split\n" +
@@ -1185,7 +562,7 @@ func dispatchSegment() string {
 		"# A dimension exactly AT the floor passes. Absent, zero, or negative values\n" +
 		"# resolve to the defaults; there is no upper clamp — a floor larger than any\n" +
 		"# window simply always demotes. Scope `both`, settable once machine-wide in\n" +
-		"# ~/.fab-kit/config.yaml, where it outranks the project file. Defaults " +
+		"# ~/.config/fab-kit/config.yaml, where it outranks the project file. Defaults " +
 		strconv.Itoa(config.DefaultDispatchMinCols) + " cols / " + strconv.Itoa(config.DefaultDispatchMinRows) + " rows.\n" +
 		"#\n" +
 		"# dispatch.reap_done — whether `fab dispatch reap` reclaims a DONE pane-mode\n" +
@@ -1199,7 +576,7 @@ func dispatchSegment() string {
 		"# .fab-dispatch/ state — the record and result file stay, so a reaped dispatch\n" +
 		"# still reads `done` forever. Set false to keep a done worker's pane and its\n" +
 		"# scrollback. Scope `both`, so it is settable once machine-wide in\n" +
-		"# ~/.fab-kit/config.yaml, where it outranks the project file. Default " + strconv.FormatBool(config.DefaultDispatchReapDone) + ".\n" +
+		"# ~/.config/fab-kit/config.yaml, where it outranks the project file. Default " + strconv.FormatBool(config.DefaultDispatchReapDone) + ".\n" +
 		"# dispatch:\n" +
 		"#   mode: " + config.DefaultDispatchMode + "\n" +
 		"#   column_width: " + strconv.Itoa(config.DefaultDispatchColumnWidth) + "\n" +
@@ -1265,27 +642,6 @@ func shortAdvert(scope Scope, desc, explainKey string, setKeys ...string) string
 	return b.String()
 }
 
-// agentShortSegment is the file-bound short form of agentSegment — same `agent:`
-// YAML block (the two live knobs plus the commented profiles example), diet
-// header. Values interpolate the same canonical symbols.
-func agentShortSegment() string {
-	return shortAdvert(ScopeBoth,
-		"agent.session / agent.workers — CLIs for the two agent DEPTHS: session is\n"+
-			"what you talk to (fab agent/operator/batch), workers is what stages dispatch\n"+
-			"to. agent.preset names one bundle from the agent_presets table (a whole role\n"+
-			"assignment in one value). agent.profiles.<role> is the sparse per-role escape\n"+
-			"hatch beneath the knobs. Default "+agent.DefaultCLIName+".",
-		"agent.session",
-		"agent.session <cli>", "agent.workers <cli>", "agent.preset <name>") +
-		"agent:\n" +
-		"  session: " + agent.DefaultCLIName + "\n" +
-		"  workers: " + agent.DefaultCLIName + "\n" +
-		"  # preset: codex-review         # example: one named role assignment\n" +
-		"  # profiles:\n" +
-		"  #   operator: { cli: codex }    # example: coordinate from another CLI\n" +
-		"  #   review: { cli: codex }      # example: run just the critic elsewhere"
-}
-
 // dispatchShortSegment is the file-bound short form of dispatchSegment — same
 // fully-commented `dispatch:` block (one parent for all five keys), diet header.
 // Values interpolate the same canonical config.DefaultDispatch* vars.
@@ -1323,57 +679,6 @@ func stageHooksShortSegment() string {
 		"#   apply:\n" +
 		"#     pre: ./scripts/check-clean-tree.sh\n" +
 		"#     post: make test"
-}
-
-// clisShortSegment is the file-bound short form of clisSegment — the
-// SAME YAML payload (clisYAML, shared with the long form so the rendered
-// grammar cannot drift between them) under a diet header. Consumed by
-// `fab config init --system`; the managed fence never scaffolds CLIs
-// (advertise:false).
-func clisShortSegment(clis map[string]cliDefault, roleOrder []string) string {
-	return shortAdvert(ScopeBoth,
-		"CLIs — named agent capability grammars (interactive/headless/native\n"+
-			"commands) plus per-role {model, effort} fills. fab-kit ships claude (the\n"+
-			"default), codex, agy and kimi; naming a built-in on a depth knob needs no\n"+
-			"entry here.",
-		"clis",
-		"clis.<name>.<field> <value>") +
-		clisYAML(clis, roleOrder)
-}
-
-// clisYAML is the YAML payload of the CLIs block — all four built-in
-// CLI blocks rendered LIVE at one indentation family, each with its fill map
-// (260829: claude's six were previously omitted here, the last asymmetry left over
-// from the pre-ywkx regime where the non-claude blocks rendered commented; the
-// rendered reference is the user-facing half, so every CLI now shows one) —
-// shared by
-// clisSegment (long form, essay header) and clisShortSegment
-// (file-bound form, diet header) so the rendered grammar has exactly one
-// source. Values interpolate the canonical agent vars; fill lines follow
-// roleOrder for byte-stability.
-func clisYAML(clis map[string]cliDefault, roleOrder []string) string {
-	return "clis:\n" +
-		"  claude:\n" +
-		"    native: " + strconv.FormatBool(clis[agent.DefaultCLIName].Native) + "\n" +
-		"    interactive_command: " + YAMLSingleQuoted(agent.DefaultInteractiveCommand) + "\n" +
-		"    headless_command: " + YAMLSingleQuoted(agent.DefaultHeadlessCommand) + "\n" +
-		profilesLines(clis[agent.DefaultCLIName].Profiles, roleOrder) +
-		"  codex:\n" +
-		"    interactive_command: " + YAMLSingleQuoted(agent.DefaultCodexInteractiveCommand) + "\n" +
-		"    headless_command: " + YAMLSingleQuoted(agent.DefaultCodexHeadlessCommand) + "\n" +
-		profilesLines(clis["codex"].Profiles, roleOrder) +
-		"  agy:\n" +
-		"    interactive_command: " + YAMLSingleQuoted(agent.DefaultAgyInteractiveCommand) + "   # trust wall handled by the readiness gate; no {effort} flag\n" +
-		"    headless_command: " + YAMLSingleQuoted(agent.DefaultAgyHeadlessCommand) + "   # no {effort} flag; nested shell so $(cat) reads the piped prompt\n" +
-		profilesLines(clis["agy"].Profiles, roleOrder) +
-		// kimi ships no fills, so profilesLines renders nothing for it — the trim
-		// therefore has to span the whole kimi block, not just its (empty) fill
-		// lines, or the segment would end with a stray newline.
-		strings.TrimRight(
-			"  kimi:\n"+
-				"    interactive_command: "+YAMLSingleQuoted(agent.DefaultKimiInteractiveCommand)+"   # --auto is the full-auto flag its headless form rejects\n"+
-				"    headless_command: "+YAMLSingleQuoted(agent.DefaultKimiHeadlessCommand)+"   # no fills shipped, so the empty {model} drops -m\n"+
-				profilesLines(clis["kimi"].Profiles, roleOrder), "\n")
 }
 
 // non-empty Description and a valid Scope. A violation is a construction bug
@@ -1444,22 +749,6 @@ func ResolveKey(key string) (KeyMatch, bool, error) {
 		return KeyMatch{}, false, err
 	}
 	parts := strings.Split(key, ".")
-	if len(parts) >= 2 && parts[0] == "clis" {
-		if reason := invalidCLIName(parts[1]); reason != "" {
-			return KeyMatch{}, false, fmt.Errorf(
-				"config key %q uses CLI name %q, which cannot be represented by the dotted config-key grammar: %s",
-				key, parts[1], reason,
-			)
-		}
-	}
-	if len(parts) >= 2 && parts[0] == "agent_presets" {
-		if reason := invalidCLIName(parts[1]); reason != "" {
-			return KeyMatch{}, false, fmt.Errorf(
-				"config key %q uses preset name %q, which cannot be represented by the dotted config-key grammar: %s",
-				key, parts[1], reason,
-			)
-		}
-	}
 	if !validDottedKey(key) {
 		return KeyMatch{}, false, nil
 	}
@@ -1470,7 +759,7 @@ func ResolveKey(key string) (KeyMatch, bool, error) {
 		}
 	}
 	// Structural parents of registry rows are real mapping keys too (`project`,
-	// `agent`, `dispatch`, ...), even though the registry models their children as
+	// `dispatch`, ...), even though the registry models their children as
 	// separate override units.
 	for i, field := range fields {
 		if strings.HasPrefix(field.Key, key+".") {
@@ -1479,48 +768,6 @@ func ResolveKey(key string) (KeyMatch, bool, error) {
 	}
 
 	switch {
-	case len(parts) == 3 && parts[0] == "agent" && parts[1] == "profiles" &&
-		contains(agent.RoleNames(), parts[2]):
-		return dynamicMatch(fields, "agent.profiles", configvalue.KindMapping)
-
-	case len(parts) == 4 && parts[0] == "agent" && parts[1] == "profiles" &&
-		contains(agent.RoleNames(), parts[2]) && contains([]string{"cli", "model", "effort"}, parts[3]):
-		return dynamicMatch(fields, "agent.profiles", configvalue.KindString)
-
-	case len(parts) == 2 && parts[0] == "clis":
-		return dynamicMatch(fields, "clis", configvalue.KindMapping)
-
-	case len(parts) == 3 && parts[0] == "clis" &&
-		contains([]string{"interactive_command", "headless_command", "models_command"}, parts[2]):
-		return dynamicMatch(fields, "clis", configvalue.KindString)
-
-	case len(parts) == 3 && parts[0] == "clis" && parts[2] == "profiles":
-		return dynamicMatch(fields, "clis", configvalue.KindMapping)
-
-	case len(parts) == 4 && parts[0] == "clis" && parts[2] == "profiles" && contains(agent.RoleNames(), parts[3]):
-		return dynamicMatch(fields, "clis", configvalue.KindMapping)
-
-	case len(parts) == 5 && parts[0] == "clis" && parts[2] == "profiles" &&
-		contains(agent.RoleNames(), parts[3]) && contains([]string{"model", "effort"}, parts[4]):
-		return dynamicMatch(fields, "clis", configvalue.KindString)
-
-	case len(parts) == 2 && parts[0] == "agent_presets":
-		return dynamicMatch(fields, "agent_presets", configvalue.KindMapping)
-
-	case len(parts) == 3 && parts[0] == "agent_presets" &&
-		contains([]string{"description", "session", "workers"}, parts[2]):
-		return dynamicMatch(fields, "agent_presets", configvalue.KindString)
-
-	case len(parts) == 3 && parts[0] == "agent_presets" && parts[2] == "profiles":
-		return dynamicMatch(fields, "agent_presets", configvalue.KindMapping)
-
-	case len(parts) == 4 && parts[0] == "agent_presets" && parts[2] == "profiles" && contains(agent.RoleNames(), parts[3]):
-		return dynamicMatch(fields, "agent_presets", configvalue.KindMapping)
-
-	case len(parts) == 5 && parts[0] == "agent_presets" && parts[2] == "profiles" &&
-		contains(agent.RoleNames(), parts[3]) && contains([]string{"cli", "model", "effort"}, parts[4]):
-		return dynamicMatch(fields, "agent_presets", configvalue.KindString)
-
 	case len(parts) == 2 && parts[0] == "stage_hooks" && contains(agent.StageNames(), parts[1]):
 		return dynamicMatch(fields, "stage_hooks", configvalue.KindMapping)
 
@@ -1562,18 +809,9 @@ func validDottedKey(key string) bool {
 		return false
 	}
 	parts := strings.Split(key, ".")
-	for index, part := range parts {
+	for _, part := range parts {
 		if part == "" {
 			return false
-		}
-		// CLI names are user-defined map keys, not schema identifiers. Keep
-		// the surrounding CLIs/profiles/role/leaf axes strict while accepting
-		// any canonical unquoted segment on this one dynamic axis.
-		if len(parts) >= 2 && (parts[0] == "clis" || parts[0] == "agent_presets") && index == 1 {
-			if !validCLIName(part) {
-				return false
-			}
-			continue
 		}
 		for i := 0; i < len(part); i++ {
 			c := part[i]
@@ -1585,33 +823,6 @@ func validDottedKey(key string) bool {
 		}
 	}
 	return true
-}
-
-func validCLIName(name string) bool {
-	return invalidCLIName(name) == ""
-}
-
-// invalidCLIName keeps the dotted CLI grammar unambiguous. CLI names
-// remain opaque (digits, bool-like words, a leading hyphen, and Unicode are all
-// accepted); the mutation writer quotes their on-disk YAML key when needed.
-func invalidCLIName(name string) string {
-	if name == "" {
-		return "the name is empty"
-	}
-	if name != strings.TrimSpace(name) {
-		return "leading or trailing whitespace requires quoting"
-	}
-	for _, r := range name {
-		if unicode.IsSpace(r) || unicode.IsControl(r) {
-			return "whitespace and control characters require quoting"
-		}
-		// Dots are path separators. The remaining characters are YAML indicators
-		// or quoted/escaped spellings that would make the dotted input ambiguous.
-		if strings.ContainsRune(".:,[]{}#&*!|>'\"%@`\\", r) {
-			return fmt.Sprintf("character %q requires quoting", r)
-		}
-	}
-	return ""
 }
 
 func contains(values []string, want string) bool {

@@ -84,7 +84,7 @@ const (
 	ModeHeadless Mode = "headless"
 	// ModeNative is the in-process Agent-tool adapter. fab dispatch records never
 	// persist this mode because the CLI cannot launch it; selection still models it
-	// so resolve-agent and dispatch start share one ladder.
+	// so `fab dispatch resolve` and dispatch start share one ladder.
 	ModeNative Mode = "native"
 	// ModePane: an interactive worker in a tmux window, observed via
 	// {stage}-result.yaml presence + pane liveness (the three-state subset — see

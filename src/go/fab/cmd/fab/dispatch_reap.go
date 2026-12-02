@@ -37,7 +37,7 @@ func dispatchReapCmd() *cobra.Command {
 // `--server`-started dispatch is reaped correctly with no flag).
 //
 // The WHOLE guard lives here rather than at the skill call site: the knob resolves
-// through the four-tier config cascade (env > system ~/.fab-kit/config.yaml > project >
+// through the four-tier config cascade (env > system ~/.config/fab-kit/config.yaml > project >
 // defaults), which only Go can read — a skill parsing fab/project/config.yaml
 // directly would miss the system layer, which is exactly where a machine-wide
 // `both`-scope preference lives. The skill wiring is therefore unconditional and

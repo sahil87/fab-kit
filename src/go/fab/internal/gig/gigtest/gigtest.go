@@ -220,13 +220,6 @@ func (f *Fake) WhoError(t testing.TB, role string, exit int, code, message strin
 	f.Raw(t, "who."+role, string(body)+"\n", "gig: "+message+"\n", exit)
 }
 
-// CLIShow answers `gig clis show <name> --json`.
-func (f *Fake) CLIShow(t testing.TB, name string, def gig.CLIDef) {
-	t.Helper()
-	body, _ := json.MarshalIndent(map[string]any{"schema": 1, "result": def, "warnings": []string{}}, "", "  ")
-	f.Raw(t, "clis."+name, string(body)+"\n", "", 0)
-}
-
 // Calls returns every recorded invocation in order.
 func (f *Fake) Calls(t testing.TB) []Call {
 	t.Helper()
