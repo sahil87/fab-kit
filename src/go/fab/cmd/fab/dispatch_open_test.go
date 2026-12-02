@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
@@ -165,10 +166,18 @@ func TestDispatchOpen_Integration(t *testing.T) {
 		t.Errorf("prompt file = %q, want the full prompt", string(promptData))
 	}
 	// And the pane got NEITHER the prompt body NOR a pointer: the launch grammar
-	// is composed verbatim, so the stand-in's $1 is empty.
-	captured, err := tmux("capture-pane", "-p", "-t", rec.Pane)
-	if err != nil {
-		t.Fatalf("capture pane: %v", err)
+	// is composed verbatim, so the stand-in's $1 is empty. The pane starts under
+	// `$SHELL -i -c`, which can take a moment on a cold runner, so wait (bounded)
+	// for the stand-in's `got:` line before judging what it received.
+	var captured string
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		captured, err = tmux("capture-pane", "-p", "-t", rec.Pane)
+		if err != nil {
+			t.Fatalf("capture pane: %v", err)
+		}
+		if strings.Contains(captured, "got:[") || time.Now().After(deadline) {
+			break
+		}
 	}
 	if !strings.Contains(captured, "got:[]") {
 		t.Errorf("pane captured %q, want an EMPTY positional — open must append nothing to interactive_command", captured)
