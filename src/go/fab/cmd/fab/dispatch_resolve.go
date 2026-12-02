@@ -16,7 +16,7 @@ import (
 // [--model <id>] [--effort <level>] [-o yaml]` — the one fab-owned query that
 // decides HOW a stage is dispatched. It is a pure query: no side effects, no
 // .fab-dispatch/ state, no change argument. Which CLI, model and effort play the
-// role is gig's answer (`gig who <role> --json`, echoed verbatim under `result`);
+// role is gig's answer (`gig who <role> --json`, whose schema-1 result keys fab echoes under `result`);
 // the rung — native, pane or headless — is fab's decision, made from dispatch.mode
 // and the capabilities gig reports for the CLI.
 //
@@ -35,7 +35,7 @@ func dispatchResolveCmd() *cobra.Command {
 			"review; ship → quick. Any other selector (the retired default, operator, doing,\n" +
 			"fast included) exits 2.\n\n" +
 			"-o yaml prints the structured document: selector, kind, role, result (gig's answer\n" +
-			"verbatim), model_alias (the native Agent-tool alias of a Claude model, else empty)\n" +
+			"the schema-1 keys fab knows), model_alias (the native Agent-tool alias of a Claude model, else empty)\n" +
 			"and dispatch (rung pane|headless, its command, and why selection descended). The\n" +
 			"dispatch key is ABSENT exactly when the native rung resolves. Without -o, one\n" +
 			"key: value line per field.\n\n" +
@@ -122,7 +122,9 @@ type dispatchResolution struct {
 	Dispatch   *dispatchRung `yaml:"dispatch,omitempty"`
 }
 
-// resultDoc is gig's `result` object, key for key as gig emits it.
+// resultDoc is gig's schema-1 `result` object, key for key as gig emits it. fab
+// re-projects the keys it knows (typed, so the output is byte-stable); a key a
+// later schema-1 revision of gig adds is not echoed until fab learns it.
 type resultDoc struct {
 	Role        string            `yaml:"role"`
 	Registered  bool              `yaml:"registered"`
@@ -149,7 +151,7 @@ type canDoc struct {
 	Native bool     `yaml:"native"`
 }
 
-// resultDocFrom projects gig's answer onto the verbatim `result` shape. Absent
+// resultDocFrom projects gig's answer onto the schema-1 `result` shape. Absent
 // lists and maps render as empty ones (gig emits [] and {}, never null).
 func resultDocFrom(a gig.Answer) resultDoc {
 	nonNil := func(s []string) []string {

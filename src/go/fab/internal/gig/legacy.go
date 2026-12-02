@@ -11,13 +11,6 @@ import (
 	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 )
 
-// RetiredConfigKeys are the top-level keys fab no longer reads: gig decides which
-// agent plays a role, so fab's agent.*, agent_presets and clis keys (and the
-// pre-2.31 spelling of the latter, providers) have no effect. `fab config upgrade`
-// deletes them (see internal/configupgrade); until then the only runtime effect of
-// having one is the notice below.
-var RetiredConfigKeys = []string{"agent", "agent_presets", "clis", "providers"}
-
 // retiredEnvPrefixes mark environment variables of the retired agent layer
 // (FAB_AGENT_PRESET, FAB_AGENT_WORKERS, FAB_AGENT_PROFILES_..., FAB_CLIS_...); the
 // underscore keeps the unrelated FAB_AGENTS (the `fab sync` target override) out.
@@ -48,7 +41,7 @@ func NoteLegacyConfig(w io.Writer, projectPath string) {
 		return
 	}
 	noticeOnce(w, "legacy", fmt.Sprintf(
-		"fab: agent.*, agent_presets and clis in %s are ignored — gig now chooses agents; use `gig preset` to set them, and `fab config upgrade` (or `/fab-setup migrations`) deletes the keys",
+		"fab: agent.*, agent_presets and clis in %s are ignored — gig now chooses agents; use `gig preset` to set them, and `fab config upgrade --all` (or `/fab-setup migrations`) deletes the keys",
 		joinWhere(where)))
 }
 
@@ -69,7 +62,7 @@ func readConfigMap(path string) map[string]any {
 // HasRetiredKey reports whether a decoded config layer carries a live retired key.
 // An empty value (`agent: {}`, `clis: null`) defines nothing and does not count.
 func HasRetiredKey(layer map[string]any) bool {
-	for _, key := range RetiredConfigKeys {
+	for _, key := range config.RetiredConfigKeys {
 		switch v := layer[key].(type) {
 		case nil:
 		case map[string]any:

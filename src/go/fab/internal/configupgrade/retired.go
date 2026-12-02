@@ -4,31 +4,30 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/atomicfile"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 )
 
-// retiredKeys are the live top-level keys fab no longer has: gig decides which
-// agent CLI, model and effort play a role, so `agent` (every agent.* child is
-// retired with it), `agent_presets`, `clis` and `providers` (the pre-2.31 spelling
-// of `clis`) are DELETED by every upgrade of a file — project, `--system` or
-// `--all` — rather than parked. The reason is the report line's explanation.
-// Order is the report order.
-var retiredKeys = []struct{ key, reason string }{
-	{"agent", "which agent plays a role is gig's decision now — see `gig preset`"},
-	{"agent_presets", "agent presets live in gig now — see `gig preset`"},
-	{"clis", "agent CLI definitions live in gig now — see `gig clis`"},
-	{"providers", "the pre-2.31 spelling of clis; agent CLI definitions live in gig now — see `gig clis`"},
+// retiredReasons explain, per key of the canonical list (config.RetiredConfigKeys:
+// agent — the whole block, every agent.* child is retired with it — agent_presets,
+// clis and the pre-2.31 providers), why an upgrade DELETES it rather than parks it:
+// gig owns agent choice now.
+var retiredReasons = map[string]string{
+	"agent":         "which agent plays a role is gig's decision now — see `gig preset`",
+	"agent_presets": "agent presets live in gig now — see `gig preset`",
+	"clis":          "agent CLI definitions live in gig now — see `gig clis`",
+	"providers":     "the pre-2.31 spelling of clis; agent CLI definitions live in gig now — see `gig clis`",
 }
 
 func retiredReason(key string) (string, bool) {
-	for _, r := range retiredKeys {
-		if r.key == key {
-			return r.reason, true
-		}
+	if !slices.Contains(config.RetiredConfigKeys, key) {
+		return "", false
 	}
-	return "", false
+	reason, ok := retiredReasons[key]
+	return reason, ok
 }
 
 // deleteRetiredKeys removes every live retired top-level key from the user-owned

@@ -64,17 +64,18 @@ func GigRoleNames() []string {
 }
 
 // GigRole resolves a `fab dispatch resolve` selector to the gig role it asks
-// for: one of gig's four shipped roles passes through as itself (kind "role");
-// a pipeline stage maps through the stage map (kind "stage"). Role names win, so
-// `review` — both a stage and a role, asking gig for the same role either way —
-// reports as a role. Anything else, including the retired fab role aliases
-// (default, operator, doing, fast), is not a selector: ok is false.
+// for: a pipeline stage maps through the stage map (kind "stage"); one of gig's
+// four shipped roles passes through as itself (kind "role"). A stage name wins,
+// so `review` — both a stage and a role, asking gig for the same role either
+// way — reports as the stage the pipeline skills typed. Anything else, including
+// the retired fab role aliases (default, operator, doing, fast), is not a
+// selector: ok is false.
 func GigRole(selector string) (role, kind string, ok bool) {
-	if gigRoleNames[selector] {
-		return selector, "role", true
-	}
 	if role, ok := gigStageRoles[selector]; ok {
 		return role, "stage", true
+	}
+	if gigRoleNames[selector] {
+		return selector, "role", true
 	}
 	return "", "", false
 }
