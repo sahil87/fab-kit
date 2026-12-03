@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,23 +32,25 @@ stage_metrics:
     intake: {started_at: "2026-12-03T16:26:26Z", driver: fab-new, iterations: 1, completed_at: "2026-12-03T16:34:07Z"}
     apply: {started_at: "2026-12-03T17:17:30Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-03T17:20:53Z"}
     review: {started_at: "2026-12-03T17:20:53Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-03T17:23:58Z"}
-    hydrate: {started_at: "2026-12-03T17:23:58Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-03T17:23:58Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T17:30:23Z"}
+    ship: {started_at: "2026-12-03T17:30:23Z", driver: fab-fff, iterations: 1}
 prs: []
 base_branch: main
 true_impact:
-    added: 843
-    deleted: 130
-    net: 713
+    added: 1008
+    deleted: 133
+    net: 875
     excluding:
-        added: 147
-        deleted: 129
-        net: 18
+        added: 298
+        deleted: 132
+        net: 166
     tests:
-        added: 117
+        added: 245
         deleted: 52
-        net: 65
-    computed_at: "2026-12-03T17:20:53Z"
-    computed_at_stage: apply
+        net: 193
+    computed_at: "2026-12-03T17:30:23Z"
+    computed_at_stage: hydrate
+summary: Record the creating skill in intake metrics and command history, quote ambiguous YAML drivers, and simplify pane open to required --cli with corrected help and three-key JSON.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-03T17:23:58Z
+last_updated: 2026-12-03T17:30:23Z

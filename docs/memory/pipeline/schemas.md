@@ -115,6 +115,10 @@ The YAML emitters (`fab preflight`, `fab impact`, `fab score`) already produce a
 2. **Validated** — transitions are enforced at runtime by the event commands; invalid transitions are rejected, never silently coerced
 3. **Tested over declared** (c5tr) — the schema lives where it cannot drift: `internal/status`/`internal/statusfile` plus their Go test suite. The declarative-artifact approach was retired after `workflow.yaml` proved unenforceable — nothing consumed it, so nothing noticed it describing a retired pipeline
 
+## `.status.yaml` Stage Driver Encoding
+
+`stage_metrics.<stage>.driver` is an optional string in the flow-style stage metrics map. `internal/statusfile.encodeStageDriver` writes identifiers such as `fab-new` and `git-pr` as plain scalars. A name is eligible for plain style if it matches `^[A-Za-z][A-Za-z0-9_-]*$` and is outside the case-insensitive reserved set `y`, `n`, `yes`, `no`, `on`, `off`, `true`, `false`, `null`. Other values are double-quoted, so names such as `on`, `123` and `0x10000000000000000` decode as strings in both YAML 1.1 and 1.2. An empty driver is omitted. See [change-lifecycle.md](/pipeline/change-lifecycle.md) § Status Tracking for the stage metrics lifecycle.
+
 ## `.status.yaml` Plan Block (qszh)
 
 Every `.status.yaml` SHALL contain a `plan:` block describing the apply-stage artifact (`plan.md`):
