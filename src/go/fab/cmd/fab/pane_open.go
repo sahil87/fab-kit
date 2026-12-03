@@ -31,8 +31,11 @@ func paneOpenCmd() *cobra.Command {
 			"--json emits a single {\"pane\",\"cli\",\"server\"} object instead of the text\n" +
 			"report (server is null for the default socket). Probe the pane with\n" +
 			"`fab pane ready`, then hand it a prompt with `fab pane deliver`.\n\n" +
-			"Exit codes: 0 spawned; 1 resolution/operational failure (gig's error, no\n" +
-			"start command in the CLI's gig definition); 3 tmux failure (unreachable server, failed spawn).",
+			"Exit codes\n" +
+			"  0  Spawned\n" +
+			"  1  Resolution or operational failure (gig error or missing start command)\n" +
+			"  2  Usage error\n" +
+			"  3  Tmux failure (unreachable server or failed spawn)",
 		Example: `  fab pane open --cli kimi
   fab pane open --cli claude --role quick -c /path/to/repo
   fab pane open --cli kimi --server work --json`,

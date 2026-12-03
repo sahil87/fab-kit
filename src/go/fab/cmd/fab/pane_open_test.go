@@ -66,6 +66,9 @@ func TestPaneOpenCmd(t *testing.T) {
 		if flag == nil {
 			t.Fatal("expected --cli flag to exist")
 		}
+		if strings.ContainsRune(flag.Usage, '`') {
+			t.Errorf("--cli flag usage contains a backtick: %q", flag.Usage)
+		}
 		if name, _ := pflag.UnquoteUsage(flag); name != "string" {
 			t.Errorf("--cli help placeholder = %q, want string", name)
 		}

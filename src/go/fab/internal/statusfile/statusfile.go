@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -788,7 +790,7 @@ func encodeStageMetrics(n *yaml.Node, metrics map[string]*StageMetric) {
 		if sm.Driver != "" {
 			valContent = append(valContent,
 				&yaml.Node{Kind: yaml.ScalarNode, Value: "driver"},
-				&yaml.Node{Kind: yaml.ScalarNode, Value: sm.Driver},
+				encodeStageDriver(sm.Driver),
 			)
 		}
 		if sm.Iterations > 0 {
@@ -809,6 +811,21 @@ func encodeStageMetrics(n *yaml.Node, metrics map[string]*StageMetric) {
 	}
 
 	n.Content = content
+}
+
+var plainStageDriver = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
+
+// encodeStageDriver quotes values that a YAML 1.1 or 1.2 reader could retype.
+func encodeStageDriver(driver string) *yaml.Node {
+	node := &yaml.Node{Kind: yaml.ScalarNode, Value: driver, Tag: "!!str", Style: yaml.DoubleQuotedStyle}
+	switch strings.ToLower(driver) {
+	case "y", "n", "yes", "no", "on", "off", "true", "false", "null":
+		return node
+	}
+	if plainStageDriver.MatchString(driver) {
+		node.Style = 0
+	}
+	return node
 }
 
 func formatFloat(f float64) string {

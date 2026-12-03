@@ -167,9 +167,9 @@ surface with no removal date and no known consumer.
 
 ### Phase 2: Core Implementation
 
-- [x] T002 `src/go/fab/cmd/fab/pane_open.go`: reword the `--cli` usage string to `CLI whose gig start command is spawned (required)` (no backquoted word). Add a regression test in `src/go/fab/cmd/fab/pane_open_test.go` asserting the `cli` flag's placeholder is `string` (via `pflag.UnquoteUsage` on the flag, or the rendered flag usages), not `start` <!-- R1 -->
-- [x] T003 Remove the provider alias: delete `src/go/fab/cmd/fab/cli_flag.go`; in `src/go/fab/cmd/fab/pane_open.go` register `--cli` with a plain `StringVar` and `cmd.MarkFlagRequired("cli")` (drop the `provider` variable, the hand-written required error and the comment explaining why `MarkFlagRequired` could not be used), drop the `Provider` field from `paneOpenJSON` and its assignment, and drop the "(plus a deprecated duplicate "provider" key for one minor release)" parenthesis from `Long`. Replace `src/go/fab/cmd/fab/pane_open_provider_alias_test.go` with tests that `--provider` is rejected as an unknown flag, that a missing `--cli` errors with `required flag(s) "cli" not set`, and that `--json` output decodes to exactly the keys `pane`, `cli`, `server` (reuse `runPaneCmd`, `paneOpenStubTmux`, `agentGigRepo`; fold into `pane_open_test.go` if that reads better and delete the alias test file) <!-- R2 --> <!-- R3 -->
-- [x] T004 `src/go/fab/internal/change/change.go` + `src/go/fab/cmd/fab/change.go`: add `--skill <name>` to `fab change new`; thread it into `change.New` so it replaces both `"fab-new"` literals (intake `status.Start` driver and `log.Command` cmd), with empty → a named default constant. Reword the `--log-args` flag description (it says "logman") to describe the text recorded with the command-log entry. Update the existing `New(…)` call sites in `src/go/fab/internal/change/change_test.go` and add the four cases of R4 (skill + log-args, default + log-args, skill without log-args, empty skill), asserting on `.history.jsonl` and `.status.yaml` `stage_metrics.intake.driver` <!-- R4 -->
+- [x] T002 `src/go/fab/cmd/fab/pane_open.go`: reword the `--cli` usage string to `CLI whose gig start command is spawned (required)` (no backquoted word). Add a regression test in `src/go/fab/cmd/fab/pane_open_test.go` asserting the `cli` flag's placeholder is `string` (via `pflag.UnquoteUsage` on the flag, or the rendered flag usages), not `start` <!-- R1 --> <!-- rework: cycle 1 — the placeholder test must also fail when ANY backquoted word is in the --cli usage: assert the raw flag.Usage contains no backtick, in addition to the rendered placeholder being `string` -->
+- [x] T003 Remove the provider alias: delete `src/go/fab/cmd/fab/cli_flag.go`; in `src/go/fab/cmd/fab/pane_open.go` register `--cli` with a plain `StringVar` and `cmd.MarkFlagRequired("cli")` (drop the `provider` variable, the hand-written required error and the comment explaining why `MarkFlagRequired` could not be used), drop the `Provider` field from `paneOpenJSON` and its assignment, and drop the "(plus a deprecated duplicate "provider" key for one minor release)" parenthesis from `Long`. Replace `src/go/fab/cmd/fab/pane_open_provider_alias_test.go` with tests that `--provider` is rejected as an unknown flag, that a missing `--cli` errors with `required flag(s) "cli" not set`, and that `--json` output decodes to exactly the keys `pane`, `cli`, `server` (reuse `runPaneCmd`, `paneOpenStubTmux`, `agentGigRepo`; fold into `pane_open_test.go` if that reads better and delete the alias test file) <!-- R2 --> <!-- R3 --> <!-- rework: cycle 2 — `MarkFlagRequired` makes a missing `--cli` (and the removed `--provider`) a usage error that exits 2, but the `fab pane open` Long help still lists only exit codes 0, 1 and 3: add exit 2 (usage error) to that help text, and to the exit-code statement in `src/kit/skills/_cli-fab-pane.md` § open if it enumerates them -->
+- [x] T004 `src/go/fab/internal/change/change.go` + `src/go/fab/cmd/fab/change.go`: add `--skill <name>` to `fab change new`; thread it into `change.New` so it replaces both `"fab-new"` literals (intake `status.Start` driver and `log.Command` cmd), with empty → a named default constant. Reword the `--log-args` flag description (it says "logman") to describe the text recorded with the command-log entry. Update the existing `New(…)` call sites in `src/go/fab/internal/change/change_test.go` and add the four cases of R4 (skill + log-args, default + log-args, skill without log-args, empty skill), asserting on `.history.jsonl` and `.status.yaml` `stage_metrics.intake.driver` <!-- R4 --> <!-- rework: cycle 1 — (a) a free-form skill name must survive as a string in .status.yaml: `--skill null` / `true` / `123` currently decode as YAML null/bool/int because the driver scalar in src/go/fab/internal/statusfile/statusfile.go has no explicit string tag; encode it as a YAML string (existing plain values such as `driver: fab-new` must stay byte-identical) and add a round-trip test with YAML-like names; (b) exercise `fab change new` through Cobra (in src/go/fab/cmd/fab/) with omitted, explicitly empty, and named --skill and assert the written .status.yaml driver and .history.jsonl cmd, so a wrong flag default or a dropped argument in cmd/fab/change.go is caught --> <!-- rework: cycle 2 — the `!!str` tag alone still writes YAML-1.1-ambiguous names plain: `--skill on` and `--skill 0x10000000000000000` are read back as a bool / an int by a YAML 1.1 reader (PyYAML safe_load). Write the driver double-quoted whenever it is not an obviously safe plain word, and plain otherwise so ordinary names (`fab-new`, `fab-fff`, `git-pr`) stay byte-identical; add an on-disk regression test that asserts the written bytes for ambiguous names (`on`, `yes`, `null`, `true`, `123`, `0x10000000000000000`, `1e3`, `~`) are quoted and for ordinary names are unchanged -->
 
 ### Phase 3: Integration & Edge Cases
 
@@ -192,45 +192,45 @@ surface with no removal date and no known consumer.
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `fab pane open --help` from a source-built binary shows `--cli string`, and a test pins the placeholder
-- [ ] A-002 R2: `fab pane open` registers no `--provider` flag; `cli_flag.go` is gone and nothing references `addCLIFlag`/`resolveCLIFlag`
-- [ ] A-003 R3: `paneOpenJSON` has no `Provider` field and the `Long` text describes `{"pane","cli","server"}` only
-- [ ] A-004 R4: `fab change new --skill <name>` exists, feeds both the intake driver and the logged command name, and defaults to `fab-new` through one named constant
-- [ ] A-005 R5: `_intake.md` Step 3 carries the `--skill` bullet and `fab-new.md`, `fab-draft.md`, `fab-proceed.md` each bind their own name
-- [ ] A-006 R6: `_cli-fab.md` documents `--skill` on the `new` row and `_cli-fab-pane.md` § fab pane open states the three-key JSON shape with no provider mention
-- [ ] A-007 R7: the five aggregate specs were swept and contain no statement contradicting the new behaviour
+- [x] A-001 R1: `fab pane open --help` from a source-built binary shows `--cli string`, and a test pins the placeholder
+- [x] A-002 R2: `fab pane open` registers no `--provider` flag; `cli_flag.go` is gone and nothing references `addCLIFlag`/`resolveCLIFlag`
+- [x] A-003 R3: `paneOpenJSON` has no `Provider` field and the `Long` text describes `{"pane","cli","server"}` only
+- [x] A-004 R4: `fab change new --skill <name>` exists, feeds both the intake driver and the logged command name, and defaults to `fab-new` through one named constant
+- [x] A-005 R5: `_intake.md` Step 3 carries the `--skill` bullet and `fab-new.md`, `fab-draft.md`, `fab-proceed.md` each bind their own name
+- [x] A-006 R6: `_cli-fab.md` documents `--skill` on the `new` row and `_cli-fab-pane.md` § fab pane open states the three-key JSON shape with no provider mention
+- [x] A-007 R7: the five aggregate specs were swept and contain no statement contradicting the new behaviour
 
 ### Behavioral Correctness
 
-- [ ] A-008 R4: with no `--skill`, `fab change new` records `fab-new` exactly as before (driver and command entry), pinned by a test
-- [ ] A-009 R2: a missing `--cli` still errors with `required flag(s) "cli" not set`
+- [x] A-008 R4: with no `--skill`, `fab change new` records `fab-new` exactly as before (driver and command entry), pinned by a test
+- [x] A-009 R2: a missing `--cli` still errors with `required flag(s) "cli" not set`
 
 ### Removal Verification
 
-- [ ] A-010 R2: `--provider` is rejected as an unknown flag, with no deprecation warning path left in the code; the alias test file is removed or replaced
-- [ ] A-011 R3: no `provider` key appears in `fab pane open --json` output, pinned by a test on the exact key set
-- [ ] A-012 R6: no file under `src/kit/**` or `src/go/fab/cmd/fab` says "one minor release" about the pane-open flag or key
+- [x] A-010 R2: `--provider` is rejected as an unknown flag, with no deprecation warning path left in the code; the alias test file is removed or replaced
+- [x] A-011 R3: no `provider` key appears in `fab pane open --json` output, pinned by a test on the exact key set
+- [x] A-012 R6: no file under `src/kit/**` or `src/go/fab/cmd/fab` says "one minor release" about the pane-open flag or key
 
 ### Scenario Coverage
 
-- [ ] A-013 R4: tests cover skill + log-args, default + log-args, skill without log-args (no entry logged, driver set), and empty skill
-- [ ] A-014 R1: the placeholder test fails if a backquoted word is reintroduced into the `--cli` usage string
+- [x] A-013 R4: tests cover skill + log-args, default + log-args, skill without log-args (no entry logged, driver set), and empty skill
+- [x] A-014 R1: the placeholder test fails if a backquoted word is reintroduced into the `--cli` usage string
 
 ### Edge Cases & Error Handling
 
-- [ ] A-015 R4: `--skill ""` behaves exactly as an omitted flag
-- [ ] A-016 R5: the `_intake.md` sentence that `{questioning-mode}` is the only behavioral fork is unchanged
+- [x] A-015 R4: `--skill ""` behaves exactly as an omitted flag
+- [x] A-016 R5: the `_intake.md` sentence that `{questioning-mode}` is the only behavioral fork is unchanged
 
 ### Code Quality
 
-- [ ] A-017 Pattern consistency: new Go code and tests follow the naming, helper usage and error style of the surrounding files (`runPaneCmd`, `paneOpenStubTmux`, the existing `change_test.go` fixtures)
-- [ ] A-018 No unnecessary duplication: existing test helpers and cobra's `MarkFlagRequired` are reused rather than re-implemented
-- [ ] A-019 No magic strings: the default skill name is one named constant
-- [ ] A-020 Canonical source only: no edit under `.agents/skills/` or `.claude/skills/`
-- [ ] A-021 CLI change ships reference + tests: every changed command signature is reflected in `_cli-fab.md` / `_cli-fab-pane.md` and covered by a test
-- [ ] A-022 Owner-or-pointer: the which-name-each-consumer-passes rule is stated once (`_intake.md`); call sites bind a value and do not restate the rule
-- [ ] A-023 No fab-kit-only citation: no `src/kit/**` edit cites `src/go/*`, `docs/memory/*`, `docs/specs/*` or `docs/site/*`; the citation guard test in `src/go/fab-kit/cmd/fab/` passes
-- [ ] A-024 Sibling sweep: the twin create-intake call sites (`fab-new` ↔ `fab-draft` ↔ `fab-proceed`) and the aggregate specs were swept up front
+- [x] A-017 Pattern consistency: new Go code and tests follow the naming, helper usage and error style of the surrounding files (`runPaneCmd`, `paneOpenStubTmux`, the existing `change_test.go` fixtures)
+- [x] A-018 No unnecessary duplication: existing test helpers and cobra's `MarkFlagRequired` are reused rather than re-implemented
+- [x] A-019 No magic strings: the default skill name is one named constant
+- [x] A-020 Canonical source only: no edit under `.agents/skills/` or `.claude/skills/`
+- [x] A-021 CLI change ships reference + tests: every changed command signature is reflected in `_cli-fab.md` / `_cli-fab-pane.md` and covered by a test
+- [x] A-022 Owner-or-pointer: the which-name-each-consumer-passes rule is stated once (`_intake.md`); call sites bind a value and do not restate the rule
+- [x] A-023 No fab-kit-only citation: no `src/kit/**` edit cites `src/go/*`, `docs/memory/*`, `docs/specs/*` or `docs/site/*`; the citation guard test in `src/go/fab-kit/cmd/fab/` passes
+- [x] A-024 Sibling sweep: the twin create-intake call sites (`fab-new` ↔ `fab-draft` ↔ `fab-proceed`) and the aggregate specs were swept up front
 
 ## Notes
 
@@ -238,7 +238,12 @@ surface with no removal date and no known consumer.
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
 - PR body must state: (1) `--provider` and the JSON `provider` key were **removed** (breaking for any external caller; none found) and why; (2) `/fab-adopt` still records `fab-new` and could pass `--skill fab-adopt` as a follow-up; (3) `fab-proceed.md` got a one-clause edit beyond the Brief's named files because a dispatched subagent cannot infer its dispatcher's name; (4) the `no interactive_command` reason string was left alone as the plan directs.
+- Hydrate (review cycle 1 should-fix): besides the three Affected Memory files, `docs/memory/pipeline/change-lifecycle.md` (the passage on command events, near line 132) and `docs/memory/pipeline/preflight.md` (near line 69) describe command events as coming only from a direct `fab log command` call; state that creation has its own writer — `fab change new --log-args` logs the first command event under the `--skill` name.
 - C1 runs in parallel and edits `_intake.md`, `fab-draft.md`, `fab-new.md`, `_cli-fab.md`, `_cli-fab-pane.md`; this change's edits to those files are line-local so the later of the two rebases cleanly.
+
+## Deletion Candidates
+
+- None. The change already removes the `--provider` helper, its dedicated tests, and the duplicate JSON field.
 
 ## Assumptions
 

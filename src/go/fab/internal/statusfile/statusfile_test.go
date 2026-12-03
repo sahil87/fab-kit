@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 const testYAML = `id: te1t
@@ -916,6 +918,62 @@ func TestSparseFile_StageMetricsAndPlanPersist(t *testing.T) {
 	sm, ok := reloaded.StageMetrics["apply"]
 	if !ok || sm.Iterations != 1 {
 		t.Errorf("stage_metrics dropped: %+v", reloaded.StageMetrics)
+	}
+}
+
+func TestStageMetricDriverRoundTrip(t *testing.T) {
+	for _, tc := range []struct {
+		driver string
+		scalar string
+	}{
+		{driver: "on", scalar: `"on"`},
+		{driver: "yes", scalar: `"yes"`},
+		{driver: "oFF", scalar: `"oFF"`},
+		{driver: "null", scalar: `"null"`},
+		{driver: "true", scalar: `"true"`},
+		{driver: "123", scalar: `"123"`},
+		{driver: "0x10000000000000000", scalar: `"0x10000000000000000"`},
+		{driver: "1e3", scalar: `"1e3"`},
+		{driver: "~", scalar: `"~"`},
+		{driver: "2026-12-03", scalar: `"2026-12-03"`},
+		{driver: "fab-new", scalar: "fab-new"},
+		{driver: "fab-fff", scalar: "fab-fff"},
+		{driver: "fab-continue", scalar: "fab-continue"},
+		{driver: "git-pr", scalar: "git-pr"},
+		{driver: "fab-draft", scalar: "fab-draft"},
+	} {
+		t.Run(tc.driver, func(t *testing.T) {
+			sf, path := loadSparse(t)
+			sf.StageMetrics["intake"] = &StageMetric{Driver: tc.driver}
+			if err := sf.Save(path); err != nil {
+				t.Fatalf("Save: %v", err)
+			}
+
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := "intake: {driver: " + tc.scalar + "}"; !strings.Contains(string(data), want) {
+				t.Errorf("saved status does not contain %q:\n%s", want, data)
+			}
+			var decoded struct {
+				StageMetrics map[string]map[string]any `yaml:"stage_metrics"`
+			}
+			if err := yaml.Unmarshal(data, &decoded); err != nil {
+				t.Fatal(err)
+			}
+			if got := decoded.StageMetrics["intake"]["driver"]; got != tc.driver {
+				t.Errorf("YAML driver = %v (%T), want string %q", got, got, tc.driver)
+			}
+
+			reloaded, err := Load(path)
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if metric := reloaded.StageMetrics["intake"]; metric == nil || metric.Driver != tc.driver {
+				t.Errorf("reloaded intake metric = %+v, want driver %q", metric, tc.driver)
+			}
+		})
 	}
 }
 
