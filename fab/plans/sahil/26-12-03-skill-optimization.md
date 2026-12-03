@@ -115,7 +115,7 @@ Target: roughly 700 KB → 450 KB of skill text, with a dispatched worker loadin
 | **G1** | Small Go fixes surfaced by the audit | — | C1, P1, P2 | S | — |
 | **L1** | Move dispatch machinery out of `_preamble.md` into a new `_dispatch` helper; fix helper declarations | C1 | — | M | — |
 | **L2** | Split `_generation.md` by consumer | L1 | — | S | — |
-| **L3** | Split `_cli-fab.md` by consumer (constitution amendment) | L1 | L2 | M | **user gate** |
+| **L3** | Split `_cli-fab.md` by consumer (constitution amendment, approved 2026-12-03) | L1 | L2 | M | — |
 | **O1** | Teach `/internal-skill-optimize` the signals this audit used | — | anything | S | — |
 | **S1** | Prose sweep: pipeline core | L2, O1 | — | M | — |
 | **S2** | Prose sweep: CLI references | L3, O1 | S3, S4 | L | — |
@@ -126,7 +126,7 @@ Target: roughly 700 KB → 450 KB of skill text, with a dispatched worker loadin
 | **B3** | `fab change archive`/`restore` print their own report | — | — | S | — |
 | **B4** | Rebase + lease push in the binary | B1 | — | M | **user gate** |
 | **B5** | Copilot review request in the binary | — | — | S | **user gate** |
-| **U1** | Bump `fab/.fab-version` to the release that ships P2 so this repo's own runs use the new pipeline | P2 released | — | XS | **user action** |
+| **U1** | Release fab-kit with P2, then `fab-kit upgrade-repo` in fab-kit (bumps `fab/.fab-version`) so this repo's own runs use the new pipeline | P2 merged | — | XS | **user action** |
 
 P1 and P2 come first because they are what the user asked for and they rewrite the same sections
 (`_preamble.md` § Worker Continuation, `_pipeline.md` § Auto-Rework Loop and Step 3) that L1 later
@@ -302,11 +302,12 @@ fab-adopt needs only from-diff. Split into three helpers (or point-of-use sectio
 whichever keeps the closed `helpers:` list smallest and say why). Update the allow-list,
 declarations, `fab-incognito`'s catalogue, and `docs/specs/skills.md`.
 
-### L3 — Split `_cli-fab.md` by consumer (user gate)
+### L3 — Split `_cli-fab.md` by consumer
 
-**Gate**: the constitution's Additional Constraints name `_cli-fab.md` (core) and `_cli-fab-pane.md`
-as the owners of command signatures. Stop and get the user's approval for an amendment (minor
-version bump; dated HTML comment like the existing ones) before apply.
+**Amendment approved by the user (2026-12-03).** The constitution's Additional Constraints name
+`_cli-fab.md` (core) and `_cli-fab-pane.md` as the owners of command signatures. Amend that
+constraint in this change to name the new files (minor version bump; dated HTML comment like the
+existing ones).
 
 - Proposed split: `_cli-fab.md` core (~18 KB: calling convention, exit codes, `<change>`, change,
   status, score, preflight, log, resolve, error messages) · `_cli-fab-docs.md` (~3 KB, docs-index)
@@ -322,8 +323,6 @@ version bump; dated HTML comment like the existing ones) before apply.
   skill does that).
 - Update `fab/project/code-quality.md` and `fab/project/code-review.md` restatements of the
   ownership rule.
-- If the user declines the amendment: keep one file per family, and change every pointer to
-  "grep for the `## fab <cmd>` heading and read that range". Smaller saving, no amendment.
 
 ### O1 — Teach `/internal-skill-optimize` the audit's signals
 
@@ -493,10 +492,11 @@ to resolve. Replaces `git-pr.md` 3a-ter/3b content (keep the step headings) and 
 probes both API surfaces, matches the login variants, requests, and swallows errors. Replaces
 `git-pr.md` 4b-bis.
 
-### U1 — Bump this repo's pinned fab (user)
+### U1 — Release and upgrade this repo (user)
 
-After the release containing P2: the user updates `fab/.fab-version` so fab-kit's own pipeline
-runs use review continuation and hydrate-in-apply. The operator reminds once.
+After P2 merges, the user releases fab-kit and runs `fab-kit upgrade-repo` in fab-kit, which
+bumps `fab/.fab-version`, so fab-kit's own pipeline runs use review continuation and
+hydrate-in-apply. The operator does not do this; it reminds the user once.
 
 ---
 
@@ -506,7 +506,6 @@ runs use review continuation and hydrate-in-apply. The operator reminds once.
 |---|---|
 | P2 | After hydrate reuses the apply pane: should the skill skip the apply reap, or should `reap` on the apply record report `already dead` and exit 0? Prefer whichever leaves `DecideReap` untouched |
 | L2 | Three helpers vs point-of-use section reads for `_generation` |
-| L3 | Constitution amendment for the `_cli-fab` split, or the grep-the-heading fallback |
 | G1 | Remove `--provider` now, or drop the "one minor release" wording |
 | B3 | Human report by default on a TTY, or only behind `--report` |
 | B4, B5 | Whether these mechanics belong in `fab` at all |
