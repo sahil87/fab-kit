@@ -906,7 +906,7 @@ User invokes /fab-archive [change-name | restore <name> [--switch]]
 ├─ Read: _preamble.md
 ├─ Archive: Bash: fab preflight → [hydrate not done] STOP → Bash: fab change archive <change> --report
 ├─ Restore: Bash: fab change restore <name> [--switch] --report (preflight + hydrate guard waived)
-└─ Print the command's `--report` output verbatim (a `✗` line = op done, exit non-zero)
+└─ Print the command's `--report` output verbatim, then Next: (non-zero exit = any report already printed + stderr, no Next:)
 ```
 
 **Tools**: Read (preamble), Bash (`fab preflight`, `fab change archive`, `fab change restore`, `fab change archive-list`).

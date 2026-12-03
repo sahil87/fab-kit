@@ -24,7 +24,7 @@ description: "Archive a completed change or restore an archived change — move 
 
 Archive a completed change after hydrate, or restore an archived change back to active. Archive mode delegates all mechanical operations (move, index, backlog, pointer) to `fab change archive`, restore mode to `fab change restore`; both commands print their own report (`--report`), which the skill shows as printed. Both modes are safe to re-run after interruption.
 
-> **Dirty-tree disclosure**: neither mode commits — every archive or restore leaves moved files and `fab/backlog.md` / `fab/changes/archive/index.md` edits uncommitted in the working tree for the caller to commit (e.g., via `/git-pr`), so "safe to re-run" covers fab state, not git state.
+> **Dirty-tree disclosure**: neither mode commits — an archive leaves moved files plus `fab/backlog.md` and `fab/changes/archive/index.md` edits, a restore leaves moved files plus the index edit, all uncommitted in the working tree for the caller to commit (e.g., via `/git-pr`), so "safe to re-run" covers fab state, not git state.
 
 ---
 

@@ -123,56 +123,60 @@ Re-archiving an already-archived change MUST print `already archived: {change}` 
 ### Phase 2: Core Implementation
 
 - [x] T001 Add `FormatArchiveReport` and `FormatRestoreReport` (with the unrecognised-value fallback and a `complete` switch for the closing line) to `src/go/fab/internal/archive/archive.go`, with table tests in `src/go/fab/internal/archive/archive_test.go` covering every row of R2/R3, the fallback and the closing line <!-- R2 -->
-- [x] T002 Wire `--report` into `changeArchiveCmd` and `changeRestoreCmd` in `src/go/fab/cmd/fab/archive.go` (YAML default untouched; closing line only on the nil-error path; soft-skip line unchanged), with command tests in `src/go/fab/cmd/fab/change_exec_test.go` for archive, soft skip, index-failure and restore with/without `--switch`; run both packages' tests <!-- R1 -->
+- [x] T002 Wire `--report` into `changeArchiveCmd` and `changeRestoreCmd` in `src/go/fab/cmd/fab/archive.go` (YAML default untouched; closing line only on the nil-error path; soft-skip line unchanged), with command tests in `src/go/fab/cmd/fab/change_exec_test.go` for archive, soft skip, index-failure and restore with/without `--switch`; run both packages' tests <!-- R1 --> <!-- rework: drop the redundant assertNoYAMLKeys helper (exact-output compares already cover it) -->
 
 ### Phase 4: Polish
 
 - [x] T003 [P] Update `src/kit/skills/_cli-fab.md` § fab change: `[--report]` in both usages and the reworded output paragraph <!-- R6 -->
-- [x] T004 [P] Rewrite `src/kit/skills/fab-archive.md`: `--report` in both commands, delete the two Step 2 tables, pass-through Output blocks, one-sentence dirty-tree disclosure, fix the stale Key Properties row, drop the two redundant restore error rows, update Contents <!-- R7 -->
-- [x] T005 [P] Update `docs/specs/skills.md` § `/fab-archive` and grep the other aggregate specs for stale "formats YAML" claims <!-- R8 -->
+- [x] T004 [P] Rewrite `src/kit/skills/fab-archive.md`: `--report` in both commands, delete the two Step 2 tables, pass-through Output blocks, one-sentence dirty-tree disclosure, fix the stale Key Properties row, drop the two redundant restore error rows, update Contents <!-- R7 --> <!-- rework: dirty-tree sentence must not claim restore edits fab/backlog.md -->
+- [x] T005 [P] Update `docs/specs/skills.md` § `/fab-archive` and grep the other aggregate specs for stale "formats YAML" claims <!-- R8 --> <!-- rework: spec flow line wrongly says every ✗ line means a non-zero exit -->
 
 ## Acceptance
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Both commands accept `--report`; `--help` lists it
-- [ ] A-002 R2: The archive report prints the header and the four lines with the exact strings of the R2 table
-- [ ] A-003 R3: The restore report prints the header and the three lines with the exact strings of the R3 table
-- [ ] A-004 R6: `_cli-fab.md` shows `[--report]` on both usages and states the report contract
-- [ ] A-005 R7: `fab-archive.md` calls both commands with `--report` and contains neither YAML-to-report table
-- [ ] A-006 R8: `docs/specs/skills.md` § `/fab-archive` describes the pass-through
+- [x] A-001 R1: Both commands accept `--report`; `--help` lists it
+- [x] A-002 R2: The archive report prints the header and the four lines with the exact strings of the R2 table
+- [x] A-003 R3: The restore report prints the header and the three lines with the exact strings of the R3 table
+- [x] A-004 R6: `_cli-fab.md` shows `[--report]` on both usages and states the report contract
+- [x] A-005 R7: `fab-archive.md` calls both commands with `--report` and contains neither YAML-to-report table
+- [x] A-006 R8: `docs/specs/skills.md` § `/fab-archive` describes the pass-through
 
 ### Behavioral Correctness
 
-- [ ] A-007 R1: Default (no-flag) stdout of both commands is unchanged — the pre-existing YAML tests pass unmodified
-- [ ] A-008 R7: The dirty-tree disclosure is a single sentence that still states uncommitted moves, backlog/index edits, no commit by the skill, caller commits
+- [x] A-007 R1: Default (no-flag) stdout of both commands is unchanged — the pre-existing YAML tests pass unmodified
+- [x] A-008 R7: The dirty-tree disclosure is a single sentence that still states uncommitted moves, backlog/index edits, no commit by the skill, caller commits
 
 ### Scenario Coverage
 
-- [ ] A-009 R2: A command-level test asserts the full-success archive report including `Archive complete.` and the absence of YAML keys
-- [ ] A-010 R3: Command-level tests cover `restore --report` and `restore --switch --report`
+- [x] A-009 R2: A command-level test asserts the full-success archive report including `Archive complete.` and the absence of YAML keys
+- [x] A-010 R3: Command-level tests cover `restore --report` and `restore --switch --report`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R4: With an unwritable index, `archive --report` prints the `✗` index line, omits `Archive complete.`, and returns an error (tested)
-- [ ] A-012 R5: `archive --report` on an already-archived change prints `already archived: …` and returns nil (tested)
-- [ ] A-013 R2: An unrecognised field value renders as the raw value (tested)
+- [x] A-011 R4: With an unwritable index, `archive --report` prints the `✗` index line, omits `Archive complete.`, and returns an error (tested)
+- [x] A-012 R5: `archive --report` on an already-archived change prints `already archived: …` and returns nil (tested)
+- [x] A-013 R2: An unrecognised field value renders as the raw value (tested)
 
 ### Code Quality
 
-- [ ] A-014 Pattern consistency: The new formatters sit beside and mirror `FormatArchiveYAML`/`FormatRestoreYAML`; the flag wiring follows the file's existing cobra style
-- [ ] A-015 No unnecessary duplication: The date bucket and change ID reuse `parseDateBucket` and `resolve.ExtractID`
-- [ ] A-016 No magic strings: Repeated glyphs/labels are named or table-driven rather than scattered literals
-- [ ] A-017 CLI reference + tests: The Go change ships tests and the `_cli-fab.md` update in the same change
-- [ ] A-018 Canonical source only: No edit under `.claude/skills/` or `.agents/skills/`
-- [ ] A-019 No fab-kit-only citations: The edited `src/kit/skills/*.md` cite no `src/go/*`, `docs/memory/*`, `docs/specs/*` or `docs/site/*` path
-- [ ] A-020 Owner-or-pointer: The report line strings are stated in exactly one place (the binary); skill and CLI reference do not restate them
+- [x] A-014 Pattern consistency: The new formatters sit beside and mirror `FormatArchiveYAML`/`FormatRestoreYAML`; the flag wiring follows the file's existing cobra style
+- [x] A-015 No unnecessary duplication: The date bucket and change ID reuse `parseDateBucket` and `resolve.ExtractID`
+- [x] A-016 No magic strings: Repeated glyphs/labels are named or table-driven rather than scattered literals
+- [x] A-017 CLI reference + tests: The Go change ships tests and the `_cli-fab.md` update in the same change
+- [x] A-018 Canonical source only: No edit under `.claude/skills/` or `.agents/skills/`
+- [x] A-019 No fab-kit-only citations: The edited `src/kit/skills/*.md` cite no `src/go/*`, `docs/memory/*`, `docs/specs/*` or `docs/site/*` path
+- [x] A-020 Owner-or-pointer: The report line strings are stated in exactly one place (the binary); skill and CLI reference do not restate them
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None. Rework removed `assertNoYAMLKeys`, and the command tests still compare the full report.
 
 ## Assumptions
 

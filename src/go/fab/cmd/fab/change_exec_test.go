@@ -162,19 +162,6 @@ func TestChangeArchiveCmd_IndexFailedPrintsYAMLAndErrors(t *testing.T) {
 
 // --- fab change archive --report ---
 
-// assertNoYAMLKeys fails when out carries any line of the structured YAML
-// block: --report replaces the YAML, it does not append to it.
-func assertNoYAMLKeys(t *testing.T, out string) {
-	t.Helper()
-	for _, key := range []string{"action:", "name:", "move:", "index:", "pointer:", "backlog:"} {
-		for _, line := range strings.Split(out, "\n") {
-			if strings.HasPrefix(line, key) {
-				t.Errorf("--report output must not carry YAML line %q:\n%s", line, out)
-			}
-		}
-	}
-}
-
 func TestChangeArchiveCmd_ReportPrintsHumanReport(t *testing.T) {
 	_, folder := setupChangeRepo(t)
 
@@ -193,7 +180,6 @@ func TestChangeArchiveCmd_ReportPrintsHumanReport(t *testing.T) {
 	if out != want {
 		t.Errorf("archive --report output mismatch.\n--- got ---\n%s\n--- want ---\n%s", out, want)
 	}
-	assertNoYAMLKeys(t, out)
 }
 
 // The soft-skip line is the same in both output modes.
@@ -287,7 +273,6 @@ func TestChangeRestoreCmd_ReportPrintsHumanReport(t *testing.T) {
 			if out != want {
 				t.Errorf("restore --report output mismatch.\n--- got ---\n%s\n--- want ---\n%s", out, want)
 			}
-			assertNoYAMLKeys(t, out)
 		})
 	}
 }
