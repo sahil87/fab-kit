@@ -16,7 +16,7 @@ fab does not choose agents. It maps a stage (or a selector typed by a user) to o
 |------|---------|
 | **gig role** | one of `session` (agents a user talks to; intake), `worker` (execution: apply, review-pr, hydrate), `review` (the author/critic split), `quick` (near-mechanical work; ship) |
 | **answer** | gig's `who <role> --json` result: `{role, registered, preset, cli, model, effort, command{start, run, prompt}, env, can{run, native, resume, effort}, skill_prefix}` plus `sources[]` and `warnings[]` |
-| **selector** | what `fab dispatch resolve` takes: a pipeline stage or one of gig's four shipped roles |
+| **selector** | what `fab dispatch resolve` takes: a pipeline stage or one of the four gig roles fab uses |
 | **depth (Tier 1 / Tier 2)** | the agents a user talks to vs. the agents pipeline stages dispatch to. A pane worker is still Tier 2: the defining property is "owes a result artifact and owns no transitions" ([dispatch.md](/runtime/dispatch.md)); ship/review-pr workers are the single carve-out, self-managing their stage's transitions |
 
 This file covers the gig client, the stage→role map, `fab dispatch resolve`, the dispatch ladder inputs, launch composition, the removed command stubs and the retired-key notice. The dispatch-seam wiring is [_shared/context-loading.md](/_shared/context-loading.md) § Per-Stage Model Resolution. `docs/specs/stage-models.md` is the human-curated design counterpart.
@@ -62,7 +62,7 @@ The stage→role map is Go policy (`internal/agent/gigroles.go`), not user-overr
 | `review` | `review` |
 | `ship` | `quick` |
 
-`session`, `worker`, `review` and `quick` are gig's four shipped roles and pass through as themselves. There are no aliases: `default`, `operator`, `doing` and `fast` are not selectors, and `hydrate` is a stage only, never a role. A Go-only drift guard pins the map against the stage tables in `docs/specs/stage-models.md`.
+`session`, `worker`, `review` and `quick` are the four gig roles fab uses and pass through as themselves. There are no aliases: `default`, `operator`, `doing` and `fast` are not selectors, and `hydrate` is a stage only, never a role. A Go-only drift guard pins the map against the stage tables in `docs/specs/stage-models.md`.
 
 ### Requirement: `fab dispatch resolve <stage|role>` — the one resolution query
 
