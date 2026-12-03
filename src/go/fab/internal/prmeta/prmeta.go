@@ -6,7 +6,7 @@
 // stops drifting between /git-pr invocations.
 //
 // Rendering is split into pure functions that take structured inputs and return
-// markdown (Render and its helpers), plus a Gather orchestrator that performs
+// markdown (Render and its helpers), plus a Gather coordinator that performs
 // the I/O (file reads, git/gh shelling). This mirrors internal/impact and
 // internal/score and keeps the byte-for-byte render contract unit-testable
 // without git/gh fixtures.

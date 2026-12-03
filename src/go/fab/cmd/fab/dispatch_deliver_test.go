@@ -345,7 +345,7 @@ func TestDispatchDeliver_PartialStashIsRestored(t *testing.T) {
 //
 // It pins the three observable outcomes of a successful delivery: the readiness
 // probe reports `ready`, the pointer reaches the pane, and the record flips to
-// delivered. Together they are what an orchestrator reads to know a worker
+// delivered. Together they are what a sequencer reads to know a worker
 // actually has its prompt — the thing the previous spawn-time argument could not
 // tell anyone.
 func TestDispatchDeliver_Integration(t *testing.T) {

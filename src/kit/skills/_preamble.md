@@ -21,7 +21,7 @@ metadata:
 - Common fab Commands
 - Next Steps Convention
 - Skill Invocation Protocol (pointer)
-- Subagent Dispatch (Orchestrator Skills)
+- Subagent Dispatch (Driver Skills)
 - SRAD Autonomy Framework (pointer)
 - Confidence Scoring
 
@@ -270,11 +270,11 @@ The `[AUTO-MODE]` prefix contract and `/fab-clarify`'s machine-readable Auto Mod
 
 ---
 
-## Subagent Dispatch (Orchestrator Skills)
+## Subagent Dispatch (Driver Skills)
 
-Orchestrator skills (`/fab-ff`, `/fab-fff`, and the prefix-step orchestrator `/fab-proceed`) invoke other skills as sub-operations — `/fab-ff`/`/fab-fff` run multi-stage pipelines; `/fab-proceed` runs prefix steps (`/fab-new`, `/fab-switch`, `/git-branch`) before delegating. To preserve the orchestrator's pipeline context, sub-skills are dispatched as **subagents** using the Agent tool (`subagent_type: "general-purpose"`) — never the Skill tool.
+Driver skills (`/fab-ff`, `/fab-fff`, and the prefix-step entry skill `/fab-proceed`) invoke other skills as sub-operations — `/fab-ff`/`/fab-fff` run multi-stage pipelines; `/fab-proceed` runs prefix steps (`/fab-new`, `/fab-switch`, `/git-branch`) before delegating. To preserve the sequencer's pipeline context, sub-skills are dispatched as **subagents** using the Agent tool (`subagent_type: "general-purpose"`) — never the Skill tool.
 
-**Why not the Skill tool?** The Skill tool expands the sub-skill's prompt into the orchestrator's execution context. After the sub-skill completes, the pipeline context is lost and execution halts. The Agent tool runs the sub-skill in a **separate context** and returns a structured result, keeping the pipeline intact.
+**Why not the Skill tool?** The Skill tool expands the sub-skill's prompt into the sequencer's execution context. After the sub-skill completes, the pipeline context is lost and execution halts. The Agent tool runs the sub-skill in a **separate context** and returns a structured result, keeping the pipeline intact.
 
 **Dispatch pattern** — each subagent prompt includes:
 
@@ -313,7 +313,7 @@ The structured output carries `selector`, `kind`, `role` (the gig role the stage
 
 | Profile half | Native Agent-tool seam | Empty value | Constraint |
 |--------------|------------------------|-------------|------------|
-| Model | Agent tool `model` parameter, using the YAML `model_alias` | Omit the parameter for an empty resolved model; inherit the orchestrator/session model. A non-empty model with no alias never resolves native: the resolver descends and `dispatch.reason` says why | The parameter accepts the Claude aliases `opus`/`sonnet`/`haiku`/`fable` |
+| Model | Agent tool `model` parameter, using the YAML `model_alias` | Omit the parameter for an empty resolved model; inherit the sequencer/session model. A non-empty model with no alias never resolves native: the resolver descends and `dispatch.reason` says why | The parameter accepts the Claude aliases `opus`/`sonnet`/`haiku`/`fable` |
 | Effort | Imperative prompt instruction, e.g. ``Operate at `high` reasoning effort for this task.`` | Omit the instruction | Advisory on the native arm because session effort dominates (GitHub #64033/#39220); binding only when `--effort` rides a composed CLI command |
 
 User-directed overrides are per invocation and ride the same single `fab dispatch resolve <stage> -o yaml` call (`--cli`, `--model` and `--effort` are forwarded to gig only when supplied):
@@ -330,17 +330,17 @@ Every post-intake stage uses this resolution before its dispatched sub-agent, in
 
 ### Worker Continuation (native and pane arms)
 
-An auto-rework-capable orchestrator MAY keep its **apply** worker alive across rework cycles instead of paying a cold start per cycle. A continued worker still holds the always-load layer, `intake.md`, `plan.md`, the affected memory, and the source files it just wrote — and, unlike a fresh worker, it also remembers what the reviewer already rejected. `_pipeline.md` § Auto-Rework Loop wires this; the mechanics live here.
+An auto-rework-capable driver MAY keep its **apply** worker alive across rework cycles instead of paying a cold start per cycle. A continued worker still holds the always-load layer, `intake.md`, `plan.md`, the affected memory, and the source files it just wrote — and, unlike a fresh worker, it also remembers what the reviewer already rejected. `_pipeline.md` § Auto-Rework Loop wires this; the mechanics live here.
 
 The two resumable arms differ only in **how the worker is reached** — a named in-context handle on the native arm, a still-live tmux pane on the pane arm — and share every rule that matters: apply-only scope, a mandatory fresh-dispatch fallback, profile fixity, and reviewer independence. The rules below are the **native** arm's; § Pane-arm continuation states the pane arm's one different mechanism.
 
-- **Naming.** When the native branch dispatches the **apply** stage from an auto-rework-capable orchestrator (`/fab-ff`, `/fab-fff`, and `/fab-adopt` as a partial consumer of that loop), the Agent call passes `name: "apply-{id}"`, where `{id}` is the 4-char change ID — e.g. `apply-tv3g`.
-- **Continuation.** A later rework cycle resumes that worker by sending the new instructions to `apply-{id}` (SendMessage) instead of spawning a fresh agent. The continuation prompt carries the **triaged findings** and the **rework action** the orchestrator chose, and instructs the worker to RE-READ from disk every artifact the orchestrator edited at that item — always plan.md — because its in-context copy predates those edits. It re-states the block contract: return results only, run no `fab status` **transition** command (`start`/`advance`/`finish`/`reset`/`fail`/`skip`), and end with the terminal `fab status refresh <change>`. It deliberately does **NOT** re-carry the standard subagent context files (§ Standard Subagent Context) — the worker already holds them, which is the entire point of continuing it.
+- **Naming.** When the native branch dispatches the **apply** stage from an auto-rework-capable driver (`/fab-ff`, `/fab-fff`, and `/fab-adopt` as a partial consumer of that loop), the Agent call passes `name: "apply-{id}"`, where `{id}` is the 4-char change ID — e.g. `apply-tv3g`.
+- **Continuation.** A later rework cycle resumes that worker by sending the new instructions to `apply-{id}` (SendMessage) instead of spawning a fresh agent. The continuation prompt carries the **triaged findings** and the **rework action** the sequencer chose, and instructs the worker to RE-READ from disk every artifact the sequencer edited at that item — always plan.md — because its in-context copy predates those edits. It re-states the block contract: return results only, run no `fab status` **transition** command (`start`/`advance`/`finish`/`reset`/`fail`/`skip`), and end with the terminal `fab status refresh <change>`. It deliberately does **NOT** re-carry the standard subagent context files (§ Standard Subagent Context) — the worker already holds them, which is the entire point of continuing it.
 - **Fallback rule (load-bearing).** Continuation is an **optimization, never a correctness dependency**. Reachability is established **by attempting the send** — there is no separate probe, and a send that fails or errors *is* the unreachable signal. Dispatch fresh — per the ordinary Stage Dispatch Procedure, including the full § Dispatch-Prompt Obligations — whenever the named worker is unreachable:
 
   | Unreachable because | Consequence |
   |---------------------|-------------|
-  | The orchestrator session was resumed or restarted (handles do not survive) | Fresh dispatch |
+  | The sequencer session was resumed or restarted (handles do not survive) | Fresh dispatch |
   | The harness has no named-agent / SendMessage capability | Fresh dispatch |
   | The send errors | Fresh dispatch |
   | The worker was never named (e.g. the stage went through the CLI adapter) | Fresh dispatch |
@@ -386,7 +386,7 @@ When `dispatch:` is present:
 
    At **done-read** the call needs no mode or config check: you are inside the `dispatch:`-present branch that just wrote this stage's record, so the record is there and the Go-side guard settles the rest (pane + `done` + `dispatch.reap_done`), reporting every no-op and exiting 0.
 
-   The **deferred apply reap is different, and is gated on the arm**: it fires at a moment the pipeline reaches on *every* arm, including the ones that wrote no `.fab-dispatch/` record at all. Run it **only when step 1's apply launch landed on pane** (equivalently: `.fab-dispatch/{4-char-change-id}/apply.yaml` exists and carries a `pane:` — the check for an orchestrator that lost that context). On the native arm — the shipped `dispatch.mode: native` default — apply never produced a record, and **a missing record is one of the two cases `fab dispatch reap` treats as a real error rather than a no-op** (`_cli-fab-pane.md` § reap owns the exit-code surface), so an ungated call would exit non-zero and the standing Failure rule would halt the pipeline right after every passing review. Within the pane arm the call stays unconditional and dumb as ever — no mode or config check, only the *when*.
+   The **deferred apply reap is different, and is gated on the arm**: it fires at a moment the pipeline reaches on *every* arm, including the ones that wrote no `.fab-dispatch/` record at all. Run it **only when step 1's apply launch landed on pane** (equivalently: `.fab-dispatch/{4-char-change-id}/apply.yaml` exists and carries a `pane:` — the check for a sequencer that lost that context). On the native arm — the shipped `dispatch.mode: native` default — apply never produced a record, and **a missing record is one of the two cases `fab dispatch reap` treats as a real error rather than a no-op** (`_cli-fab-pane.md` § reap owns the exit-code surface), so an ungated call would exit non-zero and the standing Failure rule would halt the pipeline right after every passing review. Within the pane arm the call stays unconditional and dumb as ever — no mode or config check, only the *when*.
 4. **Keep state after `done`.** `.fab-dispatch/` has no automatic GC: archive-time deletion and explicit `fab dispatch clean` are its cleanup paths. Reap is pane hygiene and removes no files; the record, result, prompt, and log survive, so a reaped dispatch still reads `done`.
 
 | State | Meaning | Action |
@@ -397,7 +397,7 @@ When `dispatch:` is present:
 | `failed (no-result)` | Clean exit without the required result; contract violation | Never treat as done and never restart; surface logs and escalate |
 | `orphaned` | Worker died without a recorded exit | Spend the one automatic restart if available, then re-arm `wait`; otherwise escalate |
 
-**Recovery policy — bounded, and the orchestrator's alone.** A restarted stage resumes from artifact checkpoints and the persisted `{stage}-prompt.md`; `fab dispatch restart` re-derives mode from the current environment.
+**Recovery policy — bounded, and the sequencer's alone.** A restarted stage resumes from artifact checkpoints and the persisted `{stage}-prompt.md`; `fab dispatch restart` re-derives mode from the current environment.
 
 | State/event | Automatic restart? | Budget |
 |-------------|--------------------|--------|
@@ -406,7 +406,7 @@ When `dispatch:` is present:
 | `failed (no-result)` | Never | Escalate; a contract violation needs eyes |
 | Parked/dead-ended `running` worker | Kill, then restart | Spend the same single restart |
 
-The budget is exactly ONE restart per stage dispatch, tracked only in THIS orchestrator's context: no disk counter or attempt history. After context loss, at worst one extra restart occurs.
+The budget is exactly ONE restart per stage dispatch, tracked only in THIS sequencer's context: no disk counter or attempt history. After context loss, at worst one extra restart occurs.
 
 On every timeout-return of `fab dispatch wait`, take a read-only peek (`fab dispatch logs <change> <stage> --tail 40` for headless; the pane command below for pane mode) and classify:
 
@@ -424,7 +424,7 @@ Escalation surfaces per-mode evidence, sends `rk notify` only behind the fail-si
 - Automatic mode passes no flag: `fab dispatch` re-resolves the configured `dispatch.mode` against current capabilities and environment. Force `--pane` or `--headless` on `restart` only for a one-shot override; the flags are mutually exclusive and forced prerequisites hard-error. `fab dispatch open` needs neither — it IS the pane entry, so pane is explicit there and a missing prerequisite hard-errors rather than descending. Automatic selection descends softly, never ascends, and surfaces `mode: <rung> (preferred)` or `mode: <rung> (descended: <reason>[; <reason>])`. Reasons are exactly `pane unavailable: no tmux`, `pane unavailable: tmux unreachable`, `pane unavailable: no interactive_command` (gig gave no `start` command), `native unavailable`, and `native unavailable: model has no native alias`; combinations preserve ladder order. If re-resolution lands on native, `fab dispatch` errors before writing state and tells the caller to re-run `fab dispatch resolve <stage> -o yaml` and use native dispatch when `dispatch:` is absent; if it lands on pane, `start` errors the same way and names `open`.
 - Pane mode reaches only `running` / `done` / `orphaned`; `failed` and `failed (no-result)` are unreachable without an exit-code channel. It inherits the same prompt, wait, recovery, and one-restart budget, and the same reap handling at the stage-aware moment step 3 fixes.
 - Pane output is tmux scrollback, not `{stage}.log`. Use `fab pane capture [-L <server>] <pane>` for peek/escalation — the socket rides `fab dispatch status <change> <stage> --json` (the `server` key) and the exact socket-included command is printed by `fab dispatch logs <change> <stage>`. A non-`ready` `fab dispatch ready` report carries the pane and its socket inline, so the gate needs no separate lookup.
-- Steering is contract-neutral: the worker still owes `{stage}-result.yaml` and terminal `fab status refresh <change>`, runs no transition command, and the orchestrator owns all transitions (ship/review-pr workers excepted — they self-manage their own stage's transitions; § Dispatch-Prompt Obligations). Pane placement, column/sibling mechanics, identities, fallbacks, and the `opened …` / `delivered …` output forms live only in `_cli-fab-pane.md` § fab dispatch.
+- Steering is contract-neutral: the worker still owes `{stage}-result.yaml` and terminal `fab status refresh <change>`, runs no transition command, and the sequencer owns all transitions (ship/review-pr workers excepted — they self-manage their own stage's transitions; § Dispatch-Prompt Obligations). Pane placement, column/sibling mechanics, identities, fallbacks, and the `opened …` / `delivered …` output forms live only in `_cli-fab-pane.md` § fab dispatch.
 
 #### The pane readiness gate
 
@@ -508,15 +508,15 @@ The gate **amortizes**: first-run walls are mostly workspace-scoped (trust is pe
    reason: "no PR found on this branch"
    ```
 
-   The **`status` vs `verdict` split is load-bearing**: a completed review with `verdict: fail` is dispatch-state `done` (result present) — the orchestrator then takes the normal review-fail path. Dispatch-state `failed` is reserved for worker/infrastructure failure. The review-pr **`status` vs `outcome` split mirrors it**: `outcome: failure` is dispatch-state `done` (result present), never dispatch-state `failed`; `outcome: no-reviews` is a successful no-op — `/git-pr-review` is a manual triage skill and never requests a review.
+   The **`status` vs `verdict` split is load-bearing**: a completed review with `verdict: fail` is dispatch-state `done` (result present) — the sequencer then takes the normal review-fail path. Dispatch-state `failed` is reserved for worker/infrastructure failure. The review-pr **`status` vs `outcome` split mirrors it**: `outcome: failure` is dispatch-state `done` (result present), never dispatch-state `failed`; `outcome: no-reviews` is a successful no-op — `/git-pr-review` is a manual triage skill and never requests a review.
 2. **Carry the standard subagent context files** — `fab/project/config.yaml`, `fab/project/constitution.md`, and (optional) `context.md` / `code-quality.md` / `code-review.md` (§ Standard Subagent Context). Already true for native prompts; the CLI prompt content MUST carry the same instruction — a worker on a fresh harness has no other awareness of project principles. **This obligation binds every *dispatch***; a **continuation** message to an already-running named worker carries obligations 1 and 3 only, because the worker already holds the context files (§ Worker Continuation).
 3. **End with a terminal `fab status refresh <change>` epilogue** (the worker substitutes the 4-char change ID it was dispatched with) so the worker recomputes state from artifacts after finishing (the 3a pull-based recompute). This is the sole `fab status` command a dispatched block runs — see the block-contract carve-out below.
 
 **Delivery mechanism varies; the obligations do not.** *How* the prompt reaches the worker is adapter-specific — the dispatched prompt itself (native), the command's **stdin** (headless CLI), or a **prompt file** plus a one-line **pointer** to it that `fab dispatch deliver` types into the interactive worker after `open` (pane). Compose the **dispatch** prompt content **identically in every case**: the pane worker that follows its pointer is reading the same block prompt, with the same three obligations above. Nothing about the prompt is written differently for the pane arm; only `fab dispatch` chooses how it is handed over. (A continuation message is not a dispatch — see obligation 2's carve-out.)
 
-**Block-contract carve-out.** The universal block-contract line the dispatch sites carry — "do NOT run `fab status` commands; return results only" — is refined to prohibit `fab status` **transition** commands (`start`/`advance`/`finish`/`reset`/`fail`/`skip`) while **REQUIRING** the terminal `fab status refresh <change>`: refresh is a pull-based recompute, not a transition, so it does not violate the invariant that **the orchestrator (sequencer) owns all transitions**. Every adapter's block prompt carries this carve-out — including a pane dispatch, where a user may converse with the worker mid-stage: **steering is contract-neutral**, so a steered worker still owes its result file and its terminal refresh, and still never runs a transition command.
+**Block-contract carve-out.** The universal block-contract line the dispatch sites carry — "do NOT run `fab status` commands; return results only" — is refined to prohibit `fab status` **transition** commands (`start`/`advance`/`finish`/`reset`/`fail`/`skip`) while **REQUIRING** the terminal `fab status refresh <change>`: refresh is a pull-based recompute, not a transition, so it does not violate the invariant that **the sequencer owns all transitions**. Every adapter's block prompt carries this carve-out — including a pane dispatch, where a user may converse with the worker mid-stage: **steering is contract-neutral**, so a steered worker still owes its result file and its terminal refresh, and still never runs a transition command.
 
-**Self-managing stages (ship/review-pr).** Dispatched **ship** and **review-pr** workers (`/fab-fff` Step 4, `/fab-continue`'s ship/review-pr rows) are exempt from the transition prohibition above: they self-manage their **own** stage's `fab status` start/finish/fail exactly as the standalone `/git-pr` / `/git-pr-review` skills do, on every adapter — their prompts carry obligations 1–3 but NOT the prohibition. The orchestrator still owns sequencing and never runs a transition for a stage whose worker owns it; the dispatching rows' only-if-still-active guards are the reconciliation seam. Steering stays contract-neutral for these workers too — a steered ship/review-pr pane worker still owes its result file and terminal refresh.
+**Self-managing stages (ship/review-pr).** Dispatched **ship** and **review-pr** workers (`/fab-fff` Step 4, `/fab-continue`'s ship/review-pr rows) are exempt from the transition prohibition above: they self-manage their **own** stage's `fab status` start/finish/fail exactly as the standalone `/git-pr` / `/git-pr-review` skills do, on every adapter — their prompts carry obligations 1–3 but NOT the prohibition. The sequencer still owns sequencing and never runs a transition for a stage whose worker owns it; the dispatching rows' only-if-still-active guards are the reconciliation seam. Steering stays contract-neutral for these workers too — a steered ship/review-pr pane worker still owes its result file and terminal refresh.
 
 ---
 

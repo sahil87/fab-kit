@@ -36,7 +36,7 @@ func dispatchReadyCmd() *cobra.Command {
 			"           a blank/changing screen — wait and re-probe\n" +
 			"  parked   no echo on a stable screen — a dialog, survey, login wall, or wedged\n" +
 			"           process is holding the input; the snippet below shows what\n\n" +
-			"Deciding what a parked screen wants is the orchestrator's judgment, which is\n" +
+			"Deciding what a parked screen wants is the sequencer's judgment, which is\n" +
 			"why every non-ready report carries the pane, its socket, and a capture snippet\n" +
 			"(fab's own capture on both arms). All three answers exit 0 — the report string\n" +
 			"is the sole discriminator, as with\n" +

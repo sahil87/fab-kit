@@ -237,7 +237,7 @@ func classifyDocsRoot(repo string, root config.DocsIndexRoot, targets []memoryin
 
 // remediationPointer is the remediation pointer appended to the tier-2 human
 // report — the refuse-before-regen escape hatch for a pre-fab-kit tree. It
-// names /docs-reorg-memory, the orchestrator that handles all three tier-2
+// names /docs-reorg-memory, the coordinating skill that handles all three tier-2
 // categories: it relocates removal-history (tombstone) rows itself and
 // dispatches /docs-hydrate-memory backfill mode for description: frontmatter
 // (backfill alone does NOT relocate tombstones — that is reorg's job).

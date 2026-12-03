@@ -50,9 +50,9 @@ post-intake stage is executed by **dispatching a worker** in a fresh context tha
 result (see [`stage-models.md`](stage-models.md) § Why this is possible now, and `_preamble.md`
 § Subagent Dispatch) — except a **continued** native apply worker, which is deliberately *not* fresh
 (§ 1), and the `/fab-ff`/`/fab-fff` **light lane**, whose non-review stages run inline in the
-orchestrator's context with no dispatch at all (`_pipeline.md` § Light Lane). Historically there was one way to dispatch a worker — the Claude Code **Agent
-tool** (an in-harness sub-agent). Cross-harness dispatch (e.g. a codex orchestrator running `apply` on
-claude, or a claude orchestrator handing a stage to codex) added a second: a **detached CLI process**
+sequencer's context with no dispatch at all (`_pipeline.md` § Light Lane). Historically there was one way to dispatch a worker — the Claude Code **Agent
+tool** (an in-harness sub-agent). Cross-harness dispatch (e.g. a codex sequencer running `apply` on
+claude, or a claude sequencer handing a stage to codex) added a second: a **detached CLI process**
 observed via files. A third recovers what that detached process cannot offer — **watch and steer**: an
 **interactive worker in a tmux pane**, observed via the same result file. This spec catalogs all three
 **adapters** and fixes the **protocol** they share.
@@ -76,7 +76,7 @@ for the role) is **CLI-neutral and adapter-independent** — see
 Adapters 2 and 3 are two **modes of the same command family** (`fab dispatch`), sharing its resolution,
 `.fab-dispatch/{id}/` state directory, refuse-if-running concurrency, and the status/kill/reap/clean
 surfaces — plus the `restart` recovery verb, which relaunches either mode from the persisted prompt and
-re-derives its mode from the current environment (see § Recovery is orchestrator policy over these states). `logs` is the one verb that is **not** shared: it reads the headless wrapper's redirected
+re-derives its mode from the current environment (see § Recovery is sequencer policy over these states). `logs` is the one verb that is **not** shared: it reads the headless wrapper's redirected
 stream, so against a pane record it refuses and names the pane-mode equivalent, `fab pane capture
 <pane>` (carrying the recorded socket as `-L <server>` when there is one). They differ in which of the
 CLI's two gig commands they compose — `run`
@@ -85,24 +85,24 @@ merged and **never fall back to each other in either direction**.
 
 ### 1. Native Agent-tool adapter (in-harness)
 
-Today's path: the orchestrator spawns a sub-agent via the Claude Code **Agent tool**. Per
+Today's path: the sequencer spawns a sub-agent via the Claude Code **Agent tool**. Per
 [`stage-models.md`](stage-models.md) § Harness-adapter boundary, the resolved profile rides two seams —
 the **model** on the Agent tool's `model` parameter (the YAML `model_alias`), and the **effort** from
 the YAML `effort` key as an imperative instruction in the dispatched prompt (the Agent tool has
 no effort parameter). The worker runs in-process; its result is the sub-agent's returned message. The
-orchestrator observes the five states (below) **structurally** — it holds the sub-agent handle, so
+sequencer observes the five states (below) **structurally** — it holds the sub-agent handle, so
 "running/done/failed" are direct properties of the Agent-tool call.
 
 **Worker continuation is a native-adapter-only capability** (amendment, `260808-tv3g`). Because the
-handle lives entirely in the orchestrator's own context, the native adapter can *keep* a worker rather
-than re-dispatch it: an auto-rework-capable orchestrator names its **apply** worker `apply-{id}` at
+handle lives entirely in the sequencer's own context, the native adapter can *keep* a worker rather
+than re-dispatch it: an auto-rework-capable sequencer names its **apply** worker `apply-{id}` at
 dispatch and, on a later rework cycle, sends the triaged findings and chosen rework action to that name
 instead of paying a cold start, and instructs the worker to RE-READ from disk every artifact the
-orchestrator edited at that item — always plan.md — because its in-context copy predates those edits.
+sequencer edited at that item — always plan.md — because its in-context copy predates those edits.
 The continued worker is bound by the **same** dispatch-prompt obligations as a fresh one (result,
 block-contract carve-out, terminal `fab status refresh <change>`); only the standard **context files** are not
 re-carried, because the worker still holds them. **Continuation is an optimization with a mandatory
-fallback**: an unreachable handle — the orchestrator session was resumed or restarted, the harness has
+fallback**: an unreachable handle — the sequencer session was resumed or restarted, the harness has
 no named-agent/message capability, the send errors, or the worker was never named — falls back to an
 ordinary fresh dispatch carrying the full obligations, so no protocol guarantee is conditioned on a
 session surviving. A resumed worker also keeps its first-dispatch `{model, effort}`: resolution runs
@@ -118,7 +118,7 @@ dispatch fresh. `_preamble.md` § Worker Continuation owns the mechanics.
 - **Interactive pane (adapter 3) IS resumable** (amendment, `260809-3oz7`). A pane worker never exits on
   completion — it sits at its prompt — so the worker the native adapter keeps in memory is, here, simply
   still on screen. Resume is therefore the **same verified delivery step pointed at a different prompt**:
-  the orchestrator writes a continuation prompt under `.fab-dispatch/{id}/` and runs
+  the sequencer writes a continuation prompt under `.fab-dispatch/{id}/` and runs
   `fab dispatch deliver <change> <stage> --prompt-file <path>`. Every rule tv3g fixed for the native arm
   carries over unchanged — **apply-only scope** (review workers are never resumed, reviewer independence
   intact), the **mandatory fresh-dispatch fallback** (a failed delivery re-runs open → gate → deliver, so
@@ -138,8 +138,8 @@ launched and observed via `fab dispatch` (see [`_cli-fab-pane.md`](../../src/kit
 stage on a CI box, a remote host, or a different agent CLI. `fab dispatch start` launches the resolved
 gig's `run` command detached via `sh -c '${SHELL:-/bin/sh} -i -c '\''<cmd>'\'' < prompt > log 2>&1; echo $? > exit'` (`--timeout` prefixes `timeout -s HUP N`) launched with
 `setsid` semantics (the shell is the supervisor — no Go process remains, so the dispatch survives the
-orchestrator dying), tracks it
-under `.fab-dispatch/{id}/`, and the orchestrator observes all five states **via `fab dispatch status` /
+sequencer dying), tracks it
+under `.fab-dispatch/{id}/`, and the sequencer observes all five states **via `fab dispatch status` /
 `fab dispatch wait`** (derived from on-disk signals plus a pid liveness probe) rather than a held handle.
 POSIX-only in v1.
 
@@ -242,7 +242,7 @@ Mechanics, all fixed by this spec:
     title set is likewise **non-fatal** (stderr warning at most): the pane ID is the identity.
   - **New window** (otherwise) — `tmux new-window -n fab-{id}-{stage} -c <dir> "<composed-cmd>"`. This
     is the **fallback**, reached when the dispatcher has no pane of its own to split (`$TMUX_PANE` unset
-    — a headless orchestrator running `open`) or when `--server <name>` targets a socket on which the
+    — a headless sequencer running `open`) or when `--server <name>` targets a socket on which the
     caller's own pane id is meaningless (pane ids are server-global, not global).
 
   This realizes the **two-tier tmux hierarchy**: an operator opens worktree agents as **windows**, and
@@ -284,7 +284,7 @@ Mechanics, all fixed by this spec:
   gig's `start` command at all. The boot race the old rationale avoided is now handled explicitly, by the
   readiness gate below and the retry above.
 - **The readiness gate stands between `open` and `deliver`, and it is MECHANICAL in the runtime and
-  JUDGMENT in the orchestrator.** `fab dispatch ready` first checks who owns the pane: while the
+  JUDGMENT in the sequencer.** `fab dispatch ready` first checks who owns the pane: while the
   pane's foreground command (`#{pane_current_command}`) is still a shell, the CLI binary has not
   taken the tty, and a cooked-mode shell echoes typed characters by itself — so the gate MUST report
   `booting` and MUST type NOTHING, because the sentinel would echo for a reason that has nothing to do
@@ -309,7 +309,7 @@ Mechanics, all fixed by this spec:
   treadmill, and a half-matched pattern pressing Enter into an unknown screen is worse than stalling —
   and MUST answer nothing themselves. Every non-`ready` report MUST carry the pane, its socket, and a
   capture snippet (fab's own capture on BOTH arms — rk's stderr formatting is not contract), because
-  deciding what a parked screen wants belongs to the orchestrator. All three
+  deciding what a parked screen wants belongs to the sequencer. All three
   classifications are a successful observation (the `wait`-timeout precedent); non-zero exit is
   reserved for real errors. The gate's budget, escalation classes, and login-wall rule are skill-side
   policy in `_preamble.md` § CLI-Adapter Dispatch, exactly as the recovery policy is.
@@ -354,22 +354,22 @@ Mechanics, all fixed by this spec:
 - **No timeout**: `--timeout` is enforced by the headless `sh -c` wrapper (`timeout -s HUP`), which pane
   mode never constructs, so no pane entry accepts one — `open` does not register the flag at all, and on
   `restart` the pair remains a usage error rather than a silently unenforced bound.
-- **The done worker's lifecycle ends in an OPTIONAL, orchestrator-invoked reap.** A pane worker never
+- **The done worker's lifecycle ends in an OPTIONAL, sequencer-invoked reap.** A pane worker never
   exits on completion — it writes its result file and sits at its prompt, deliberately, so it stays
   steerable — so across a multi-stage pipeline the carved worker column accumulates finished panes that
   hold their space indefinitely, shrinking the panes the user actually watches with every completed
   stage. The adapter therefore permits a **`fab dispatch reap <change> <stage>`** at a deterministic
   moment the protocol already has. That moment is **stage-aware**: for every stage except **apply** it is
-  immediately after the orchestrator reads a `done` result, while the **apply** pane MUST survive its own
+  immediately after the sequencer reads a `done` result, while the **apply** pane MUST survive its own
   `done` — it is the resume target across rework cycles — and is reaped when **review passes**, or when
   the pipeline stops or escalates past apply for good. Reap MUST act only when the record is pane-mode
   **and** the derived state is `done` **and**
   the `dispatch.reap_done` policy (default *true*) allows it; every other case MUST be a reported no-op,
   never an error. It MUST NOT be reachable from any non-`done` state — that separates it from `kill`,
-  the recovery verb (§ Recovery is orchestrator policy over these states) — and it MUST remove **no**
+  the recovery verb (§ Recovery is sequencer policy over these states) — and it MUST remove **no**
   `.fab-dispatch/` state (§ Cleanup). Reap is **shape-blind** like every other pane-ID-keyed operation,
   and it changes **no state**: result presence still wins over pane liveness, so a reaped dispatch
-  reports `done` for good. **Invoking it is the orchestrator's choice, not the adapter's obligation** —
+  reports `done` for good. **Invoking it is the sequencer's choice, not the adapter's obligation** —
   the skill-side wiring is `_preamble.md` § CLI-Adapter Dispatch step 3.
 
 ---
@@ -377,7 +377,7 @@ Mechanics, all fixed by this spec:
 ## The dispatch protocol (shared by all three adapters)
 
 The protocol is what makes an adapter interchangeable: whichever adapter launches the worker, the
-**outcome contract** is identical. It has an orchestrator-side half and a worker-side half; the
+**outcome contract** is identical. It has a sequencer-side half and a worker-side half; the
 worker-side half (dispatch-prompt obligations) is **implemented by 3d**, but its rules are designed here — the deployed rule text lives in `_preamble.md` § Dispatch-Prompt Obligations (the deployed owner).
 
 ### Dispatch-prompt obligations (the worker-side half — 3d implements)
@@ -412,10 +412,10 @@ directly. A **continuation** message is not a dispatch and carries obligations 1
 obligation 2's carve-out above.
 
 **Self-managing stages (ship/review-pr).** The block-contract transition prohibition — a dispatched
-worker runs no `fab status` transition command; the orchestrator owns every transition — is scoped to
+worker runs no `fab status` transition command; the sequencer owns every transition — is scoped to
 the `/fab-continue`-behavior workers (apply, review, hydrate). Dispatched **ship** and **review-pr**
 workers self-manage their **own** stage's `fab status` start/finish/fail on every adapter, exactly as
-the standalone `/git-pr` / `/git-pr-review` skills do; the orchestrator owns sequencing and never runs
+the standalone `/git-pr` / `/git-pr-review` skills do; the sequencer owns sequencing and never runs
 a transition for a stage whose worker owns it (the dispatching rows' only-if-still-active guards are
 the reconciliation seam). Obligations 1–3 bind these workers unchanged.
 
@@ -439,7 +439,7 @@ handle), the headless mode via `fab dispatch status` (pid liveness + `{stage}.ex
 **`done` requires the result file** on every adapter. On the exit-code-bearing adapters a clean exit is
 necessary but **not sufficient**: `failed (no-result)` is the state that distinguishes a well-behaved
 success from a worker that exited 0 without honoring the result obligation above. This is the crux the
-protocol exists to make observable — an orchestrator must never mistake a resultless clean exit for a
+protocol exists to make observable — a sequencer must never mistake a resultless clean exit for a
 completed stage.
 
 **On the pane mode the two exit-code-derived states are UNREACHABLE**, and that is a property of the
@@ -454,7 +454,7 @@ worker collapses into `orphaned`. Consequently the pane mode's derivation is:
 | result absent, pane dead (or the tmux server gone) | `orphaned` |
 
 **Result presence WINS over pane liveness** — a worker that produced its result and is still sitting at
-its prompt reads `done`, not `running`. A liveness-first rule would never terminate. An orchestrator
+its prompt reads `done`, not `running`. A liveness-first rule would never terminate. A sequencer
 consuming a pane dispatch therefore handles three states and never waits for the other two; nothing else
 about the observation contract changes (the blocking `fab dispatch wait` below, `done` ⇒ read the result
 file, a review `verdict: fail` inside a `done` result is still a review outcome rather than a dispatch
@@ -462,21 +462,21 @@ failure).
 
 ### Observation is a blocking wait, not a poll loop
 
-**How** an orchestrator learns a dispatch's state is fixed here; **what** it does about a non-`done` one is
+**How** a sequencer learns a dispatch's state is fixed here; **what** it does about a non-`done` one is
 policy (next section). The two `fab dispatch` adapters expose one observation surface in two shapes over a
 single derivation:
 
 | Verb | Shape | Use |
 |------|-------|-----|
 | `fab dispatch status <change> <stage>` | one-shot probe, returns immediately | spot checks, `--json` consumers, refuse-if-running explanations |
-| `fab dispatch wait <change> <stage> [--timeout <secs>]` | **blocks** until the state leaves `running` | the observation an orchestrator waiting on a stage performs |
+| `fab dispatch wait <change> <stage> [--timeout <secs>]` | **blocks** until the state leaves `running` | the observation a sequencer waiting on a stage performs |
 
 `wait` re-derives state through the **same** loader and the same per-mode derivation `status` uses, on an
 internal sub-poll tick, so the two verbs cannot disagree by construction. It is not a filesystem watcher: a
 watcher can see a result file appear but cannot see a worker *die*, and `orphaned` is derived from pid or
 pane liveness — a periodic probe is needed regardless.
 
-An orchestrator SHOULD observe with `wait`, **not** by looping `status` behind a sleep. On an in-harness
+A sequencer SHOULD observe with `wait`, **not** by looping `status` behind a sleep. On an in-harness
 agent every poll is a full model turn, so a long stage costs hundreds of turns establishing that nothing
 happened — the exact cost the CLI adapters exist to avoid paying, since they carry no in-harness completion
 signal of their own. A blocking `wait` collapses those turns into one wake-up at the moment something
@@ -501,23 +501,23 @@ existing five states are observed. The `--timeout` on `start`/`restart` is unrel
 kills) the **worker**; `wait --timeout` bounds only the **observer** and has no side effect on the dispatch
 at all.
 
-### Recovery is orchestrator policy over these states, not new protocol
+### Recovery is sequencer policy over these states, not new protocol
 
-An adapter reports a state; deciding what to *do* about a non-`done` one is the orchestrator's. This
+An adapter reports a state; deciding what to *do* about a non-`done` one is the sequencer's. This
 matters because the two `fab dispatch` adapters have no in-harness supervision: a native sub-agent is
 retried on 5xx and its death is reported by the harness, while a CLI or pane worker that exhausts its
 CLI's internal retry simply stops, and one wedged at an error banner reads `running` forever.
 
 The protocol therefore fixes **nothing new** here — no state is added, renamed, or re-tabled; the
 result-file contract and the dispatch-prompt obligations are untouched — and instead names what an
-orchestrator MAY and MUST NOT do over the existing states:
+sequencer MAY and MUST NOT do over the existing states:
 
 - **Restart is the recovery verb, and it is bounded.** A stage dispatch carries no irreplaceable
   conversational state (fab checkpoints stage state into artifacts, so a relaunched worker resumes from
   the last completed task), which makes relaunch-from-the-persisted-prompt cheap and deterministic —
-  `fab dispatch restart <change> <stage>`. An orchestrator SHOULD spend at most **one** automatic restart
+  `fab dispatch restart <change> <stage>`. A sequencer SHOULD spend at most **one** automatic restart
   per stage dispatch and MUST escalate rather than loop: an unbounded restart against a CLI that is
-  5xx-ing platform-wide only burns tokens. The budget is the orchestrator's own bookkeeping — **the
+  5xx-ing platform-wide only burns tokens. The budget is the sequencer's own bookkeeping — **the
   protocol defines no on-disk attempt counter or history**, and `restart` is a fresh attempt under the
   same last-attempt-only overwrite semantics as `start`, so nothing distinguishes it in the state dir.
 - **A restart re-derives its launch mode from the current environment.** The prior attempt's adapter is
@@ -527,11 +527,11 @@ orchestrator MAY and MUST NOT do over the existing states:
 - **`orphaned` is the recoverable state; `failed (no-result)` is not.** `orphaned` means no exit code was
   ever recorded (death by reboot / `kill -9` / crash / a killed pane) and is transient by nature.
   `failed` carries a real exit code and is usually deterministic, so it MUST NOT be restarted by rule —
-  an orchestrator MAY judge an individual failure transient from its evidence. `failed (no-result)` is a
+  a sequencer MAY judge an individual failure transient from its evidence. `failed (no-result)` is a
   **contract violation** and MUST always escalate to a human: retrying a worker that ignores the result
   obligation cannot fix it.
 - **The pipeline's verbs against a WORKER are read-only-peek, kill, restart, notify, stop, reap — never
-  input injection.** An orchestrator MAY read a worker's evidence (`fab dispatch logs` headless /
+  input injection.** A sequencer MAY read a worker's evidence (`fab dispatch logs` headless /
   `fab pane capture` pane) to tell a progressing worker from a parked one, and MUST escalate rather than
   answer when a worker is waiting on genuine human input. Typing into a worker is the human's and the
   operator's affordance: a pipeline-side input channel would fork this contract, since the native
@@ -540,7 +540,7 @@ orchestrator MAY and MUST NOT do over the existing states:
   **Bounded carve-out — the pre-delivery pane** (amendment, `260809-3oz7`). Between `fab dispatch open`
   and a **successful** `fab dispatch deliver`, the pane is **not yet a dispatched worker**: it holds no
   stage context, so there is nothing a keystroke could corrupt and the rule has no subject. In that
-  window the orchestrator MAY send keys to the pane — the readiness gate's judgment rounds, answering a
+  window the sequencer MAY send keys to the pane — the readiness gate's judgment rounds, answering a
   trust dialog, a survey, or a first-run picker — and `fab dispatch ready` / `fab dispatch deliver` are
   the sanctioned mechanical senders. **From successful delivery onward the rule above applies unchanged**:
   a wall that appears mid-stage MUST escalate, never be answered. The gate's round budget and its
@@ -553,7 +553,7 @@ orchestrator MAY and MUST NOT do over the existing states:
   `kill` that classification (b) spends, and it can never reach a worker awaiting human input. Recovery
   and hygiene are deliberately separate verbs so a policy knob can gate the latter without ever
   modulating the former.
-- **No supervisor, timer, or background sweep.** The orchestrator's own observation remains the only clock.
+- **No supervisor, timer, or background sweep.** The sequencer's own observation remains the only clock.
   Recovery happens where it already waits — a `wait` that returns a non-`done` state, or one that returns
   `running` at its bound — which is why it needs no protocol surface of its own.
 
@@ -568,14 +568,14 @@ The pane mode's reason for existing is that a human MAY converse with the worker
 **contract-neutral by construction** and is documented here rather than enforced in code:
 
 - The worker still owes `{stage}-result.yaml`, still ends with the terminal `fab status refresh <change>`
-  epilogue, and still runs **no `fab status` transition command** — the orchestrator owns every
+  epilogue, and still runs **no `fab status` transition command** — the sequencer owns every
   transition, exactly as for the other two adapters (ship/review-pr workers excepted — they
   self-manage their own stage's transitions; § Dispatch-prompt obligations).
 - Steering is human input into a worker's context, no different in kind from answering a native
   sub-agent's question mid-run. It is distinct from the **pre-delivery** keystrokes the readiness gate
   may send (§ Recovery → *Bounded carve-out*), which reach a pane that is not yet a worker.
 - A worker steered *away* from producing a result needs no new failure state: it simply never reaches
-  `done`, and surfaces through the never-`done` escalation an orchestrator already owns.
+  `done`, and surfaces through the never-`done` escalation a sequencer already owns.
 
 Nothing detects, gates, or reports steering. There is no "was steered" flag, because no protocol decision
 depends on the answer.

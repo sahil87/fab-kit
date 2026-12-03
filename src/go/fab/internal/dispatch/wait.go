@@ -13,7 +13,7 @@ import (
 // from pid/pane liveness, for which a periodic probe is required regardless. So a
 // watcher would add a dependency without removing the tick.
 //
-// The cost being eliminated by `wait` is INFERENCE TURNS (an orchestrator waking
+// The cost being eliminated by `wait` is INFERENCE TURNS (a sequencer waking
 // every 30s to run `fab dispatch status`), not filesystem syscalls: a 2s stat +
 // liveness probe inside one Go process is free. 2s is chosen so an orphaned
 // worker surfaces in ~2s instead of at the next 30s poll, which is what lets the

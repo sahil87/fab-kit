@@ -9,7 +9,7 @@ import (
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 )
 
-// This file covers `fab dispatch ready`'s REPORT — the surface the orchestrator's
+// This file covers `fab dispatch ready`'s REPORT — the surface the sequencer's
 // judgment rounds read. The classification itself is unit-tested against scripted
 // captures in internal/pane/gate_test.go; what can only be pinned here is what
 // a non-`ready` answer actually prints, and that answering at all is a success.
@@ -126,7 +126,7 @@ func TestDispatchReady_RefusesAnAliasedPane(t *testing.T) {
 // TestDispatchReady_NonReadyReports pins both non-`ready` answers end to end: the
 // classification line, the pane/socket lines the judgment rounds need to send raw
 // `tmux send-keys` (the socket also rides `status --json` as `server`), the
-// capture snippet that lets the orchestrator see WHAT is holding the input, and
+// capture snippet that lets the sequencer see WHAT is holding the input, and
 // exit 0 — an observed answer is a success however inconvenient it is, exactly as
 // with `fab dispatch wait`'s timeout.
 //

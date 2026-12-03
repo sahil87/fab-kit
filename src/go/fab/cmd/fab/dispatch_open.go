@@ -11,7 +11,7 @@ import (
 // separate, VERIFIED step that Go cannot complete unattended. A freshly spawned
 // agent TUI may be booting, or parked behind a trust dialog, a survey, or a login
 // wall, and deciding what a given screen wants is judgment — so the sequence is
-// `open` → `fab dispatch ready` (a mechanical echo probe the orchestrator loops
+// `open` → `fab dispatch ready` (a mechanical echo probe the sequencer loops
 // over, answering walls itself) → `fab dispatch deliver` (the verified send-keys
 // choreography). The previous single-shot `start --pane` embedded a pointer to
 // the prompt file as a positional spawn argument, which is fire-and-forget: a CLI
@@ -41,7 +41,7 @@ func dispatchOpenCmd() *cobra.Command {
 			"The worker's prompt is handed over afterwards by `fab dispatch deliver`, behind\n" +
 			"the `fab dispatch ready` readiness gate — a freshly spawned agent TUI may still\n" +
 			"be booting or parked behind a first-run wall, and answering one is the\n" +
-			"orchestrator's judgment, not the binary's. Nothing is appended to gig's\n" +
+			"sequencer's judgment, not the binary's. Nothing is appended to gig's\n" +
 			"`start` command (it runs under the user's interactive shell,\n" +
 			"${SHELL:-/bin/sh} -i -c '...', so rc-exported env such as auth tokens is\n" +
 			"present), so prompt delivery no longer depends on whether a CLI's CLI\n" +

@@ -9,12 +9,12 @@ metadata:
 # Shared Review Dispatch
 
 > This file defines shared review logic used by `/fab-continue`, `/fab-ff`, `/fab-fff`, and
-> `/fab-adopt` (which consumes the `diff-only` mode). Orchestrators reference this file by name
+> `/fab-adopt` (which consumes the `diff-only` mode). The consuming skills reference this file by name
 > rather than inlining review logic, ensuring review behavior is authoritative in one location —
 > the same pattern as `_generation.md` for artifact generation procedures.
 >
 > **Orchestration** (stage guards, Verdict pass/fail transitions, rework options, rework loop)
-> remains in each orchestrator's own file. This partial covers only what the review worker does
+> remains in each consuming skill's own file. This partial covers only what the review worker does
 > and the shape of its findings.
 
 ## Contents
@@ -138,16 +138,16 @@ Return one unified prioritized findings set with a **three-tier priority scheme*
 
 Each finding includes: severity tier, description, and file:line reference where applicable.
 
-**Pass/fail rule** (deterministic — no agent discretion; owned by the orchestrator, restated here for the contract):
+**Pass/fail rule** (deterministic — no agent discretion; owned by the sequencer, restated here for the contract):
 
 - If **any must-fix** finding exists → review **fails**
 - **No must-fix findings (including zero findings) → review passes.** should-fix and nice-to-have findings are reported but never block.
 
 Zero findings passes — so an empty `diff-only` result (the worker judged the diff and found nothing worth reporting) **passes** best-effort (adoption must not hard-block on a clean holistic read).
 
-The findings set is returned to the orchestrator for verdict and rework decisions.
+The findings set is returned to the sequencer for verdict and rework decisions.
 
 > **Note**: The rework loop (bounded retry, escalation rule, pass/fail state transitions) is defined
-> in the orchestrator (`fab-continue.md` Verdict section for manual rework; `_pipeline.md`
+> in the sequencer (`fab-continue.md` Verdict section for manual rework; `_pipeline.md`
 > § Auto-Rework Loop for `/fab-ff`/`/fab-fff`), not in this file. This file defines only the
 > review procedure and the findings shape.

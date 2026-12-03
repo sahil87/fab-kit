@@ -188,7 +188,7 @@ Step 6 is the exit point for every terminal path after Step 0. Step 5 commit/pus
 
 All `fab status` calls are best-effort — failures silently ignored to avoid blocking the PR review workflow.
 
-**Result-file summary (dispatched arms).** When run as a dispatched worker (e.g. from `/fab-continue`), the no-reviews exit writes `outcome: no-reviews`; orchestrators treat it as a successful no-op.
+**Result-file summary (dispatched arms).** When run as a dispatched worker (e.g. from `/fab-continue`), the no-reviews exit writes `outcome: no-reviews`; sequencers treat it as a successful no-op.
 
 **Idempotency.** Re-running `/git-pr-review` is a clean no-op on every path: Step 0's `start` fails harmlessly on `done` (swallowed by its `|| true`, no transition line written); a re-run on a review-less PR reports `No reviews on PR #{number}.` again, makes no commit, and leaves state unchanged; a review that landed late is processed normally — the stage is already `done`, so `finish` no-ops and Step 6.5 finds nothing staged.
 

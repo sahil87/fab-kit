@@ -9,7 +9,7 @@ package dispatch
 // it finishes). Across a multi-stage pipeline that leaves a stack of dead panes in
 // the carved worker column, shrinking the panes the user actually watches with every
 // completed stage. Reap kills such a pane at the one deterministic moment that
-// already exists — right after the orchestrator reads a `done` result.
+// already exists — right after the sequencer reads a `done` result.
 //
 // REAP IS NOT KILL. `kill` is the RECOVERY verb and is valid in any state; reap is
 // HYGIENE and fires only on `done`, only for a pane record, and only when policy

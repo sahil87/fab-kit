@@ -11,11 +11,11 @@ import (
 // an internal tick and returns as soon as that state leaves `running`.
 //
 // It exists to convert the CLI-adapter dispatch path from long-poll back to push.
-// An orchestrator that polls `fab dispatch status` every 30s burns a full
+// A sequencer that polls `fab dispatch status` every 30s burns a full
 // inference turn per poll — a 90-minute stage costs ~180 idle turns of pure spin,
 // each one also growing the transcript. Run as a BACKGROUND command, one blocking
 // `wait` collapses all of those into a single wake-up when something actually
-// happens (the harness re-invokes the orchestrator when the command exits). Run in
+// happens (the harness re-invokes the sequencer when the command exits). Run in
 // the foreground on a harness with no such seam, `--timeout 300` still trades ten
 // turns for one.
 //

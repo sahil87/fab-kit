@@ -650,7 +650,7 @@ Exit codes:
 - `0` — the block was refreshed (`PR meta refreshed`) or already current (`PR meta already current — no edit`).
 - non-zero — no fab context (change unresolved or `.status.yaml` absent) or no open PR on the branch; no side effects. Mirrors `fab pr-meta`'s graceful-degradation contract.
 
-Consumers: `_pipeline.md` § PR Boundary Procedure (every stage boundary), `/git-pr` Step 3d (ship-stage sync on an existing OPEN PR). Orchestrators call it; stage workers never do — dispatch prompts never name `fab pr-sync`.
+Consumers: `_pipeline.md` § PR Boundary Procedure (every stage boundary), `/git-pr` Step 3d (ship-stage sync on an existing OPEN PR). Sequencers call it; stage workers never do — dispatch prompts never name `fab pr-sync`.
 
 ---
 

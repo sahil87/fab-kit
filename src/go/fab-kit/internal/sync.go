@@ -1,7 +1,7 @@
 package internal
 
-// sync.go holds the Sync orchestrator, its version guard, and the small
-// step helpers the orchestrator owns directly (repo-root resolution, direnv
+// sync.go holds the Sync coordinator, its version guard, and the small
+// step helpers the coordinator owns directly (repo-root resolution, direnv
 // allow, project sync scripts). The mechanics it dispatches to live in
 // sibling files: semver.go (version parsing/compare), prereqs.go (tool
 // checks), scaffold.go (tree-walk + merge mini-engines), skills.go (agent

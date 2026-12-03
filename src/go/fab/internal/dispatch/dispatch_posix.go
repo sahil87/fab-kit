@@ -11,8 +11,8 @@ import (
 // Launch starts the wrapper detached in a new session/process group and returns
 // the child pid and pgid. cwd is the repository root. SysProcAttr.Setsid makes
 // the child (the `sh` in WrapperArgv) a session AND process-group leader (pgid
-// == pid), detaching it from the orchestrator's process group so the dispatch
-// survives the orchestrator dying — this is the SOLE detach mechanism (see
+// == pid), detaching it from the sequencer's process group so the dispatch
+// survives the sequencer dying — this is the SOLE detach mechanism (see
 // WrapperArgv on why the `setsid` binary is deliberately not also prefixed). The
 // recorded pid is therefore the live worker shell, which liveness/kill track.
 // The child is not waited on — the shell records $? into {stage}.exit itself.

@@ -1,6 +1,6 @@
 package internal
 
-// Integration-style tests for the Sync orchestrator (260612-tb6f, F45) — the
+// Integration-style tests for the Sync coordinator (260612-tb6f, F45) — the
 // previously-untested top of fab-kit's riskiest call chain. The harness
 // builds a real temp git repo plus a fake cached kit (HOME-rooted, the same
 // seam as cache_test.go) and runs the REAL Sync end to end:

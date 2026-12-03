@@ -49,7 +49,7 @@ One line per capability, keyed to its command:
   `start` launches a detached, tmux-independent one, while a watchable tmux-pane worker is
   `open`ed, gated with `ready` (can it accept typed input?), then handed its prompt by
   `deliver`. `restart` relaunches a non-running stage from its persisted prompt, `wait`
-  blocks until the stage's state leaves `running` so an orchestrator is woken by a change
+  blocks until the stage's state leaves `running` so the caller is woken by a change
   instead of polling for one, and `reap` reclaims a done pane worker's pane (a reported
   no-op for every other dispatch).
 - **Panes / operator** — `fab pane {map,capture,process,open,ready,deliver,kill}` inspects and

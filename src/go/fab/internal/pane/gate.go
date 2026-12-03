@@ -43,11 +43,11 @@ import (
 // carries a table of known dialogs, because dialog text is a version
 // treadmill and a half-matched pattern pressing Enter into an unknown screen
 // is worse than stalling. Deciding what a `parked` screen wants is the
-// orchestrator's judgment, over the snippet this file returns.
+// sequencer's judgment, over the snippet this file returns.
 
 // Readiness is the gate's classification of a pane. The values are the exact
 // strings `fab pane ready` and `fab dispatch ready` print — they are the report
-// contract the orchestrator branches on, so they are named constants, never
+// contract the sequencer branches on, so they are named constants, never
 // inline literals (the State precedent in internal/dispatch).
 type Readiness string
 
@@ -71,7 +71,7 @@ const (
 const ReadySentinel = "FAB-READY-PROBE"
 
 // SnippetLines is how many trailing lines of the pane a non-`ready` report and a
-// delivery failure carry, so the orchestrator can judge the screen without a
+// delivery failure carry, so the sequencer can judge the screen without a
 // second capture call.
 const SnippetLines = 20
 
@@ -222,7 +222,7 @@ func DeriveReadiness(echoed bool, first, second string) Readiness {
 // screen is still moving. Neither arm carries a table of known dialogs,
 // because dialog text is a version treadmill and a half-matched pattern
 // pressing Enter into an unknown screen is worse than stalling. Deciding what
-// a `parked` screen wants is the orchestrator's judgment, over the snippet
+// a `parked` screen wants is the sequencer's judgment, over the snippet
 // this file returns.
 //
 // It is READ-MOSTLY and idempotent (Constitution III): the only thing it
@@ -345,7 +345,7 @@ func (g *Gate) probeRK(paneID string) (state Readiness, snippet string, handled 
 }
 
 // captureSnippet is the non-`ready` evidence fetch: one capture through the
-// same Snippet path every arm reports, so the orchestrator's judgment material
+// same Snippet path every arm reports, so the sequencer's judgment material
 // is identical however the classification was reached.
 func (g *Gate) captureSnippet(paneID string) (string, error) {
 	capture, err := g.IO.Capture(paneID, captureLines)
@@ -458,7 +458,7 @@ func (g *Gate) deliverOnce(paneID, pointer string) (snippet string, err error) {
 // height, so a dialog drawn near the top of a tall pane sits above twenty empty
 // lines and a raw tail would report a blank screen for exactly the case the
 // snippet exists to show. Padding is not content, and the snippet's whole job is
-// to show the orchestrator what is holding the input.
+// to show the sequencer what is holding the input.
 //
 // A non-empty snippet is newline-TERMINATED here rather than at each print site:
 // it is whole lines, and every caller writes it as the last thing on its stream,

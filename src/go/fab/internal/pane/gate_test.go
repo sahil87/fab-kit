@@ -334,7 +334,7 @@ func TestCountWrappedDropsOnlyFrameRunes(t *testing.T) {
 // TestSnippetSkipsThePanePadding pins that the evidence a report carries is the
 // screen, not the pane's blank padding: tmux pads a capture to the pane's full
 // height, so a wall drawn near the top of a tall pane sits above more empty lines
-// than the snippet is long, and a raw tail would show the orchestrator nothing at
+// than the snippet is long, and a raw tail would show the sequencer nothing at
 // the exact moment it has to judge what is holding the input.
 func TestSnippetSkipsThePanePadding(t *testing.T) {
 	capture := "Trust this folder? [y/N]" + strings.Repeat("\n", 2*SnippetLines)

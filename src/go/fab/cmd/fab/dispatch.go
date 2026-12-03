@@ -17,7 +17,7 @@ import (
 // The two modes have SEPARATE ENTRY VERBS, because they hand a worker its prompt
 // in fundamentally different ways. `start` launches headless, piping the prompt on
 // stdin: one step, no ambiguity. Pane mode takes three — `open` (spawn the pane,
-// deliver nothing), `ready` (a mechanical echo probe the orchestrator loops over,
+// deliver nothing), `ready` (a mechanical echo probe the sequencer loops over,
 // answering any first-run wall itself), `deliver` (type the prompt pointer and
 // verify it landed) — because a freshly spawned agent TUI may be booting or parked
 // behind a trust dialog, and answering one is judgment the binary cannot do.
@@ -26,7 +26,7 @@ import (
 // persisted prompt over `start`'s launch path, re-deriving the mode from the
 // current environment; a pane landing performs the `open` step and hands the gate
 // back. `wait` is `status`'s blocking sibling: it re-derives the same state on an
-// internal tick so an orchestrator can be woken by a state change instead of
+// internal tick so a sequencer can be woken by a state change instead of
 // polling for one. `reap` is the hygiene verb: it reclaims a DONE pane worker's
 // tmux pane and is a reported no-op for every other dispatch (distinct from `kill`, the
 // recovery verb, which is valid in any state). The family is parallel to, and
