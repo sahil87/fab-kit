@@ -125,7 +125,7 @@ Target: roughly 700 KB → 450 KB of skill text, with a dispatched worker loadin
 | **B2** | `fab change branch` | B1 | — | M | — |
 | **B3** | `fab change archive`/`restore` print their own report | — | — | S | — |
 | **B4** | Rebase + lease push in the binary | B1 | — | M | **user gate** |
-| **B5** | Copilot review request in the binary | — | — | S | **user gate** |
+| **R1** | Remove the ship-time Copilot review request from `/git-pr` | — | P1, P2, C1 | S | — |
 | **U1** | Release fab-kit with P2, then `fab-kit upgrade-repo` in fab-kit (bumps `fab/.fab-version`) so this repo's own runs use the new pipeline | P2 merged | — | XS | **user action** |
 
 P1 and P2 come first because they are what the user asked for and they rewrite the same sections
@@ -486,11 +486,30 @@ guard, the rebase, and `--force-with-lease=<branch>:<oid>`; exit with a conflict
 to resolve. Replaces `git-pr.md` 3a-ter/3b content (keep the step headings) and shortens
 `_pipeline.md` § PR Boundary Procedure item 2.
 
-### B5 — Copilot review request in the binary (user gate)
+### R1 — Remove the ship-time Copilot review request
 
-**Gate**: ask whether this belongs in fab or should stay prose. `fab pr request-review copilot`
-probes both API surfaces, matches the login variants, requests, and swallows errors. Replaces
-`git-pr.md` 4b-bis.
+**User decision (2026-12-03)**: fab issues no automated review request at all. Remove the feature,
+not just its prose; requesting a review (or setting up a repository rule that does) is the user's
+call, made outside fab.
+
+- `src/kit/skills/git-pr.md`: delete Step 4b-bis (Request Copilot Review, ~lines 374–397), the
+  Rules bullet "The Copilot review request (Step 4b-bis) is best-effort…" (~431), and the
+  4b-bis clause in the Key Properties "Idempotent?" row (~455). Do **not** renumber 4c or any
+  other step (`_pipeline.md` points into `git-pr.md` by step number). Check `fab-fff.md`,
+  `fab-continue.md` and `_pipeline.md` for any sentence that says ship requests a review.
+- `docs/memory/pipeline/execution-skills.md`: delete the "Copilot review request at ship —
+  sub-step 4b-bis" paragraph (~line 73) and the Design Decision "Ship-Time Copilot Request Replaces
+  the Repository-Setup Premise" (~441–445). Rewrite "`/git-pr-review` Never Requests a Review, Even
+  Manually" (~435–439) to present truth: fab issues no review request anywhere; drop its claim that
+  the ship-time request recovers the review-feedback share. Record the removal's reason (user
+  decision 2026-12-03: fab should not decide when or by whom a PR is reviewed) in that entry's
+  **Why**, and move "a fire-and-forget Copilot request at ship" to its **Rejected**.
+- Sweep: `git grep -n -i copilot -- src/kit docs/specs docs/memory` (ignore `log.md`,
+  `log.seed.md`, `src/kit/migrations/`, `docs/findings/`, `docs/specs/findings/` — historical).
+  The glossary and overview mention Copilot only as an example reviewer whose comments
+  `/git-pr-review` triages; that stays true and stays.
+- Non-goals: `/git-pr-review` (it already never requests); migrations (nothing in user data
+  changes).
 
 ### U1 — Release and upgrade this repo (user)
 
@@ -508,4 +527,4 @@ hydrate-in-apply. The operator does not do this; it reminds the user once.
 | L2 | Three helpers vs point-of-use section reads for `_generation` |
 | G1 | Remove `--provider` now, or drop the "one minor release" wording |
 | B3 | Human report by default on a TTY, or only behind `--report` |
-| B4, B5 | Whether these mechanics belong in `fab` at all |
+| B4 | Whether rebase and lease push belong in `fab` at all |
