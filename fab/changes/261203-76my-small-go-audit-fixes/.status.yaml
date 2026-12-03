@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,13 +33,14 @@ stage_metrics:
     apply: {started_at: "2026-12-03T17:17:30Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-03T17:20:53Z"}
     review: {started_at: "2026-12-03T17:20:53Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-03T17:23:58Z"}
     hydrate: {started_at: "2026-12-03T17:23:58Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T17:30:23Z"}
-    ship: {started_at: "2026-12-03T17:30:23Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-03T17:30:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T17:31:57Z"}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/725
 base_branch: main
 true_impact:
-    added: 1008
-    deleted: 133
-    net: 875
+    added: 1060
+    deleted: 145
+    net: 915
     excluding:
         added: 298
         deleted: 132
@@ -48,9 +49,9 @@ true_impact:
         added: 245
         deleted: 52
         net: 193
-    computed_at: "2026-12-03T17:30:23Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-03T17:31:57Z"
+    computed_at_stage: ship
 summary: Record the creating skill in intake metrics and command history, quote ambiguous YAML drivers, and simplify pane open to required --cli with corrected help and three-key JSON.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-03T17:30:23Z
+last_updated: 2026-12-03T17:31:57Z
