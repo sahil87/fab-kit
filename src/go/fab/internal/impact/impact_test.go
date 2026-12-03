@@ -213,6 +213,63 @@ func TestResolveBaseRef_VanishedBasePrefersOriginHead(t *testing.T) {
 	}
 }
 
+func TestResolveBranchNames(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		refs        []string
+		originHead  string
+		recorded    string
+		ghScript    string
+		wantBase    string
+		wantDefault string
+	}{
+		{"recorded base", []string{"parent", "develop"}, "develop", "parent", "echo trunk", "parent", "develop"},
+		{"vanished recorded base", []string{"develop"}, "develop", "parent", "echo trunk", "develop", "develop"},
+		{"empty recorded base", []string{"develop", "main"}, "develop", "", "echo trunk", "develop", "develop"},
+		{"missing origin HEAD", []string{"main"}, "", "", "echo trunk", "trunk", "trunk"},
+		{"dangling origin HEAD", []string{"main"}, "develop", "parent", "echo trunk", "trunk", "trunk"},
+		{"gh fails", []string{"main"}, "", "", "echo trunk; exit 1", "main", "main"},
+		{"gh output is empty", []string{"main"}, "", "", "exit 0", "main", "main"},
+		{"nothing resolves", nil, "", "", "exit 1", "master", "master"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := setupRefRepo(t, tc.refs, tc.originHead)
+			stubGH(t, `[ -d .git ] || exit 1
+[ "$*" = "repo view --json defaultBranchRef -q .defaultBranchRef.name" ] || exit 1
+`+tc.ghScript)
+			if got := ResolveBaseBranch(dir, tc.recorded); got != tc.wantBase {
+				t.Errorf("ResolveBaseBranch(%q) = %q, want %q", tc.recorded, got, tc.wantBase)
+			}
+			if got := ResolveDefaultBranch(dir); got != tc.wantDefault {
+				t.Errorf("ResolveDefaultBranch() = %q, want %q", got, tc.wantDefault)
+			}
+		})
+	}
+}
+
+func TestResolveBaseRefDoesNotInvokeGH(t *testing.T) {
+	dir := setupRefRepo(t, nil, "")
+	t.Setenv("GH_CALLED_FILE", filepath.Join(dir, "gh-called"))
+	stubGH(t, `echo called > "$GH_CALLED_FILE"
+echo trunk`)
+
+	if got := ResolveBaseRef(dir, ""); got != "" {
+		t.Errorf("ResolveBaseRef() = %q, want empty", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "gh-called")); !os.IsNotExist(err) {
+		t.Errorf("expected no gh invocation marker, stat error = %v", err)
+	}
+}
+
+func stubGH(t *testing.T, script string) {
+	t.Helper()
+	binDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(binDir, "gh"), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
 func TestMergeBase_EmptyRefErrors(t *testing.T) {
 	dir := setupRefRepo(t, []string{"main"}, "")
 	if _, err := MergeBase(dir, ""); err == nil {

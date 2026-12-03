@@ -81,21 +81,14 @@ git status --porcelain
 git log --oneline -5
 git log --oneline @{u}..HEAD 2>/dev/null || echo "NO_UPSTREAM"
 gh pr view --json number,state,url 2>/dev/null || echo "NO_PR"
-default_branch=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
-# origin/HEAD can dangle (default-branch rename, stale fetch) — accept its target only when the ref resolves
-{ [ -n "$default_branch" ] && git rev-parse --verify -q "refs/remotes/origin/$default_branch" >/dev/null; } || default_branch=$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null)
-[ -n "$default_branch" ] || default_branch=$(git rev-parse --verify -q refs/remotes/origin/main >/dev/null && echo main || echo master)
+default_branch=$(fab resolve --default-branch)
 ```
 
 If `{has_fab}` (Step 0), read issues via `fab status get-issues {name}` and capture the output (one ID per line, may be empty).
 
-Also when `{has_fab}`, resolve the change's recorded base branch — the PR's target. Without `{has_fab}` (or when the field is absent or its ref has vanished — a merged-and-deleted stacked base), `base_branch` is `$default_branch`:
+When `{has_fab}`, resolve the PR's target branch with `base_branch=$(fab resolve --base-branch "{name}")`. Otherwise set `base_branch="$default_branch"`.
 
-```bash
-base_branch=$(fab status get-base-branch "{name}" 2>/dev/null)   # only when {has_fab}
-[ -n "$base_branch" ] || base_branch="$default_branch"
-git rev-parse --verify -q "refs/remotes/origin/$base_branch" >/dev/null || base_branch="$default_branch"
-```
+See `_cli-fab.md` § fab resolve for the branch queries.
 
 Determine:
 - **branch** — current branch name; **empty** = detached HEAD (handled by the Step 2 guard before any commit or push)
@@ -103,8 +96,8 @@ Determine:
 - **has_unpushed** — commits ahead of upstream, or no upstream at all
 - **pr_state** — `state` from `gh pr view` (`OPEN`, `CLOSED`, `MERGED`), or `none` when no PR exists. Step 3 branches on this explicitly — a CLOSED or MERGED PR is NOT treated as "the branch already has a PR"
 - **number** / **url** — from `gh pr view` (unset when no PR exists); interpolated by Step 3's MERGED STOP and the "already shipped" output
-- **default_branch** — resolved by the commands above (always non-empty), so every later `{default_branch}` interpolation is meaningful
-- **base_branch** — the PR's target branch: the change's recorded base when `{has_fab}` and `origin/$base_branch` still resolves, else `default_branch` (always non-empty)
+- **default_branch** — the repository default used by the Step 2 guard (always non-empty)
+- **base_branch** — the PR target used for rebase and PR creation (always non-empty)
 - **issues** — issue IDs from `fab status get-issues` (space-joined), or empty
 
 ### Step 2: Branch Guard
@@ -115,7 +108,7 @@ Determine:
 Cannot ship from a detached HEAD — check out a branch first (run /git-branch).
 ```
 
-**Default-branch guard**: if the current branch is `{default_branch}` (or literal `main`/`master` — whichever literal Step 1's probe did not pick stays a safety net), STOP immediately.
+**Default-branch guard**. STOP immediately if the current branch is `{default_branch}`, literal `main`, or literal `master`.
 
 If `{has_fab}` (Step 0), enhance the message:
 
@@ -214,7 +207,7 @@ Print (ONLY when a follow-up commit was actually made): `  ✓ commit — "docs:
 
 #### 3a-ter. Rebase onto Base (if has_unpushed or just committed)
 
-Runs on every path that reaches 3b — the same condition — and is **not** gated on `{has_fab}`: Step 1 always resolves `$base_branch` (the recorded per-change base, else `$default_branch`), so a standalone ship has a target too. The branch's base was fixed when it was cut (an operator spawn, `/fab-new`, `/git-branch`) and may be hours or days behind `origin/$base_branch`; rebasing here — the last moment the change's author context is present — puts the PR diff on the current base and surfaces any conflict to the agent that wrote the code, instead of at merge time where the operator has none of that context.
+Runs on every path that reaches 3b, including a standalone ship. Use `$base_branch` from Step 1. The branch's base was fixed when it was cut (an operator spawn, `/fab-new`, `/git-branch`) and may be hours or days behind `origin/$base_branch`; rebasing here — the last moment the change's author context is present — puts the PR diff on the current base and surfaces any conflict to the agent that wrote the code, instead of at merge time where the operator has none of that context.
 
 ```bash
 lease_oid=$(git rev-parse -q --verify '@{u}' 2>/dev/null || true)   # the upstream tip as THIS checkout last saw it — captured BEFORE the fetch
@@ -237,8 +230,8 @@ fi
    Integrate it first (git pull --rebase), then re-run /git-pr.
    ```
 
-3. If `refs/remotes/origin/$base_branch` does not resolve → print the one-line warning above and continue to 3b without rebasing (a merged-and-deleted stacked base after Step 1's fallback already re-pointed `$base_branch` is the expected shape).
-4. Otherwise `git rebase "origin/$base_branch"`. Using the **recorded** base — not the default branch — is what keeps a `stacked-prs` dependent on its dependency branch.
+3. If `refs/remotes/origin/$base_branch` does not resolve → print the one-line warning above and continue to 3b without rebasing.
+4. Otherwise `git rebase "origin/$base_branch"` to rebase onto the PR target from Step 1.
 5. **On conflict**, classify each conflicting file:
    - **Generated `docs/memory/**/index.md` or `log.md`** → the 3a-bis never-hand-merge rule applies: resolve topic files only, re-run `fab docs-index docs/memory`, take its output wholesale, `git add` it, `git rebase --continue`.
    - **Any other file whose resolution is clear from this change's own intent** (the plan and the diff you just shipped) → resolve it, `git add`, `git rebase --continue`.
@@ -321,7 +314,7 @@ Print: `  ✓ push   — origin/<branch>`
 
    Print after body assembly: `  ✓ body  — meta + summary + changes` (skip the "meta" token when `$META` was empty/omitted).
 
-4. Create PR: `gh pr create --draft --base "$base_branch" --title "{pr_title}" --body "<body>"` (where `{pr_title}` is the already-prefixed title from step 2; `<body>` is the assembled body from step 3 including the Meta block when `{has_fab}`; `$base_branch` is the recorded base from Step 1)
+4. Create PR: `gh pr create --draft --base "$base_branch" --title "{pr_title}" --body "<body>"` (where `{pr_title}` is the already-prefixed title from step 2; `<body>` is the assembled body from step 3 including the Meta block when `{has_fab}`; `$base_branch` is the PR target from Step 1)
    - If body generation failed for any reason → create with `gh pr create --draft --base "$base_branch" --fill` instead (silent fallback; evaluated before the creation attempt, so a body failure never reaches the STOP below)
    - If PR creation itself fails → report the error and STOP
 5. Get the PR URL: `gh pr view --json url -q '.url'`

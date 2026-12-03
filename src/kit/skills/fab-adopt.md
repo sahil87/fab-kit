@@ -45,12 +45,11 @@ Of the six stages, exactly one — **apply** — cannot meaningfully re-run on a
 
 Reuse `/git-pr`'s guard idioms verbatim. Run these checks **before any mutation**; STOP (no `fab change new`, no status mutation) on any failure.
 
+See `_cli-fab.md` § fab resolve for the repository default query.
+
 ```bash
 branch=$(git branch --show-current)
-default_branch=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
-# origin/HEAD can dangle (default-branch rename, stale fetch) — accept its target only when the ref resolves
-{ [ -n "$default_branch" ] && git rev-parse --verify -q "refs/remotes/origin/$default_branch" >/dev/null; } || default_branch=$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null)
-[ -n "$default_branch" ] || default_branch=$(git rev-parse --verify -q refs/remotes/origin/main >/dev/null && echo main || echo master)
+default_branch=$(fab resolve --default-branch)
 gh pr view --json number,state,url,baseRefName 2>/dev/null || echo "NO_PR"
 ```
 

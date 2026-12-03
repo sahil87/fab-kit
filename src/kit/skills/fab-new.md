@@ -124,13 +124,10 @@ fab resolve --folder "$(git branch --show-current)" --or-none                   
 - **create / rename / `--track`** (rows 3–6 — any `git checkout -b`, `git branch -m`, or `git checkout --track` action): always write.
 - **already-active / checked-out** (rows 1–2): write only when absent — probe with `fab status get-base-branch` first so a re-run never clobbers an operator-set value (idempotent).
 
-Resolve the base via the default-branch chain (fab-new takes no `--base` — it always records the chain-resolved default):
+Resolve the repository default per `_cli-fab.md` § fab resolve.
 
 ```bash
-base_branch=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
-# origin/HEAD can dangle (default-branch rename, stale fetch) — accept its target only when the ref resolves
-{ [ -n "$base_branch" ] && git rev-parse --verify -q "refs/remotes/origin/$base_branch" >/dev/null; } || base_branch=$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null)
-[ -n "$base_branch" ] || base_branch=$(git rev-parse --verify -q refs/remotes/origin/main >/dev/null && echo main || echo master)
+base_branch=$(fab resolve --default-branch)
 ```
 
 Then write (always-write rows):

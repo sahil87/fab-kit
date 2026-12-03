@@ -121,6 +121,40 @@ func ComputeForRepo(fabRoot, base, head string) (Result, error) {
 // resolve against the intended repository. Pass an empty repoDir to use the
 // process cwd.
 func ResolveBaseRef(repoDir, baseBranch string) string {
+	if ref := resolvePreferredBaseRef(repoDir, baseBranch); ref != "" {
+		return ref
+	}
+	for _, ref := range []string{"origin/main", "origin/master"} {
+		if refExists(repoDir, "refs/remotes/"+ref) {
+			return ref
+		}
+	}
+	return ""
+}
+
+// ResolveBaseBranch returns the recorded branch name when its origin ref
+// resolves, or the repository's default branch otherwise.
+func ResolveBaseBranch(repoDir, recorded string) string {
+	if branch, ok := strings.CutPrefix(resolvePreferredBaseRef(repoDir, recorded), "origin/"); ok {
+		return branch
+	}
+	if branch := ghDefaultBranch(repoDir); branch != "" {
+		return branch
+	}
+	if refExists(repoDir, "refs/remotes/origin/main") {
+		return "main"
+	}
+	return "master"
+}
+
+// ResolveDefaultBranch returns a plain branch name, using the verified origin
+// HEAD target, the GitHub default branch, or main/master in that order.
+func ResolveDefaultBranch(repoDir string) string {
+	return ResolveBaseBranch(repoDir, "")
+}
+
+// resolvePreferredBaseRef checks the local rungs shared by both queries.
+func resolvePreferredBaseRef(repoDir, baseBranch string) string {
 	if baseBranch != "" {
 		if ref := "origin/" + baseBranch; refExists(repoDir, "refs/remotes/"+ref) {
 			return ref
@@ -129,12 +163,17 @@ func ResolveBaseRef(repoDir, baseBranch string) string {
 	if head := strings.TrimSpace(gitOutput(repoDir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")); head != "" && refExists(repoDir, "refs/remotes/"+head) {
 		return head
 	}
-	for _, ref := range []string{"origin/main", "origin/master"} {
-		if refExists(repoDir, "refs/remotes/"+ref) {
-			return ref
-		}
-	}
 	return ""
+}
+
+func ghDefaultBranch(repoDir string) string {
+	cmd := exec.Command("gh", "repo", "view", "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name")
+	cmd.Dir = repoDir
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // MergeBase returns the merge-base of HEAD against baseRef (trimmed), or an
