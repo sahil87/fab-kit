@@ -84,7 +84,7 @@ Fix" decision) SHALL NOT be edited.
 
 ### Phase 2: Memory Sweep
 
-- [x] T003 Rewrite `docs/memory/pipeline/execution-skills.md` per intake § What Changes 3: **PR review handling** sentence; **PR shipping** sub-step list (four → three, drop 4b-bis); delete the **Copilot review request at ship** paragraph; **Single-agent dispatch** clause; replace the Design Decision "`/git-pr-review` Never Requests a Review, Even Manually" with "fab Issues No Review Request"; delete the Design Decision "Ship-Time Copilot Request Replaces the Repository-Setup Premise"; fix the **Reviewer Diversity** Decision field and its trailer <!-- R3 -->
+- [x] T003 Rewrite `docs/memory/pipeline/execution-skills.md` per intake § What Changes 3: **PR review handling** sentence; **PR shipping** sub-step list (four → three, drop 4b-bis); delete the **Copilot review request at ship** paragraph; **Single-agent dispatch** clause; replace the Design Decision "`/git-pr-review` Never Requests a Review, Even Manually" with "fab Issues No Review Request"; delete the Design Decision "Ship-Time Copilot Request Replaces the Repository-Setup Premise"; fix the **Reviewer Diversity** Decision field and its trailer <!-- R3 --> <!-- rework: review cycle 1 — the PR review handling sentence restated the project-wide rule; reduced to a pointer at the Design Decision (A-013) -->
 - [x] T004 Retarget the cross-reference in `docs/memory/_shared/configuration.md` (the "no automated-reviewer toggle" sentence) from "§ `/git-pr-review` Never Requests a Review" to "§ fab Issues No Review Request" <!-- R3 -->
 
 ### Phase 3: Verification
@@ -95,43 +95,47 @@ Fix" decision) SHALL NOT be edited.
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `src/kit/skills/git-pr.md` has no Step 4b-bis section, no Rules bullet about a review request, and no 4b-bis clause in Key Properties
-- [ ] A-002 R2: The step headings of `git-pr.md` are exactly the pre-change set minus `Step 4b-bis`, in the same order
-- [ ] A-003 R3: `execution-skills.md` carries the "fab Issues No Review Request" Design Decision in the four-field shape, with the user-decision reason in **Why** and the ship-time request in **Rejected**
-- [ ] A-004 R4: `git-pr-review.md` is byte-identical to `main`
+- [x] A-001 R1: `src/kit/skills/git-pr.md` has no Step 4b-bis section, no Rules bullet about a review request, and no 4b-bis clause in Key Properties
+- [x] A-002 R2: The step headings of `git-pr.md` are exactly the pre-change set minus `Step 4b-bis`, in the same order
+- [x] A-003 R3: `execution-skills.md` carries the "fab Issues No Review Request" Design Decision in the four-field shape, with the user-decision reason in **Why** and the ship-time request in **Rejected**
+- [x] A-004 R4: `git-pr-review.md` is byte-identical to `main`
 
 ### Behavioral Correctness
 
-- [ ] A-005 R1: An agent following `git-pr.md` Step 4 has no instruction to add a reviewer, probe requested reviewers, or print a review-request line
-- [ ] A-006 R3: **PR shipping** lists three Step 4 sub-steps (4a, 4b, 4c); the 42% review-feedback share appears only as an accepted cost, never as something a ship-time request recovers
+- [x] A-005 R1: An agent following `git-pr.md` Step 4 has no instruction to add a reviewer, probe requested reviewers, or print a review-request line
+- [x] A-006 R3: **PR shipping** lists three Step 4 sub-steps (4a, 4b, 4c); the 42% review-feedback share appears only as an accepted cost, never as something a ship-time request recovers
 
 ### Removal Verification
 
-- [ ] A-007 R1: `git grep -n -i -E '4b-bis|add-reviewer|copilot' -- src/kit/skills/git-pr.md` prints nothing
-- [ ] A-008 R3: `grep -n '4b-bis\|Ship-Time Copilot' docs/memory/pipeline/execution-skills.md` prints nothing, and no remaining sentence in `docs/memory` (outside generated logs) says fab requests a review at ship
+- [x] A-007 R1: `git grep -n -i -E '4b-bis|add-reviewer|copilot' -- src/kit/skills/git-pr.md` prints nothing
+- [x] A-008 R3: `grep -n '4b-bis\|Ship-Time Copilot' docs/memory/pipeline/execution-skills.md` prints nothing, and no remaining sentence in `docs/memory` (outside generated logs) says fab requests a review at ship
 
 ### Scenario Coverage
 
-- [ ] A-009 R2: No file under `src/kit/` references Step 4b-bis; `_pipeline.md`'s pointers into `git-pr.md` (Steps 0, 0b, 1, 2, 3a, 3a-bis, 3a-ter, 3b, 3c) still resolve
-- [ ] A-010 R4: Every remaining `copilot` hit in `src/kit`, `docs/specs` and `docs/memory` (outside the excluded historical paths) is either unrelated to the ship-time request or the rewritten decision's own **Rejected** entry
+- [x] A-009 R2: No file under `src/kit/` references Step 4b-bis; `_pipeline.md`'s pointers into `git-pr.md` (Steps 0, 0b, 1, 2, 3a, 3a-bis, 3a-ter, 3b, 3c) still resolve
+- [x] A-010 R4: Every remaining `copilot` hit in `src/kit`, `docs/specs` and `docs/memory` (outside the excluded historical paths) is either unrelated to the ship-time request or the rewritten decision's own **Rejected** entry
 
 ### Edge Cases & Error Handling
 
-- [ ] A-011 R3: `docs/memory/_shared/configuration.md` names the retitled heading; no reference to the old heading text "`/git-pr-review` Never Requests a Review" or to the deleted decision remains in `docs/memory` outside generated logs
+- [x] A-011 R3: `docs/memory/_shared/configuration.md` names the retitled heading; no reference to the old heading text "`/git-pr-review` Never Requests a Review" or to the deleted decision remains in `docs/memory` outside generated logs
 
 ### Code Quality
 
-- [ ] A-012 Pattern consistency: The rewritten Design Decision follows the four-field shape of its neighbours, and memory body text states present truth with no transition narration
-- [ ] A-013 No unnecessary duplication: The "no review request" rule is stated once in the Design Decision; other passages point at it
-- [ ] A-014 Canonical source only: No file under `.claude/skills/` or `.agents/skills/` is edited
-- [ ] A-015 Owner-or-pointer: `git-pr.md` gains no restatement of a rule owned elsewhere; no deployed file cites a fab-kit-only path
-- [ ] A-016 Sibling sweep: The memory file documenting `/git-pr` and the aggregate specs (`skills.md`, `glossary.md`, `architecture.md`, `harness-adapters.md`, `stage-models.md`) were checked for the removed claim
+- [x] A-012 Pattern consistency: The rewritten Design Decision follows the four-field shape of its neighbours, and memory body text states present truth with no transition narration
+- [x] A-013 No unnecessary duplication: The "no review request" rule is stated once in the Design Decision; other passages point at it
+- [x] A-014 Canonical source only: No file under `.claude/skills/` or `.agents/skills/` is edited
+- [x] A-015 Owner-or-pointer: `git-pr.md` gains no restatement of a rule owned elsewhere; no deployed file cites a fab-kit-only path
+- [x] A-016 Sibling sweep: The memory file documenting `/git-pr` and the aggregate specs (`skills.md`, `glossary.md`, `architecture.md`, `harness-adapters.md`, `stage-models.md`) were checked for the removed claim
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None. The request, its idempotence probes, and its status messages were all confined to the deleted shipping step.
 
 ## Assumptions
 
