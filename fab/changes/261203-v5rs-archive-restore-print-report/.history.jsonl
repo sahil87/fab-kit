@@ -1,0 +1,7 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-03T16:26:41Z"}
+{"args":"Execute step B3 (fab change archive/restore print their own report) of fab/plans/sahil/26-12-03-skill-optimization.md: add a human report to fab change archive/restore, keep the YAML for scripts, delete fab-archive.md's YAML-to-report tables, keep the dirty-tree disclosure compressed to one sentence.","cmd":"fab-new","event":"command","ts":"2026-12-03T16:26:41Z"}
+{"delta":"+0.0","event":"confidence","score":4.7,"trigger":"calc-score","ts":"2026-12-03T16:28:21Z"}
+{"delta":"+0.0","event":"confidence","score":4.7,"trigger":"calc-score","ts":"2026-12-03T16:29:00Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-03T16:29:16Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-03T16:29:23Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-03T16:34:05Z"}

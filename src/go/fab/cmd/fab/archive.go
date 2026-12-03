@@ -9,8 +9,22 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// reportFlagUsage is shared by `fab change archive` and `fab change restore`.
+const reportFlagUsage = "Print a human-readable report instead of YAML"
+
 func changeArchiveCmd() *cobra.Command {
 	var description string
+	var report bool
+
+	// render picks the output form. complete is false on the partial-failure
+	// path, where the human report must not claim completion; the YAML form
+	// is the same either way.
+	render := func(result *archivePkg.ArchiveResult, complete bool) string {
+		if report {
+			return archivePkg.FormatArchiveReport(result, complete)
+		}
+		return archivePkg.FormatArchiveYAML(result)
+	}
 
 	cmd := &cobra.Command{
 		Use:   "archive <change>",
@@ -29,25 +43,35 @@ func changeArchiveCmd() *cobra.Command {
 				}
 				// A non-nil result means the archive move succeeded but a
 				// post-archive step (index update or backlog mark) failed.
-				// Emit the YAML report so the success is visible, then
-				// surface the failure as the command error.
+				// Emit the report so the success is visible, then surface
+				// the failure as the command error.
 				if result != nil {
-					fmt.Println(archivePkg.FormatArchiveYAML(result))
+					fmt.Println(render(result, false))
 				}
 				return err
 			}
-			fmt.Println(archivePkg.FormatArchiveYAML(result))
+			fmt.Println(render(result, true))
 			return nil
 		},
 	}
 
 	cmd.Flags().StringVar(&description, "description", "", "Description for archive index (optional; defaults to intake title)")
+	cmd.Flags().BoolVar(&report, "report", false, reportFlagUsage)
 
 	return cmd
 }
 
 func changeRestoreCmd() *cobra.Command {
 	var doSwitch bool
+	var report bool
+
+	// render mirrors changeArchiveCmd's: see there for complete.
+	render := func(result *archivePkg.RestoreResult, complete bool) string {
+		if report {
+			return archivePkg.FormatRestoreReport(result, complete)
+		}
+		return archivePkg.FormatRestoreYAML(result)
+	}
 
 	cmd := &cobra.Command{
 		Use:   "restore <change>",
@@ -61,20 +85,21 @@ func changeRestoreCmd() *cobra.Command {
 			result, err := archivePkg.Restore(fabRoot, args[0], doSwitch)
 			if err != nil {
 				// A non-nil result means the restore move succeeded but the
-				// index update failed. Emit the YAML report so the partial
+				// index update failed. Emit the report so the partial
 				// success is visible, then surface the index failure as the
 				// command error.
 				if result != nil {
-					fmt.Println(archivePkg.FormatRestoreYAML(result))
+					fmt.Println(render(result, false))
 				}
 				return err
 			}
-			fmt.Println(archivePkg.FormatRestoreYAML(result))
+			fmt.Println(render(result, true))
 			return nil
 		},
 	}
 
 	cmd.Flags().BoolVar(&doSwitch, "switch", false, "Activate the restored change")
+	cmd.Flags().BoolVar(&report, "report", false, reportFlagUsage)
 
 	return cmd
 }
