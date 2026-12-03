@@ -69,7 +69,7 @@ For each skill file, read it fully and evaluate against these bloat signals.
 | **In-file repetition** | The same rule stated more than once in the file — the intro, a step, a Rules or Constraints list, an error row. **Test**: search the file for the rule's key phrase; a second full statement is a hit. Keep the copy in the section that owns the rule (or at its point of use) and delete the others, leaving at most an in-file `§` pointer. |
 | **Key Properties restating the body** | A `## Key Properties` (or similar summary) table whose rows repeat what the body already says. **Test**: for each row, find the body sentence that states the same fact; a row that has one is a restatement. Delete restating rows. A row with no body counterpart holds a unique fact (e.g. the only statement of how the skill's output ends, or of whether it prompts) — move that fact into the body first. Drop the table when no rows remain. |
 | **Dangling pointer** | A `see {file} § {X}` pointer whose target does not carry the claim. **Test**: open the target section — it must exist and state what the pointer says it states (when the target file is not already loaded, read that one section). Retarget the pointer when a loaded file is the real owner; otherwise report it — the owner needs the sentence, or the pointing file must own the rule. Never write the owner file under this signal. |
-| **Unreachable version-skew fallback** | A branch for a `fab` binary older than the skill ("older binary", "if `fab {cmd}` is unavailable", "predates the flag"). Deployed skills come from the pinned binary's own kit tree, so a skill is never newer than its `fab`. **Test**: does the guarded command or flag ship in the same kit as this file? If yes, the branch cannot run — delete it. Fallbacks for independently versioned tools (`rk`, `gig`, `wt`, `gh`, agent CLIs) are reachable and stay. |
+| **Unreachable version-skew fallback** | A branch for a `fab` binary older than the skill ("older binary", "if `fab {cmd}` is unavailable", "predates the flag"). Skills synced to the current pin come from that pinned binary's own kit tree, so they are never newer than their `fab`. **Test**: does the guarded command or flag ship in the same kit as this file? If yes, the branch cannot run in a synced project — propose deleting it. Skew stays reachable in two states: a `FAB_KIT_PATH` override serving a newer kit, and a pin moved back without re-running `fab sync`. A fallback that serves only those states is still a hit, but every proposed removal is listed in the approval report as a **fallback removal** — the file, the fallback, and those two states — so the user can keep it. An approved fallback removal is the one exception to the "never remove error handling" rule (Optimization Rule 1, § Constraints). Fallbacks for independently versioned tools (`rk`, `gig`, `wt`, `gh`, agent CLIs) are reachable and stay. |
 
 **Structural signals**:
 
@@ -101,15 +101,15 @@ For each skill file, read it fully and evaluate against these bloat signals.
 
 1. Read the skill file
 2. Run the content bloat-signal analysis on the named skill AND both structural checks (TOC, reference depth)
-3. Produce a **before/after line count**, a **summary of content changes** (what was cut and why, 1 line per change), a **TOC action** (added / already present / not needed under 100 lines), and any **duplication findings**, **pointer findings** (dangling pointers that could not be retargeted) or **depth findings** (all report-only). Add one line saying the cross-skill comparison did not run and that naming the peer skills runs it
+3. Produce a **before/after line count**, a **summary of content changes** (what was cut and why, 1 line per change), a **TOC action** (added / already present / not needed under 100 lines), any **fallback removals** (the version-skew signal's disclosure), and any **duplication findings**, **pointer findings** (dangling pointers that could not be retargeted) or **depth findings** (all report-only). Add one line saying the cross-skill comparison did not run and that naming the peer skills runs it
 4. Present the summary to the user with `AskUserQuestion`: "Apply these optimizations to {skill-name}?"
-5. On approval, write the optimized file (content trim + TOC insertion). Duplication, pointer and depth findings are reported, never auto-applied.
+5. On approval, write the optimized file (content trim + TOC insertion), leaving in place any fallback the user asked to keep. Duplication, pointer and depth findings are reported, never auto-applied.
 
 ### Batch mode (no argument)
 
 1. Read all skill files, sorted by line count descending (biggest bloat first)
 2. **Content** optimization skips files under 80 lines ("Already lean — skipped"). **Structural** checks (TOC > 100 lines; depth) run on **every** file regardless — sub-80-line files included
-3. For each file, produce the before/after line count, content change summary, TOC action, consumer↔partial duplication findings, pointer findings, and depth findings
+3. For each file, produce the before/after line count, content change summary, TOC action, fallback removals, consumer↔partial duplication findings, pointer findings, and depth findings
 4. After per-file analysis, run the cross-skill comparison (below)
 5. Present a single consolidated summary table to the user:
 
@@ -118,19 +118,19 @@ For each skill file, read it fully and evaluate against these bloat signals.
 |-------|--------|-------|-----------|-----|----------------|
 ```
 
-6. Below the table, list every report-only duplication finding, pointer finding and depth chain (`{file} → {mid} → {leaf}`) as follow-up candidates — these are NOT applied by this skill.
+6. Below the table, list every proposed fallback removal, so the user can keep one before approving. Then list every report-only duplication finding, pointer finding and depth chain (`{file} → {mid} → {leaf}`) as follow-up candidates — these are NOT applied by this skill.
 7. Ask: "Apply all optimizations, or select specific skills?"
-8. On approval, write all approved files (content trims + TOC insertions; duplication findings, pointer findings and depth chains left for the maintainer)
+8. On approval, write all approved files (content trims + TOC insertions, leaving in place any fallback the user asked to keep; duplication findings, pointer findings and depth chains left for the maintainer)
 
 ### Named set mode (two or more names)
 
 1. For each named file, run single skill mode steps 1–3, without the line about the cross-skill comparison
 2. Run the cross-skill comparison (below)
-3. Report and apply as batch mode steps 5–8: the consolidated table, the report-only findings below it, the "apply all or select" question, then the approved writes
+3. Report and apply as batch mode steps 5–8: the consolidated table, the fallback removals and report-only findings below it, the "apply all or select" question, then the approved writes
 
 ### Cross-skill comparison
 
-Runs in every pass that has two or more content targets (§ Pass Scoping): batch mode and named set mode. Compare the content targets with one another for cross-skill/twin duplication (for example, `fab-ff` ↔ `fab-fff`) and report duplicated-rule clusters. Together with the consumer↔partial findings from the per-file passes, all duplication findings are report-only; extraction or pointer reduction is a separate content-moving change.
+Runs in every pass that has two or more content targets (§ Pass Scoping): batch mode and named set mode. Compare the content targets with one another for cross-skill/twin duplication (for example, `fab-ff` ↔ `fab-fff`) and report duplicated-rule clusters, naming each cluster's owner and the files that can point at it (the ownership rule of the **Sibling duplication** signal). Together with the consumer↔partial findings from the per-file passes, all duplication findings are report-only; extraction or pointer reduction is a separate content-moving change.
 
 ---
 
