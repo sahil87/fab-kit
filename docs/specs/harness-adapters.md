@@ -95,7 +95,7 @@ sequencer observes the five states (below) **structurally** — it holds the sub
 
 **Worker continuation is a native-adapter-only capability** (amendment, `260808-tv3g`). Because the
 handle lives entirely in the sequencer's own context, the native adapter can *keep* a worker rather
-than re-dispatch it: an auto-rework-capable sequencer names its **apply** worker `apply-{id}` at
+than re-dispatch it: an auto-rework-capable driver names its **apply** worker `apply-{id}` at
 dispatch and, on a later rework cycle, sends the triaged findings and chosen rework action to that name
 instead of paying a cold start, and instructs the worker to RE-READ from disk every artifact the
 sequencer edited at that item — always plan.md — because its in-context copy predates those edits.

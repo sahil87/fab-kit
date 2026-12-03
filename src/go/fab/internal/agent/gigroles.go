@@ -30,7 +30,7 @@ var gigStageRoles = map[string]string{
 	"ship":      GigRoleQuick,
 }
 
-// gigRoleNames are gig's four shipped roles, accepted as selectors as themselves.
+// gigRoleNames are the four gig roles fab uses, accepted as selectors as themselves.
 var gigRoleNames = map[string]bool{
 	GigRoleSession: true, GigRoleWorker: true, GigRoleReview: true, GigRoleQuick: true,
 }
@@ -53,7 +53,7 @@ func StageNames() []string {
 	return names
 }
 
-// GigRoleNames returns gig's four shipped roles, sorted.
+// GigRoleNames returns the four gig roles fab uses, sorted.
 func GigRoleNames() []string {
 	names := make([]string, 0, len(gigRoleNames))
 	for role := range gigRoleNames {
@@ -64,8 +64,8 @@ func GigRoleNames() []string {
 }
 
 // GigRole resolves a `fab dispatch resolve` selector to the gig role it asks
-// for: a pipeline stage maps through the stage map (kind "stage"); one of gig's
-// four shipped roles passes through as itself (kind "role"). A stage name wins,
+// for: a pipeline stage maps through the stage map (kind "stage"); one of the
+// four gig roles fab uses passes through as itself (kind "role"). A stage name wins,
 // so `review` — both a stage and a role, asking gig for the same role either
 // way — reports as the stage the pipeline skills typed. Anything else, including
 // the retired fab role aliases (default, operator, doing, fast), is not a

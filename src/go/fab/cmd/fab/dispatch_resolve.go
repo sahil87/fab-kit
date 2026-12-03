@@ -21,14 +21,14 @@ import (
 // and the capabilities gig reports for the CLI.
 //
 // The selector is a pipeline stage (mapped through the fixed stage → gig-role map)
-// or one of gig's four shipped roles; anything else, including the retired role
+// or one of the four gig roles fab uses; anything else, including the retired role
 // aliases, is a usage error (exit 2).
 func dispatchResolveCmd() *cobra.Command {
 	var output, cli, model, effort string
 	cmd := &cobra.Command{
 		Use:   "resolve <stage|role> [-o yaml]",
 		Short: "Resolve a stage (or gig role) to gig's agent answer and the dispatch rung (pure query)",
-		Long: "Resolves a pipeline stage — or one of gig's four shipped roles (session, worker,\n" +
+		Long: "Resolves a pipeline stage — or one of the four gig roles fab uses (session, worker,\n" +
 			"review, quick) — to the agent gig chooses for it and the rung fab dispatches it\n" +
 			"through. Pure query: no side effects, no .fab-dispatch/ state, no change argument.\n\n" +
 			"Stage → gig role: intake → session; apply, hydrate, review-pr → worker; review →\n" +

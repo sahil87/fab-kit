@@ -122,35 +122,35 @@ does not use gig's `orchestrator` role, and the session that sequences a pipelin
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Every site where "orchestrator" meant the pipeline session reads "sequencer" in `src/kit/skills`, `src/go`, `docs/specs`
-- [ ] A-002 R2: `_preamble.md` reads "## Subagent Dispatch (Driver Skills)" with a matching Contents entry; the auto-rework-capable class reads "driver"
-- [ ] A-003 R3: `fab-proceed.md` `description:`, the README row and the specs rows read "entry point"
-- [ ] A-004 R4: external-reader and coordinator sites read "caller" / "coordinator" / "coordinating skill"
-- [ ] A-005 R7: the role sentence is present in `_cli-fab-pane.md` § fab dispatch resolve and in `stage-models.md`
+- [x] A-001 R1: Every site where "orchestrator" meant the pipeline session reads "sequencer" in `src/kit/skills`, `src/go`, `docs/specs`
+- [x] A-002 R2: `_preamble.md` reads "## Subagent Dispatch (Driver Skills)" with a matching Contents entry; the auto-rework-capable class reads "driver"
+- [x] A-003 R3: `fab-proceed.md` `description:`, the README row and the specs rows read "entry point"
+- [x] A-004 R4: external-reader and coordinator sites read "caller" / "coordinator" / "coordinating skill"
+- [x] A-005 R7: the role sentence is present in `_cli-fab-pane.md` § fab dispatch resolve and in `stage-models.md`
 
 ### Behavioral Correctness
 
-- [ ] A-006 R5: help strings in the five Go files agree with the wording in `_cli-fab.md` / `_cli-fab-pane.md`; `docs/site/skill.md` equals `src/go/fab/cmd/fab/skill.md`
-- [ ] A-007 R5: no stale pointer to a renamed heading remains
+- [x] A-006 R5: help strings in the five Go files agree with the wording in `_cli-fab.md` / `_cli-fab-pane.md`; `docs/site/skill.md` equals `src/go/fab/cmd/fab/skill.md`
+- [x] A-007 R5: no stale pointer to a renamed heading remains
 
 ### Removal Verification
 
-- [ ] A-008 R6: the intake § 5 grep returns only the § 3 sentences, quoted change names and `docs/specs/findings/`
+- [x] A-008 R6: the intake § 5 grep returns only the § 3 sentences, quoted change names and `docs/specs/findings/`
 
 ### Scenario Coverage
 
-- [ ] A-009 R6: `260325-kxw7-fab-proceed-orchestrator` lines, "orchestration" and "orchestrates" are unchanged; `docs/memory/`, `src/kit/migrations/`, other change folders are untouched
+- [x] A-009 R6: `260325-kxw7-fab-proceed-orchestrator` lines, "orchestration" and "orchestrates" are unchanged; `docs/memory/`, `src/kit/migrations/`, other change folders are untouched
 
 ### Edge Cases & Error Handling
 
-- [ ] A-010 R6: nothing machine-read was renamed; any machine-read occurrence found is listed in the apply result
+- [x] A-010 R6: nothing machine-read was renamed; any machine-read occurrence found is listed in the apply result
 
 ### Code Quality
 
-- [ ] A-011 Pattern consistency: wording follows the term map by meaning, not blind replacement; articles ("an orchestrator" → "a sequencer") are correct
-- [ ] A-012 No unnecessary duplication: the role sentence is stated once per owner (skill, spec), not restated elsewhere
-- [ ] A-013 Editing deployed skills directly: no file under `.agents/skills/` or `.claude/skills/` changed
-- [ ] A-014 Changing a CLI command without updating the CLI reference + tests: help text changes are mirrored in `_cli-fab.md` / `_cli-fab-pane.md`, and `just test` is green
+- [x] A-011 Pattern consistency: wording follows the term map by meaning, not blind replacement; articles ("an orchestrator" → "a sequencer") are correct
+- [x] A-012 No unnecessary duplication: the role sentence is stated once per owner (skill, spec), not restated elsewhere
+- [x] A-013 Editing deployed skills directly: no file under `.agents/skills/` or `.claude/skills/` changed
+- [x] A-014 Changing a CLI command without updating the CLI reference + tests: help text changes are mirrored in `_cli-fab.md` / `_cli-fab-pane.md`, and `just test` is green
 
 ## Assumptions
 
@@ -177,3 +177,7 @@ does not use gig's `orchestrator` role, and the session that sequences a pipelin
 **Left for a decision, not changed**: `_cli-fab-pane.md` and `stage-models.md` still say "gig's four shipped roles" in other sentences. With the new sentence naming gig's `orchestrator` role, "four shipped roles" now reads as fab's four; the intake scopes only the one sentence, so those were not touched.
 
 **Tests**: `just test` green (fab and fab-kit modules). `docs/site/skill.md` and `src/go/fab/cmd/fab/skill.md` re-synced with `scripts/sync-skill.sh` and byte-identical.
+
+## Deletion Candidates
+
+- None — this wording-only change rewords prose, comments and help text; it made no file, function, branch or config key redundant.

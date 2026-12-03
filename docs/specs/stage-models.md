@@ -21,7 +21,7 @@ user can run judgment-heavy stages (review) on a high-end model and effort while
 
 | Term | Meaning |
 |------|---------|
-| **role** | One of gig's four shipped roles — `session` (who you talk to), `worker` (who does the work), `review` (who checks the work), `quick` (who does the small stuff) — or one a tool registered. A role is *what an agent is for*. |
+| **role** | One of the four gig roles fab uses — `session` (who you talk to), `worker` (who does the work), `review` (who checks the work), `quick` (who does the small stuff). gig ships others and lets tools register more; fab asks for none of them. A role is *what an agent is for*. |
 | **answer** | gig's `result` for a role: `{cli, model, effort, command{start,run,prompt}, env, can{run,effort,resume,native}, skill_prefix}`. What a role resolves *to*. |
 | **stage** | A pipeline stage. fab maps each to one gig role (below). |
 | **rung** | How a stage is handed to its worker: `pane` (tmux pane, `fab dispatch open → ready → deliver`), `native` (the harness's Agent tool) or `headless` (detached `fab dispatch start`). Chosen by fab, from `dispatch.mode` and the answer's capabilities. |
@@ -42,7 +42,7 @@ user can run judgment-heavy stages (review) on a high-end model and effort while
 fab uses gig's `session`, `worker`, `review` and `quick` roles; it does not use gig's `orchestrator` role, and the session that sequences a pipeline is an ordinary `session`.
 
 This is Go policy (`internal/agent/gigroles.go`), not user data: the user's lever is `gig preset`,
-which changes what a role resolves to. The four shipped roles also resolve as themselves
+which changes what a role resolves to. Those four roles also resolve as themselves
 (`fab dispatch resolve session`), which is how `/fab-proceed`'s prefix steps ask — `session` for the
 `_intake` create-intake dispatch, `quick` for `/fab-switch` and `/git-branch`. fab's former role
 names (`default`, `operator`, `doing`, `fast`) and `hydrate` *as a role* are gone: `hydrate` is a
