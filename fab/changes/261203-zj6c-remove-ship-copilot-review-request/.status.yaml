@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-03T16:34:21Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-03T16:34:30Z"}
     review: {started_at: "2026-12-03T16:34:30Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-03T16:36:17Z"}
     hydrate: {started_at: "2026-12-03T16:36:17Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T16:36:40Z"}
-    ship: {started_at: "2026-12-03T16:36:40Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-03T16:36:40Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-03T16:37:02Z"}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/720
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 451
+    added: 454
     deleted: 48
-    net: 403
+    net: 406
     excluding:
         added: 1
         deleted: 29
@@ -49,9 +50,9 @@ true_impact:
         added: 0
         deleted: 0
         net: 0
-    computed_at: "2026-12-03T16:36:40Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-03T16:37:02Z"
+    computed_at_stage: ship
 summary: /git-pr no longer requests a Copilot review at ship (Step 4b-bis removed); fab issues no review request anywhere
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-03T16:36:40Z
+last_updated: 2026-12-03T16:37:02Z
