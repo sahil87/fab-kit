@@ -14,7 +14,7 @@ import (
 )
 
 func paneOpenCmd() *cobra.Command {
-	var cli, provider, role, dir string
+	var cli, role, dir string
 	var jsonFlag bool
 	cmd := &cobra.Command{
 		Use:   "open --cli <name>",
@@ -28,8 +28,7 @@ func paneOpenCmd() *cobra.Command {
 			"worker-column placement, no title, no dispatch record, no .fab-dispatch/ state —\n" +
 			"this is the CLI-generic primitive; `fab dispatch open` is the record-keeping\n" +
 			"binding for pipeline workers.\n\n" +
-			"--json emits a single {\"pane\",\"cli\",\"server\"} object (plus a deprecated\n" +
-			"duplicate \"provider\" key for one minor release) instead of the text\n" +
+			"--json emits a single {\"pane\",\"cli\",\"server\"} object instead of the text\n" +
 			"report (server is null for the default socket). Probe the pane with\n" +
 			"`fab pane ready`, then hand it a prompt with `fab pane deliver`.\n\n" +
 			"Exit codes: 0 spawned; 1 resolution/operational failure (gig's error, no\n" +
@@ -39,22 +38,14 @@ func paneOpenCmd() *cobra.Command {
   fab pane open --cli kimi --server work --json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cli, cliSet, err := resolveCLIFlag(cmd, cli, provider)
-			if err != nil {
-				return err
-			}
-			if !cliSet {
-				return fmt.Errorf(`required flag(s) "cli" not set`)
-			}
 			return runPaneOpen(cmd, cli, role, dir, jsonFlag)
 		},
 	}
-	addCLIFlag(cmd, &cli, &provider, "CLI whose gig `start` command is spawned (required)")
+	cmd.Flags().StringVar(&cli, "cli", "", "CLI whose gig start command is spawned (required)")
+	_ = cmd.MarkFlagRequired("cli")
 	cmd.Flags().StringVar(&role, "role", agent.GigRoleSession, "role whose model/effort gig fills in (a pipeline stage or one of gig's roles: session, worker, review, quick)")
 	cmd.Flags().StringVarP(&dir, "cwd", "c", "", "working directory for the new pane (default: current directory)")
 	cmd.Flags().BoolVar(&jsonFlag, "json", false, "Emit structured JSON output")
-	// --cli is required, but not through cobra's MarkFlagRequired: that would
-	// reject a script still passing the hidden deprecated --provider alias.
 	return cmd
 }
 
@@ -120,10 +111,9 @@ func runPaneOpen(cmd *cobra.Command, cli, role, dir string, jsonFlag bool) error
 	out := cmd.OutOrStdout()
 	if jsonFlag {
 		return json.NewEncoder(out).Encode(paneOpenJSON{
-			Pane:     paneID,
-			CLI:      cli,
-			Provider: cli,
-			Server:   toNullable(server),
+			Pane:   paneID,
+			CLI:    cli,
+			Server: toNullable(server),
 		})
 	}
 	fmt.Fprintf(out, "opened pane %s (CLI %s)\n", paneID, cli)
@@ -137,10 +127,7 @@ func runPaneOpen(cmd *cobra.Command, cli, role, dir string, jsonFlag bool) error
 // nullable via the shared toNullable contract: the default socket reports
 // null rather than "".
 type paneOpenJSON struct {
-	Pane string `json:"pane"`
-	CLI  string `json:"cli"`
-	// Provider duplicates CLI for the provider → cli deprecation window
-	// (261120-f2ly); removed with the other pre-2.31 spellings.
-	Provider string  `json:"provider"`
-	Server   *string `json:"server"`
+	Pane   string  `json:"pane"`
+	CLI    string  `json:"cli"`
+	Server *string `json:"server"`
 }

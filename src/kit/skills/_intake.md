@@ -57,9 +57,10 @@ If a check finds an existing change, do NOT create a duplicate — **route to re
 Run `fab change new` with appropriate flags:
 - `--slug <slug>` — the slug from Step 1 (descriptive only, no issue ID)
 - `--change-id <4char>` — only if a backlog ID was detected in Step 0 (the 4-char backlog ID becomes the change ID)
+- `--skill <name>` — `fab-new`, `fab-draft`, or `fab-proceed` for its create-new dispatch
 - `--log-args <description>` — the original description text
 
-Capture the folder name from stdout. The command handles date generation, random ID generation (if no `--change-id`), collision detection, directory creation, `created_by` detection, `.status.yaml` initialization, and command logging (when `--log-args` is provided).
+Capture the folder name from stdout. The command handles date generation, random ID generation (if no `--change-id`), collision detection, directory creation, `created_by` detection, `.status.yaml` initialization, and command logging under the skill's name when `--log-args` is provided.
 
 If a Linear ticket was detected in Step 0, record the issue ID via `fab status`:
 `fab status add-issue {name} DEV-988` (using the actual detected ID).

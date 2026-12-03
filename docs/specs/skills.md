@@ -92,7 +92,7 @@ Consumer reads _generation.md (via helpers: declaration)
 ├─ 0 Parse input: Linear ID → MCP fetch / backlog ID → read fab/backlog.md / natural language as-is
 ├─ 1 Generate slug (2–6 word kebab)
 ├─ 2 Gap analysis
-├─ 3 Create change: collision pre-checks → [existing] route to resume, STOP / else fab change new [--change-id] (+ fab status add-issue if Linear)
+├─ 3 Create change: collision pre-checks → [existing] route to resume, STOP / else fab change new --slug <slug> [--change-id <4char>] --skill <name> --log-args <description> (+ fab status add-issue if Linear)
 ├─ 4 Mine conversation context → Certain/Confident assumption rows
 ├─ 5 Generate intake.md → _generation.md § Intake Generation
 ├─ 6 Verify change type — [if wrong] fab status set-change-type

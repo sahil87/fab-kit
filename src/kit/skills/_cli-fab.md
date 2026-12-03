@@ -95,7 +95,7 @@ See `_preamble.md` § Common fab Commands for the headline. Full subcommand tabl
 
 | Subcommand | Usage | Purpose |
 |------------|-------|---------|
-| `new` | `new --slug <slug> [--change-id <4char>] [--log-args <desc>]` | Create new change — `<slug>` must be 2-6 lowercase kebab-case words |
+| `new` | `new --slug <slug> [--change-id <4char>] [--skill <name>] [--log-args <desc>]` | Create new change — `<slug>` must be 2-6 lowercase kebab-case words. `--skill` names the creating skill for the intake driver and command-log entry (default `fab-new`). |
 | `rename` | `rename --folder <current-folder> --slug <new-slug>` | Rename slug (prefix immutable) — `<new-slug>` must be 2-6 lowercase kebab-case words |
 | `resolve` | `resolve [<override>]` | Thin wrapper over `fab resolve --folder` — the same shared implementation, identical output and error strings |
 | `switch` | `switch <name> \| --none` | Switch active change (writes `.fab-status.yaml` symlink) |

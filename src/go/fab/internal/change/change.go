@@ -18,17 +18,23 @@ import (
 	sf "github.com/sahil87/fab-kit/src/go/fab/internal/statusfile"
 )
 
+// DefaultSkill is the creating skill recorded when no skill name is supplied.
+const DefaultSkill = "fab-new"
+
 var slugRegex = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+){1,5}$`)
 var idRegex = regexp.MustCompile(`^[a-z0-9]{4}$`)
 var idChars = "abcdefghijklmnopqrstuvwxyz0123456789"
 
 // New creates a new change directory with initialized .status.yaml.
-func New(fabRoot, slug, changeID, logArgs string) (string, error) {
+func New(fabRoot, slug, changeID, skill, logArgs string) (string, error) {
 	if slug == "" {
 		return "", fmt.Errorf("--slug is required")
 	}
 	if !slugRegex.MatchString(slug) {
 		return "", fmt.Errorf("Invalid slug format '%s' (expected 2-6 lowercase kebab-case words, e.g. 'add-oauth-support')", slug)
+	}
+	if skill == "" {
+		skill = DefaultSkill
 	}
 
 	idProvided := changeID != ""
@@ -91,12 +97,12 @@ func New(fabRoot, slug, changeID, logArgs string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("load new status: %w", err)
 	}
-	if err := status.Start(statusFile, statusPath, fabRoot, "intake", "fab-new", "", ""); err != nil {
+	if err := status.Start(statusFile, statusPath, fabRoot, "intake", skill, "", ""); err != nil {
 		return "", fmt.Errorf("start intake: %w", err)
 	}
 
 	if logArgs != "" {
-		_ = log.Command(fabRoot, "fab-new", folderName, logArgs)
+		_ = log.Command(fabRoot, skill, folderName, logArgs)
 	}
 
 	return folderName, nil

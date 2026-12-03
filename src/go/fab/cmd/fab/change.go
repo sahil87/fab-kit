@@ -29,7 +29,7 @@ func changeCmd() *cobra.Command {
 }
 
 func changeNewCmd() *cobra.Command {
-	var slug, changeID, logArgs string
+	var slug, changeID, skill, logArgs string
 
 	cmd := &cobra.Command{
 		Use:   "new",
@@ -39,7 +39,7 @@ func changeNewCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			folder, err := change.New(fabRoot, slug, changeID, logArgs)
+			folder, err := change.New(fabRoot, slug, changeID, skill, logArgs)
 			if err != nil {
 				return err
 			}
@@ -50,7 +50,8 @@ func changeNewCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&slug, "slug", "", "Folder name suffix (required)")
 	cmd.Flags().StringVar(&changeID, "change-id", "", "Explicit 4-char ID (optional)")
-	cmd.Flags().StringVar(&logArgs, "log-args", "", "Description for logman (optional)")
+	cmd.Flags().StringVar(&skill, "skill", change.DefaultSkill, "Creating skill recorded as the intake driver and command name")
+	cmd.Flags().StringVar(&logArgs, "log-args", "", "Text recorded with the command-log entry")
 
 	return cmd
 }
