@@ -569,7 +569,7 @@ func driveReworkSequence(t *testing.T, driver string, cycles int) (entries []tra
 
 // TestHistoryShape_IdenticalRegardlessOfDriver pins the load-bearing invariant
 // behind collapsing the post-intake dual execution mode (260613-fgxx): the
-// foreground/manual path (driver="") and the dispatched orchestrator path
+// foreground/manual path (driver="") and the dispatched sequencer path
 // (driver="fab-fff") issue the SAME fab status call sequence, so the
 // .history.jsonl transition entries they leave agree on every
 // caller-blind field (stage/action/from/reason) — equal modulo the per-run

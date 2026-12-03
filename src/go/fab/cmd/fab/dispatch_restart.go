@@ -14,7 +14,7 @@ import (
 //
 // It relaunches through `start`'s shared path with TWO differences. First, the
 // prompt comes from .fab-dispatch/{id}/{stage}-prompt.md instead of stdin,
-// because the orchestrator that needs to restart may have lost the
+// because the sequencer that needs to restart may have lost the
 // multi-thousand-token block prompt to compaction. Second, `restart` still
 // accepts a PANE landing where `start` no longer does — but a pane landing
 // performs only the spawn-only `open` step and reports on stderr that the

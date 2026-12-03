@@ -26,7 +26,7 @@ func dispatchDeliverCmd() *cobra.Command {
 			"positional argument, which is fire-and-forget: a CLI that silently drops it\n" +
 			"leaves the worker at an empty prompt while the dispatch reads `running`.\n\n" +
 			"`--prompt-file` points the worker at a different prompt — the pane-arm RESUME:\n" +
-			"an orchestrator writes a continuation prompt (triaged findings plus the rework\n" +
+			"a sequencer writes a continuation prompt (triaged findings plus the rework\n" +
 			"action) and delivers it into the still-live apply pane instead of paying a cold\n" +
 			"start. A verified delivery clears the previous attempt's result file, so the\n" +
 			"dispatch reads `running` again; a delivery that never verifies puts it back,\n" +
@@ -72,7 +72,7 @@ func runDispatchDeliver(cmd *cobra.Command, changeArg, stage, promptFile string)
 
 	// Take the PREVIOUS attempt's completion signals out of the way before typing
 	// anything: on a continuation the stale {stage}-result.yaml is what makes the
-	// dispatch read `done`, so leaving it in place would let the orchestrator's
+	// dispatch read `done`, so leaving it in place would let the sequencer's
 	// next `wait` return immediately on the last cycle's result. They are STASHED
 	// rather than deleted, because only a verified delivery has actually
 	// superseded them — see restoreStash below.

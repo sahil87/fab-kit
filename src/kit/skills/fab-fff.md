@@ -45,7 +45,7 @@ The bracket defines pre-flight (intake prerequisite + intake gate), context load
 
 Steps 1–4 all branch on `dispatch:` key presence per `_preamble.md` § CLI-Adapter Dispatch — Steps 1–3 via `_pipeline.md` § Stage Dispatch Procedure, Step 4 via its own two-branch text below. The fff-only delta is that Step 4 dispatches the full `/git-pr` behavior with **self-managed stage transitions** — that skill manages its own `fab status` transitions, so its prompt does not carry the block-contract transition prohibition (the carve-out is owned by `_preamble.md` § Dispatch-Prompt Obligations).
 
-**Light lane** (`_pipeline.md` § Light Lane owns the mechanics): Step 4 runs inline in the orchestrator's context. In the full lane Step 4 dispatches exactly as written below.
+**Light lane** (`_pipeline.md` § Light Lane owns the mechanics): Step 4 runs inline in the sequencer's context. In the full lane Step 4 dispatches exactly as written below.
 
 > **`{name}`** — the change's **folder name** from the preflight YAML (`name` field). Step 4 passes `{name}`, never the 4-char `{id}`: git-pr classifies any argument matching one of the 7 PR type words as a `<type>`, and a 4-char id can collide with `feat`, `docs`, or `test` — a folder name (`{YYMMDD}-{XXXX}-{slug}`) never matches a type token.
 
@@ -53,7 +53,7 @@ Steps 1–4 all branch on `dispatch:` key presence per `_preamble.md` § CLI-Ada
 
 *(Skip if `progress.ship` is `done` — the PR title has already shipped.)*
 
-Read `fab-issue.md` and run the `/fab-issue` behavior for `{name}` **inline in this orchestrator's context, in both lanes** — no dispatch, no `fab dispatch resolve <stage> -o yaml` resolution. It is an optional linking action, not a pipeline stage: it carries no `.status.yaml` progress entry and fires no transition, so a gate skip or deferral never blocks Step 4 (Ship). The gate chain, three-branch outcome, and promptless deferral are owned by `fab-issue.md` — all gates skip gracefully with a one-line report (an unconfigured project sees zero behavior change), and the autonomous carve-out applies in this promptless context. This step runs before ship so `/git-pr` picks up the linked ID in the PR title.
+Read `fab-issue.md` and run the `/fab-issue` behavior for `{name}` **inline in this sequencer's context, in both lanes** — no dispatch, no `fab dispatch resolve <stage> -o yaml` resolution. It is an optional linking action, not a pipeline stage: it carries no `.status.yaml` progress entry and fires no transition, so a gate skip or deferral never blocks Step 4 (Ship). The gate chain, three-branch outcome, and promptless deferral are owned by `fab-issue.md` — all gates skip gracefully with a one-line report (an unconfigured project sees zero behavior change), and the autonomous carve-out applies in this promptless context. This step runs before ship so `/git-pr` picks up the linked ID in the PR title.
 
 ### Step 4: Ship
 

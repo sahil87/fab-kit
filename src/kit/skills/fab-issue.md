@@ -107,7 +107,7 @@ Issues created by branches (b) and (c) use:
 
 ## Autonomous Carve-Out
 
-When invoked from an orchestrator (e.g., `/fab-fff` Step 3.5) or any promptless context:
+When invoked from a driver (e.g., `/fab-fff` Step 3.5) or any promptless context:
 
 - Branch (c) — and the multiple-candidate ambiguity case — MUST NOT prompt. Report `No Linear match — issue creation deferred (run /fab-issue to create one)` and exit cleanly.
 - Branches (a) and (b) proceed unprompted.

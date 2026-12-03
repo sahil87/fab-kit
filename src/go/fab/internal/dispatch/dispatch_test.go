@@ -282,7 +282,7 @@ func TestSelectPaneShape(t *testing.T) {
 		{"--server wins over $TMUX_PANE ⇒ window", true, true, "%7", ShapeWindow},
 		{"--server with no $TMUX_PANE ⇒ window", true, true, "", ShapeWindow},
 
-		// A headless orchestrator passing explicit --pane has no pane to split.
+		// A headless sequencer passing explicit --pane has no pane to split.
 		{"no $TMUX_PANE ⇒ window", true, false, "", ShapeWindow},
 
 		// Not pane mode at all: no worker pane is opened, so the shape is vacuous

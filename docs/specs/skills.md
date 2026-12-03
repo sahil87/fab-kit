@@ -47,7 +47,7 @@ helpers: [_generation, _review, _srad, _pipeline]
 |-------|------------|
 | `fab-new`, `fab-draft` | `[_generation, _srad, _intake]` |
 | `fab-ff`, `fab-fff` | `[_generation, _review, _srad, _pipeline]` (the shared bracket lives in `_pipeline.md`) |
-| `fab-adopt` | `[_srad, _generation, _review, _pipeline]` (orchestrator — reuses the diff-generation procedures, diff-only review, and the auto-rework budget) |
+| `fab-adopt` | `[_srad, _generation, _review, _pipeline]` (sequencing skill — reuses the diff-generation procedures, diff-only review, and the auto-rework budget) |
 | `fab-continue` | `[_srad]` (+ `_generation`/`_review` stage-conditionally, in-body) |
 | `fab-clarify` | `[_srad]` |
 | `code-reorg`, `code-dedupe` | `[_srad]` (SRAD grades proposal/cluster confidence; report-only — no `_intake`/`_generation`) |
@@ -544,7 +544,7 @@ Procedure. `fab-ff.md` binds only the `fab-ff`/`hydrate` driver delta.
 
 **Behavior**:
 1. Check the intake gate (confidence >= 3.0, flat). Abort if below threshold. Skip if `--force`.
-2. **Apply entry** — co-generate `plan.md` (## Requirements from `intake.md` + ## Tasks + ## Acceptance) INLINE in the orchestrator's context (both lanes; an obviously-large intake scope MAY instead dispatch apply-with-co-gen), then fork once on task count: ≤ 5 → light lane (task execution runs inline — no dispatch and no YAML stage resolution), > 5 → full lane (a single apply subagent receives the finished plan via the plan-exists seam and executes unchecked tasks under `## Tasks` in dependency order, running tests after each). Under-specified requirements are resolved inline as graded SRAD assumptions in `plan.md` — no clarify step.
+2. **Apply entry** — co-generate `plan.md` (## Requirements from `intake.md` + ## Tasks + ## Acceptance) INLINE in the sequencer's context (both lanes; an obviously-large intake scope MAY instead dispatch apply-with-co-gen), then fork once on task count: ≤ 5 → light lane (task execution runs inline — no dispatch and no YAML stage resolution), > 5 → full lane (a single apply subagent receives the finished plan via the plan-exists seam and executes unchecked tasks under `## Tasks` in dependency order, running tests after each). Under-specified requirements are resolved inline as graded SRAD assumptions in `plan.md` — no clarify step.
 3. **Review** — dispatch to a single sub-agent (fresh context, in BOTH lanes). The sub-agent returns prioritized findings (must-fix / should-fix / nice-to-have); it inspects items under `plan.md` `## Acceptance` against `## Requirements` and judges the diff on its own merits
 4. **On pass** — advance to hydrate
 5. **On fail** — auto-rework loop (up to `{max_cycles}` cycles, default 3): triage findings by priority, autonomously select rework path (fix code, revise plan, revise requirements), re-apply (light lane: inline; full lane — resume-first: continue the named `apply-{id}` worker on the native arm when reachable, else dispatch fresh), spawn fresh sub-agent for re-review. Escalation after 2 consecutive fix-code attempts. Stop after `{max_cycles}` failed cycles with summary.
@@ -594,7 +594,7 @@ User invokes /fab-ff [change-name] [--force]
 **Behavior**:
 1. **Intake gate** (skip if `--force`): Check confidence >= 3.0 (flat). Abort if below threshold.
 2. **Resumability**: Check `progress` map — skip any stage already marked `done` or `skipped`. Re-invoking after interruption picks up from the first incomplete stage.
-3. **Step 1 — Implementation**: Co-generate `plan.md` (## Requirements from `intake.md` + ## Tasks + ## Acceptance) INLINE in the orchestrator's context (both lanes; an obviously-large intake scope MAY instead dispatch apply-with-co-gen), then fork once on task count: ≤ 5 → light lane (tasks executed inline), > 5 → full lane (one apply subagent, plan pre-existing, executes unchecked tasks under `## Tasks` in dependency order, running tests after each). Under-specified requirements are resolved inline as graded SRAD assumptions — no clarify step.
+3. **Step 1 — Implementation**: Co-generate `plan.md` (## Requirements from `intake.md` + ## Tasks + ## Acceptance) INLINE in the sequencer's context (both lanes; an obviously-large intake scope MAY instead dispatch apply-with-co-gen), then fork once on task count: ≤ 5 → light lane (tasks executed inline), > 5 → full lane (one apply subagent, plan pre-existing, executes unchecked tasks under `## Tasks` in dependency order, running tests after each). Under-specified requirements are resolved inline as graded SRAD assumptions — no clarify step.
 4. **Step 2 — Review**: Dispatch to review sub-agent (fresh context, prioritized findings — dispatched in BOTH lanes). On failure, triage findings by priority and autonomously select rework path (fix code, revise plan, revise requirements), then re-apply (light lane: inline; full lane — resume-first: continue the named `apply-{id}` worker on the native arm when reachable, else dispatch fresh). Re-review via fresh sub-agent. Retry up to `{max_cycles}` cycles (default 3; escalation after 2 consecutive fix-code). Bail with summary after `{max_cycles}` failed cycles.
 5. **Step 3 — Hydrate**: Hydrate into memory (inline in the light lane, dispatched in the full lane).
 6. **Step 3.5 — Link Linear Issue (optional)**: Run the `/fab-issue` behavior inline in BOTH lanes (no dispatch and no YAML stage resolution) — its gate chain skips gracefully (an unconfigured project sees zero behavior change), the promptless deferral applies, and a skip never blocks ship.
@@ -621,7 +621,7 @@ User invokes /fab-fff [change-name] [--force]
 
 ## `/fab-proceed`
 
-**Purpose**: Context-aware orchestrator — detects the current pipeline state (active change, branch, conversation context, unactivated intakes) and automatically runs whatever prefix steps are needed (fab-new, fab-switch, git-branch) before delegating to `/fab-fff` for the full pipeline. Conversation context is the interpretive lens for any unactivated intakes: an unrelated draft never hijacks the pipeline when the current conversation is about a different topic.
+**Purpose**: Context-aware entry point — detects the current pipeline state (active change, branch, conversation context, unactivated intakes) and automatically runs whatever prefix steps are needed (fab-new, fab-switch, git-branch) before delegating to `/fab-fff` for the full pipeline. Conversation context is the interpretive lens for any unactivated intakes: an unrelated draft never hijacks the pipeline when the current conversation is about a different topic.
 
 **Prerequisite**: None — can bootstrap from conversation context alone.
 
@@ -675,7 +675,7 @@ User invokes /fab-proceed
 
 ## `/fab-adopt`
 
-**Purpose**: Bring a **completed-but-off-pipeline** change into the Fab pipeline (scenario B — a feature branch authored without fab, with an **OPEN** or **not-yet-created** PR). It is the *real* pipeline entered late, with **apply** marked `skipped` (the only stage that cannot meaningfully re-run when the code already exists); intake/review/hydrate/ship all genuinely run. A **MERGED** PR (scenario A — retroactive backfill) is out of scope and STOPs at Step 0. A thin orchestrator on the `/fab-proceed`/`/fab-ff` pattern — `helpers: [_srad, _generation, _review, _pipeline]`.
+**Purpose**: Bring a **completed-but-off-pipeline** change into the Fab pipeline (scenario B — a feature branch authored without fab, with an **OPEN** or **not-yet-created** PR). It is the *real* pipeline entered late, with **apply** marked `skipped` (the only stage that cannot meaningfully re-run when the code already exists); intake/review/hydrate/ship all genuinely run. A **MERGED** PR (scenario A — retroactive backfill) is out of scope and STOPs at Step 0. A thin sequencing skill on the `/fab-proceed`/`/fab-ff` pattern — `helpers: [_srad, _generation, _review, _pipeline]`.
 
 **Prerequisite**: An active branch (not detached HEAD, not the default branch) with a non-empty diff against the base-branch merge-base (PR `baseRefName` when a PR exists, else the default branch), and no fab change already mapping to that branch.
 
@@ -685,7 +685,7 @@ User invokes /fab-proceed
 1. **Step 0 — Guards & diff base**: reuse `/git-pr`'s guard idioms — STOP on detached HEAD / default branch / MERGED PR (scenario A) / branch-already-maps-to-a-change (point at `/fab-continue`) / empty diff. `OPEN` and `none` PR states proceed. Resolve `base_branch` from the PR's `baseRefName` when a PR exists (else the default branch; fail open to the default when the ref vanished), `base=$(git merge-base HEAD origin/{base_branch})`, and capture the diff.
 2. **Steps 1+2 — one main-session generation pass** (same agent, not dispatched): `fab change new --slug {slug}` + activate (branch exists — `/fab-new` Step 11 row 1/2) + record the Step 0 base via `fab status set-base-branch {name} {base_branch}`; reconstruct `intake.md` via the **Intake-from-Diff Procedure** (`_generation.md`); **human-confirmation checkpoint** (confirm/correct the reconstructed intent — the late deliberation the bypass skipped) → `fab status advance/finish {name} intake`; write a deliberately MINIMAL `plan.md` via the **Plan-from-Diff Procedure**.
 3. **Step 2 (state)**: `fab status skip {name} apply` (cascades downstream → skipped) then `fab status reset {name} review fab-adopt` (skipped → active, downstream → pending) — yields `apply=skipped, review=active`, **no Go change**; record the fact via `fab status set-summary`.
-4. **Step 3 — Review** (dispatched, `mode: diff-only` — the `_review.md` parameter): the orchestrator owns the verdict (pass incl. zero-findings best-effort → `finish review`; fail → auto-rework per `_pipeline.md` budget when autonomous, hand findings back when interactive).
+4. **Step 3 — Review** (dispatched, `mode: diff-only` — the `_review.md` parameter): the sequencer owns the verdict (pass incl. zero-findings best-effort → `finish review`; fail → auto-rework per `_pipeline.md` budget when autonomous, hand findings back when interactive).
 5. **Step 4 — Hydrate** (dispatched, verbatim per `_pipeline.md` Step 3): the permanent-loss recovery — `docs/memory/` finally reflects what shipped → `finish hydrate`.
 6. **Step 5 — Ship**: `/git-pr {name}` syncs `## Meta` on the OPEN PR (its Step 3d, delegated to `fab pr-sync` — marker splice, no-op when current) or creates the PR fresh when `none`, then `finish ship`.
 7. **Step 6 — Land at ship done**: print the honest-state summary and `Next: /git-pr-review`.

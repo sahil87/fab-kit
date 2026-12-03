@@ -570,7 +570,7 @@ func dispatchSegment() string {
 		"# {stage}-result.yaml and sits at its prompt), so without reaping every\n" +
 		"# finished stage keeps its slice of the worker column for the rest of the run\n" +
 		"# and the panes you actually watch shrink with each completed stage. The\n" +
-		"# orchestrator calls reap right after it reads a done result. REAP IS NOT KILL:\n" +
+		"# sequencer calls reap right after it reads a done result. REAP IS NOT KILL:\n" +
 		"# it fires only on `done`, never on a running/orphaned/failed dispatch, is a\n" +
 		"# no-op for headless dispatches (the process already exited), and touches NO\n" +
 		"# .fab-dispatch/ state — the record and result file stay, so a reaped dispatch\n" +

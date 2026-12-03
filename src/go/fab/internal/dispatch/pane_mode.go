@@ -214,7 +214,7 @@ const (
 //     $TMUX_PANE id is meaningless (pane ids are
 //     server-global, not global) — splitting it would
 //     target an unrelated pane or fail outright.
-//  3. tmuxPane == ""     → ShapeWindow. A headless orchestrator dispatching with
+//  3. tmuxPane == ""     → ShapeWindow. A headless sequencer dispatching with
 //     an explicit --pane has no pane of its own to split.
 //  4. otherwise          → ShapeSplit.
 //

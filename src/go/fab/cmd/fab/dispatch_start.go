@@ -41,7 +41,7 @@ const (
 	// paneDerived — `fab dispatch restart`. Mode is re-derived from the current
 	// environment as before; a headless landing relaunches fully, while a pane
 	// landing performs the spawn-only `open` step and hands the gate back to the
-	// orchestrator.
+	// sequencer.
 	paneDerived
 )
 

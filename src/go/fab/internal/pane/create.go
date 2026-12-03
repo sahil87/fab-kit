@@ -37,7 +37,7 @@ import (
 //
 // The probe is a real tmux query (`tmux [-L <server>] list-sessions`), NOT an
 // $TMUX environment read. That distinction is load-bearing: a dispatching
-// orchestrator may itself be headless (the cross-harness case pane mode exists
+// sequencer may itself be headless (the cross-harness case pane mode exists
 // for), so an $TMUX-only gate would make --pane unusable from exactly those
 // callers. With --server the probe targets that socket; without it, tmux's own
 // default-socket resolution applies. This mirrors `fab resolve --pane`, where
@@ -82,7 +82,7 @@ func ServerReachable(server string) error {
 //
 // This is the FALLBACK pane shape (see internal/dispatch's SelectPaneShape): it
 // is what a dispatcher with no pane of its own to split — a headless
-// orchestrator passing `--pane`, or a caller naming another socket with
+// sequencer passing `--pane`, or a caller naming another socket with
 // `--server` — gets. A dispatcher that IS a tmux pane on the target server gets
 // OpenSplitPane instead.
 //

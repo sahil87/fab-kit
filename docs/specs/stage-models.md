@@ -21,7 +21,7 @@ user can run judgment-heavy stages (review) on a high-end model and effort while
 
 | Term | Meaning |
 |------|---------|
-| **role** | One of gig's four shipped roles — `session` (who you talk to), `worker` (who does the work), `review` (who checks the work), `quick` (who does the small stuff) — or one a tool registered. A role is *what an agent is for*. |
+| **role** | One of the four gig roles fab uses — `session` (who you talk to), `worker` (who does the work), `review` (who checks the work), `quick` (who does the small stuff). gig ships others and lets tools register more; fab asks for none of them. A role is *what an agent is for*. |
 | **answer** | gig's `result` for a role: `{cli, model, effort, command{start,run,prompt}, env, can{run,effort,resume,native}, skill_prefix}`. What a role resolves *to*. |
 | **stage** | A pipeline stage. fab maps each to one gig role (below). |
 | **rung** | How a stage is handed to its worker: `pane` (tmux pane, `fab dispatch open → ready → deliver`), `native` (the harness's Agent tool) or `headless` (detached `fab dispatch start`). Chosen by fab, from `dispatch.mode` and the answer's capabilities. |
@@ -39,8 +39,10 @@ user can run judgment-heavy stages (review) on a high-end model and effort while
 | ship | quick |
 | review-pr | worker |
 
+fab uses gig's `session`, `worker`, `review` and `quick` roles; it does not use gig's `orchestrator` role, and the session that sequences a pipeline is an ordinary `session`.
+
 This is Go policy (`internal/agent/gigroles.go`), not user data: the user's lever is `gig preset`,
-which changes what a role resolves to. The four shipped roles also resolve as themselves
+which changes what a role resolves to. Those four roles also resolve as themselves
 (`fab dispatch resolve session`), which is how `/fab-proceed`'s prefix steps ask — `session` for the
 `_intake` create-intake dispatch, `quick` for `/fab-switch` and `/git-branch`. fab's former role
 names (`default`, `operator`, `doing`, `fast`) and `hydrate` *as a role* are gone: `hydrate` is a
@@ -144,7 +146,7 @@ defaults, not a prohibition.
 
 ## Skill wiring — dispatch sites consume `fab dispatch resolve -o yaml`
 
-The orchestrators (`/fab-ff`, `/fab-fff`, `/fab-proceed`, `/fab-adopt`) and `/fab-continue`'s
+The sequencing skills (`/fab-ff`, `/fab-fff`, `/fab-proceed`, `/fab-adopt`) and `/fab-continue`'s
 sub-agent dispatch call `fab dispatch resolve <stage> -o yaml` immediately before dispatching each
 stage's sub-agent, surface the resolved YAML, and apply the resolved **model AND effort** through
 two seams:
@@ -259,10 +261,10 @@ project that sees elevated rework pins `worker` to the stronger model in a gig p
 
 ## Foreground limitation (advisory only)
 
-A sub-agent's model is set at dispatch time by the orchestrator. Post-intake stages have no
+A sub-agent's model is set at dispatch time by the sequencer. Post-intake stages have no
 foreground path: apply/review/hydrate always dispatch a sub-agent (260613-fgxx), and plain
 `/fab-continue` is a one-stage sequencer that resolves `fab dispatch resolve <stage> -o yaml` and
-dispatches the stage's block like an orchestrator. Intake is pre-boundary: it runs in the main
+dispatches the stage's block exactly as a driver does. Intake is pre-boundary: it runs in the main
 session and resolves no role. The residual advisory-only case is narrow: a stage skill genuinely run
 with **no dispatch at all** — fab cannot switch the session model mid-run, so the configured
 profile is advisory: the skill MAY note "this stage is configured for X; you're on Y" but MUST NOT
@@ -286,8 +288,8 @@ single value source for the built-in `dispatch.*` defaults.
 - **Which model each role gets, per-CLI fills, presets, model discovery** — gig's (`gig preset`,
   `gig clis`, `gig models`). fab neither stores nor validates them, and no agent setting is imported
   from the retired fab keys.
-- **Per-invocation `--model-<stage>` flags** on the orchestrators — still deferred as an
-  *orchestrator* surface. The equivalent capability exists one level down, on the query itself:
+- **Per-invocation `--model-<stage>` flags** on the driver skills — still deferred as a
+  *driver* surface. The equivalent capability exists one level down, on the query itself:
   `fab dispatch resolve <stage> -o yaml [--cli] [--model] [--effort]`.
 - **Cost/latency telemetry** per role — out of scope; this is selection only.
 - **Shipped/tested multi-CLI support in fab** — out of scope; v1 proves architecture-neutrality only.

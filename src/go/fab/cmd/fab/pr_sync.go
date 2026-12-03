@@ -57,7 +57,7 @@ func prSyncCmd() *cobra.Command {
 			"body changed — a second run with unchanged inputs is a no-op. " +
 			"Exits non-zero with no side effects when there is no fab context " +
 			"or no open PR on the branch, mirroring pr-meta's " +
-			"graceful-degradation contract. Orchestrators call this at stage " +
+			"graceful-degradation contract. Sequencers call this at stage " +
 			"boundaries; stage workers never do.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

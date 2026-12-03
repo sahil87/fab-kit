@@ -433,7 +433,7 @@ Grades aggregate into a **confidence score** that gates `/fab-ff`. If ambiguity 
 | `/fab-clarify` | Refine the current artifact — resolve gaps without advancing |
 | `/fab-adopt` | Adopt an off-pipeline change — reconstruct intake + plan from an open PR's branch diff, then run review, hydrate, and PR decoration retroactively |
 | `/fab-archive` | Archive a completed change (or restore an archived one) |
-| `/fab-proceed` | Context-aware orchestrator — detects state, runs setup steps, then delegates to `/fab-fff` |
+| `/fab-proceed` | Context-aware entry point — detects state, runs setup steps, then delegates to `/fab-fff` |
 
 ### Setup & Status
 

@@ -818,7 +818,7 @@ func TestDispatchOpen_ServerFlagKeepsTheNewWindowShape(t *testing.T) {
 	}
 }
 
-// TestDispatchOpen_NoTmuxPaneKeepsTheNewWindowShape: a headless orchestrator
+// TestDispatchOpen_NoTmuxPaneKeepsTheNewWindowShape: a headless sequencer
 // running `open` has no pane of its own to split, so the new-window shape applies.
 // TestDispatchOpen_Integration already covers that rung via --server; this test
 // pins the OTHER window rung (no $TMUX_PANE) on the DEFAULT socket, where a stray
@@ -826,7 +826,7 @@ func TestDispatchOpen_ServerFlagKeepsTheNewWindowShape(t *testing.T) {
 func TestDispatchOpen_NoTmuxPaneKeepsTheNewWindowShape(t *testing.T) {
 	repoRoot, id := setupDispatchRepoWithCommands(t, "", `sh -c 'sleep 30' _`)
 	tmuxScoped, _ := startPrivateTmuxWithPane(t)
-	// The orchestrator is not a pane: unset the anchor the helper just set.
+	// The sequencer is not a pane: unset the anchor the helper just set.
 	t.Setenv("TMUX_PANE", "")
 
 	out, err := runOpen(t, "prompt", "abcd", "apply")

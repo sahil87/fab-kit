@@ -12,7 +12,7 @@ import (
 
 // agentGigRepo creates a temp fab repo with the given project config body,
 // chdirs into it (TMUX cleared, cwd restored on cleanup) and installs a fake gig
-// that answers the four shipped roles with Claude Code. Individual tests
+// that answers the four gig roles fab uses with Claude Code. Individual tests
 // override a role's answer through the returned fake.
 //
 // The fake gig, a temp HOME and a PATH scrubbed of the real gig are the only

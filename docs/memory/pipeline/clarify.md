@@ -8,7 +8,7 @@ description: "`/fab-clarify` skill — intake-only, dual modes (suggest/auto), i
 
 ## Overview
 
-The `/fab-clarify` skill deepens and refines the **intake** artifact (`intake.md`) without advancing. It is **intake-only** (j6cs): clarification is the intake-time, human-facing activity where the developer's decisions and disambiguation happen, gated by the single intake confidence gate. There is no post-intake clarify — inside apply, the agent resolves ambiguity inline as graded SRAD assumptions in `plan.md`'s `## Assumptions`, not via this skill. It operates in two modes depending on call context: **suggest mode** for interactive user-driven clarification, and **auto mode** for autonomous resolution (machine-readable result; no orchestrator currently invokes it) (j6cs).
+The `/fab-clarify` skill deepens and refines the **intake** artifact (`intake.md`) without advancing. It is **intake-only** (j6cs): clarification is the intake-time, human-facing activity where the developer's decisions and disambiguation happen, gated by the single intake confidence gate. There is no post-intake clarify — inside apply, the agent resolves ambiguity inline as graded SRAD assumptions in `plan.md`'s `## Assumptions`, not via this skill. It operates in two modes depending on call context: **suggest mode** for interactive user-driven clarification, and **auto mode** for autonomous resolution (machine-readable result; no driver currently invokes it) (j6cs).
 
 ## Requirements
 
@@ -17,7 +17,7 @@ The `/fab-clarify` skill deepens and refines the **intake** artifact (`intake.md
 `/fab-clarify` SHALL support two modes, determined by the `[AUTO-MODE]` prefix defined in the Skill Invocation Protocol — the protocol (prefix placement, detection, transitivity) is defined in `fab-clarify.md` § Skill Invocation Protocol itself, its sole referencer; `_preamble.md` carries only a 2-line pointer and its § Subagent Dispatch references that location (zc9m):
 
 - **Suggest mode**: Activated when the `[AUTO-MODE]` prefix is **absent** (e.g., user invokes `/fab-clarify` directly). Interactive, presents structured questions one at a time with recommendations and options.
-- **Auto mode**: Activated when the `[AUTO-MODE]` prefix is **present**. Autonomous, resolves gaps without user interaction and returns a machine-readable result. Retained for future use — no orchestrator currently invokes it (j6cs).
+- **Auto mode**: Activated when the `[AUTO-MODE]` prefix is **present**. Autonomous, resolves gaps without user interaction and returns a machine-readable result. Retained for future use — no driver currently invokes it (j6cs).
 
 There SHALL be no `--suggest` or `--auto` flags on the clarify skill.
 
@@ -72,7 +72,7 @@ At the end of each session, the skill SHALL display a coverage summary with four
 
 #### Autonomous Resolution
 
-In auto mode, the skill SHALL resolve gaps in `intake.md` using available context (config, constitution, memory files). It classifies each gap as resolvable, blocking, or non-blocking. The scan includes `<!-- assumed: ... -->` markers — those confirmable from context are resolved (marker removed), others are classified as blocking or non-blocking. No orchestrator invokes auto mode (j6cs); it is retained for future use and operates on `intake.md` only.
+In auto mode, the skill SHALL resolve gaps in `intake.md` using available context (config, constitution, memory files). It classifies each gap as resolvable, blocking, or non-blocking. The scan includes `<!-- assumed: ... -->` markers — those confirmable from context are resolved (marker removed), others are classified as blocking or non-blocking. No driver invokes auto mode (j6cs); it is retained for future use and operates on `intake.md` only.
 
 #### Grade Reclassification
 
@@ -132,7 +132,7 @@ The pre-flight stage guard MUST allow only `intake`. At any post-intake stage (`
 
 ### Clarify is Intake-Only (j6cs)
 **Decision**: `/fab-clarify` accepts only the `intake` target. The former `spec` and `plan` targets were removed when the spec stage was merged into apply. The recompute-confidence step was inverted: instead of skipping at intake, it now always runs `fab score --stage intake <change>`.
-**Why**: With one manual stage (intake) and one confidence gate, clarification is the intake-time activity where the developer's decisions happen. After intake, the agent runs unattended — under-specified requirements encountered inside apply are resolved as graded SRAD assumptions in `plan.md`'s `## Assumptions`, not via a clarify session. The intake gate is the guard: a sub-threshold intake never reaches `done`, so gate-checking orchestrators can't enter apply. The SRAD Critical Rule (Unresolved must be asked/bailed) therefore applies at intake-time skills only (`/fab-new`, `/fab-clarify`).
+**Why**: With one manual stage (intake) and one confidence gate, clarification is the intake-time activity where the developer's decisions happen. After intake, the agent runs unattended — under-specified requirements encountered inside apply are resolved as graded SRAD assumptions in `plan.md`'s `## Assumptions`, not via a clarify session. The intake gate is the guard: a sub-threshold intake never reaches `done`, so gate-checking drivers can't enter apply. The SRAD Critical Rule (Unresolved must be asked/bailed) therefore applies at intake-time skills only (`/fab-new`, `/fab-clarify`).
 **Rejected**: Keeping a `plan` target for post-apply-entry requirement clarification — re-adds an interactive checkpoint to the unattended segment; rework already flows through `/fab-continue` editing `plan.md` `## Requirements`.
 *Introduced by*: 260601-j6cs-merge-spec-into-apply
 
@@ -143,8 +143,8 @@ The pre-flight stage guard MUST allow only `intake`. At any post-intake stage (`
 *Updated by*: 260210-nan4-define-auto-mode-signaling; 260611-zc9m-preamble-context-diet (protocol definition relocated into `fab-clarify.md`)
 
 ### `[AUTO-MODE]` Protocol Co-located with Its Sole Referencer (zc9m)
-**Decision**: The `[AUTO-MODE]` Skill Invocation Protocol (prefix, placement, detection, transitivity) moved from `_preamble.md` into `fab-clarify.md` § Skill Invocation Protocol — its sole referencer (j6cs) removed the orchestrator auto-clarify steps. `_preamble.md` keeps a 2-line pointer, and its live § Subagent Dispatch section references the new location. `fab-clarify`'s Auto Mode is **retained** — zero behavior change.
-**Why**: The protocol is dormant (no skill currently invokes another with the prefix) yet was paid for by every skill on every invocation via the always-load preamble. Co-locating it with the only skill that consumes it keeps the contract fully specified while removing it from the universal tax. The user explicitly chose **move over delete** at intake: deleting both dormant halves (protocol + Auto Mode) would have been a behavior decision, and retention preserves the machine-readable auto-mode path for future orchestrators at zero cost.
+**Decision**: The `[AUTO-MODE]` Skill Invocation Protocol (prefix, placement, detection, transitivity) moved from `_preamble.md` into `fab-clarify.md` § Skill Invocation Protocol — its sole referencer (j6cs) removed the driver auto-clarify steps. `_preamble.md` keeps a 2-line pointer, and its live § Subagent Dispatch section references the new location. `fab-clarify`'s Auto Mode is **retained** — zero behavior change.
+**Why**: The protocol is dormant (no skill currently invokes another with the prefix) yet was paid for by every skill on every invocation via the always-load preamble. Co-locating it with the only skill that consumes it keeps the contract fully specified while removing it from the universal tax. The user explicitly chose **move over delete** at intake: deleting both dormant halves (protocol + Auto Mode) would have been a behavior decision, and retention preserves the machine-readable auto-mode path for future drivers at zero cost.
 **Rejected**: Deleting the protocol and fab-clarify's Auto Mode (user decision — loses retained-for-future-use behavior). Leaving the protocol in the preamble (every skill pays for a protocol nothing live uses).
 *Introduced by*: 260611-zc9m-preamble-context-diet
 

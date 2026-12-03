@@ -22,7 +22,7 @@
 // exit'` (where <cmd> runs under the user's interactive shell — see
 // WrapperArgv) makes the SHELL the supervisor (records the exit code itself), and
 // Launch's SysProcAttr{Setsid:true} detaches that shell into its own session/
-// process group so the dispatch survives the orchestrator dying — no Go process
+// process group so the dispatch survives the sequencer dying — no Go process
 // remains in the loop. (The intake's `setsid sh -c` form describes the intent;
 // the detach is done by the Setsid syscall attr, not a `setsid` binary prefix,
 // so the recorded pid tracks the live worker — see dispatch_posix.WrapperArgv.)

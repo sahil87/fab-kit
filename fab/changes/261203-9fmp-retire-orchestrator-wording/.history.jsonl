@@ -1,0 +1,9 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-03T07:52:35Z"}
+{"args":"Stop calling fab's pipeline session and its callers 'orchestrator': gig now ships a role of that name; use sequencer, driver and caller instead","cmd":"fab-new","event":"command","ts":"2026-12-03T07:52:35Z"}
+{"delta":"+4.1","event":"confidence","score":4.1,"trigger":"calc-score","ts":"2026-12-03T07:53:30Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-03T08:08:14Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-03T08:08:14Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-03T08:13:08Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-03T08:18:52Z"}
+{"event":"review","result":"passed","ts":"2026-12-03T08:18:52Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-03T08:21:36Z"}

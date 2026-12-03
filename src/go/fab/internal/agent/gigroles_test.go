@@ -43,7 +43,7 @@ func TestGigRole_StagesAndShippedRolesOnly(t *testing.T) {
 	cases := []struct {
 		selector, role, kind string
 	}{
-		// gig's four shipped roles pass through as themselves
+		// the four gig roles fab uses pass through as themselves
 		{"session", "session", "role"},
 		{"worker", "worker", "role"},
 		{"review", "review", "stage"}, // both a stage and a role, the same gig role either way; the stage name wins
