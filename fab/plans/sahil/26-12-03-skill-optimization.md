@@ -41,6 +41,7 @@ Target: roughly 700 KB → 450 KB of skill text, with a dispatched worker loadin
 | Owner-or-pointer holds | Every rule moved or trimmed keeps exactly one owner; everything else points at it (`fab/project/code-quality.md` § Anti-Patterns) | The drift mechanism this plan exists to remove |
 | Deployed content cites no fab-kit-only path | No `src/go/*`, `docs/memory/*`, `docs/specs/*` or `docs/site/*` citation in `src/kit/**` (Constitution V) | About 20 `internal/…` and `status.go:NNN` citations exist today |
 | Load-structure first, prose second | Steps that change what is loaded (L*) land before the prose sweeps (S*) | Largest saving per unit of risk: mostly moving text, not rewriting it |
+| **fab runs no mutating git operation** | Checkout, branch create/rename, commit, rebase and push stay in skill prose, run by the agent. `fab` may read git state (refs, merge-base) | User decision (2026-12-03). Rules out moving branch creation (former B2) and rebase/push (former B4) into the binary |
 | Keep `git-pr.md` step numbers | Shorten the content of Steps 0, 0b, 1, 2, 3a, 3a-bis, 3a-ter, 3b, 3c, 3d, 4b, 4c; never renumber them | `_pipeline.md` § PR Boundary Procedure points into them by number |
 
 ---
@@ -122,9 +123,7 @@ Target: roughly 700 KB → 450 KB of skill text, with a dispatched worker loadin
 | **S3** | Prose sweep: intake and git skills | L1, O1 | S2, S4 | M | — |
 | **S4** | Prose sweep: docs, code and internal skills | L1, O1 | S2, S3 | M | — |
 | **B1** | `fab resolve --base-branch` | — | S* (rebases after) | S | — |
-| **B2** | `fab change branch` | B1 | — | M | — |
 | **B3** | `fab change archive`/`restore` print their own report | — | — | S | — |
-| **B4** | Rebase + lease push in the binary | B1 | — | M | **user gate** |
 | **R1** | Remove the ship-time Copilot review request from `/git-pr` | — | P1, P2, C1 | S | — |
 | **U1** | Release fab-kit with P2, then `fab-kit upgrade-repo` in fab-kit (bumps `fab/.fab-version`) so this repo's own runs use the new pipeline | P2 merged | — | XS | **user action** |
 
@@ -413,6 +412,14 @@ Files: `_intake.md`, `_srad.md`, `fab-new.md`, `fab-draft.md`, `fab-clarify.md`,
 - `git-pr.md` (29 KB → ~20 KB): 3a-bis numbered list restating its bash block and "Why here"
   rationale; 3a-ter/3b lease explained twice; 3c "legacy `{has_fab}`" and "degrades gracefully";
   3d restating `_cli-fab` § pr-sync; detached-HEAD check stated twice. Keep step numbers.
+- Branch creation stays prose (no-mutating-git decision). `fab-new.md` Step 11 and `git-branch.md`
+  Step 4 carry the same 6-case table (~5.6 KB each). Keep `git-branch.md` as owner and trim
+  `fab-new`'s copy to the cases it can hit (it always creates a new change's branch), or keep both
+  trimmed twins; pointing fab-new at git-branch.md costs more at runtime than the copy. Decide in
+  apply and say why. Use B1's `fab resolve --base-branch` once it lands.
+- `git-pr.md` 3a-ter/3b (rebase and push) stay prose. Trim, but keep load-bearing: capture the
+  lease **before** `git fetch`; push with the explicit `--force-with-lease=<branch>:<oid>`, never
+  the bare flag; the remote-divergence STOP; the conflict classification.
 - `fab-new.md:107`, `git-branch.md:97`: maintainer HTML comments with change IDs.
 - `fab-setup.md`: 1c/1d describe what `fab sync` prints (`scaffold.go:82` prints it itself);
   test_paths marker table repeats Go `detectTestPaths` (keep only JS/TS, .NET, "never bare
@@ -458,18 +465,12 @@ Files: `docs-hydrate-memory.md`, `docs-hydrate-specs.md`, `docs-reorg-memory.md`
 
 ### B1 — `fab resolve --base-branch [<change>]`
 
-Expose the chain Go already has (`impact.ResolveBaseRef`, `impact.go:123`): the recorded base if
+A read-only query (allowed under the no-mutating-git decision). Expose the chain Go already has
+(`impact.ResolveBaseRef`, `impact.go:123`): the recorded base if
 its ref resolves, else `origin/HEAD` if it resolves, else `gh repo view` default branch, else
 `main`/`master`. Prints the branch name. Replace the six copies of the 3-line probe
 (`fab-new.md:130-133`, `git-branch.md:123-129`, `git-pr.md:84-87,92-98`, `_review.md:55-69`,
 `fab-adopt.md:52`). Tests for each rung; `_cli-fab.md` § resolve.
-
-### B2 — `fab change branch <change> [--base B] [--exclude-own-artifacts]`
-
-Do the checkout/rename/track and base-branch write that `fab-new.md` Step 11 and `git-branch.md`
-Step 4 each describe in a 6-case table (~5.6 KB each, with a "keep in sync" comment). Print the
-`Branch: …` line both skills report. Each skill keeps ~0.6 KB: the call, and for fab-new "a
-failure is non-fatal". Tests per case. Uses B1's resolver.
 
 ### B3 — Archive and restore print their own report
 
@@ -477,14 +478,6 @@ failure is non-fatal". Tests per case. Uses B1's resolver.
 of YAML-to-report tables. Add a human report (default for TTY or behind `--report`; decide in apply
 and keep the YAML for scripts). Keep the dirty-tree disclosure in the skill, compressed to one
 sentence.
-
-### B4 — Rebase and lease push in the binary (user gate)
-
-**Gate**: moves git history-rewriting into `fab`. Ask before apply.
-`fab pr rebase` / `fab pr push` own the fetch, the pre-fetch lease OID, the remote-divergence
-guard, the rebase, and `--force-with-lease=<branch>:<oid>`; exit with a conflict list for the agent
-to resolve. Replaces `git-pr.md` 3a-ter/3b content (keep the step headings) and shortens
-`_pipeline.md` § PR Boundary Procedure item 2.
 
 ### R1 — Remove the ship-time Copilot review request
 
@@ -527,4 +520,3 @@ hydrate-in-apply. The operator does not do this; it reminds the user once.
 | L2 | Three helpers vs point-of-use section reads for `_generation` |
 | G1 | Remove `--provider` now, or drop the "one minor release" wording |
 | B3 | Human report by default on a TTY, or only behind `--report` |
-| B4 | Whether rebase and lease push belong in `fab` at all |
