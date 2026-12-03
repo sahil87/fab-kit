@@ -543,6 +543,125 @@ func TestFormatRestoreYAML(t *testing.T) {
 	}
 }
 
+// --- Human reports (`--report`) ---
+
+const reportTestFolder = "260310-abcd-my-change"
+
+// The full-success archive report is pinned byte-for-byte: header, blank
+// line, the four aligned status lines, blank line, closing line.
+func TestFormatArchiveReport_FullSuccess(t *testing.T) {
+	r := &ArchiveResult{Action: "archive", Name: reportTestFolder, Move: "moved", Index: "updated", Pointer: "cleared", Backlog: "marked"}
+
+	want := "Archive: 260310-abcd-my-change\n" +
+		"\n" +
+		"Moved:    ✓ fab/changes/archive/2026/03/260310-abcd-my-change/\n" +
+		"Index:    ✓ fab/changes/archive/index.md updated\n" +
+		"Backlog:  ✓ [abcd] marked done\n" +
+		"Pointer:  ✓ .fab-status.yaml removed\n" +
+		"\n" +
+		"Archive complete."
+	if got := FormatArchiveReport(r, true); got != want {
+		t.Errorf("archive report mismatch.\n--- got ---\n%s\n--- want ---\n%s", got, want)
+	}
+}
+
+func TestFormatArchiveReport_Lines(t *testing.T) {
+	base := ArchiveResult{Action: "archive", Name: reportTestFolder, Move: "moved", Index: "updated", Pointer: "cleared", Backlog: "marked"}
+	tests := []struct {
+		name string
+		set  func(*ArchiveResult)
+		want string
+	}{
+		{"index created", func(r *ArchiveResult) { r.Index = "created" }, "Index:    ✓ fab/changes/archive/index.md created"},
+		{"index failed", func(r *ArchiveResult) { r.Index = "failed" }, "Index:    ✗ index update failed — see stderr"},
+		{"backlog already", func(r *ArchiveResult) { r.Backlog = "already" }, "Backlog:  — already done"},
+		{"backlog not found", func(r *ArchiveResult) { r.Backlog = "not_found" }, "Backlog:  — no match"},
+		{"pointer skipped", func(r *ArchiveResult) { r.Pointer = "skipped" }, "Pointer:  — skipped, not active"},
+		{"unrecognised value is printed raw", func(r *ArchiveResult) { r.Index = "rebuilt" }, "Index:    rebuilt"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := base
+			tt.set(&r)
+			got := FormatArchiveReport(&r, true)
+			if !hasLine(got, tt.want) {
+				t.Errorf("missing line %q in:\n%s", tt.want, got)
+			}
+		})
+	}
+}
+
+// A partial failure (move done, later step errored) prints the report without
+// claiming completion.
+func TestFormatArchiveReport_IncompleteOmitsClosingLine(t *testing.T) {
+	r := &ArchiveResult{Action: "archive", Name: reportTestFolder, Move: "moved", Index: "failed", Pointer: "skipped", Backlog: "not_found"}
+	got := FormatArchiveReport(r, false)
+	if strings.Contains(got, "complete") {
+		t.Errorf("incomplete report must not carry the closing line:\n%s", got)
+	}
+	if !strings.HasSuffix(got, "Pointer:  — skipped, not active") {
+		t.Errorf("incomplete report should end at the last status line:\n%s", got)
+	}
+}
+
+func TestFormatRestoreReport_FullSuccess(t *testing.T) {
+	r := &RestoreResult{Action: "restore", Name: reportTestFolder, Move: "restored", Index: "removed", Pointer: "switched"}
+
+	want := "Restore: 260310-abcd-my-change\n" +
+		"\n" +
+		"Moved:    ✓ fab/changes/260310-abcd-my-change/\n" +
+		"Index:    ✓ entry removed from archive/index.md\n" +
+		"Pointer:  ✓ .fab-status.yaml updated\n" +
+		"\n" +
+		"Restore complete."
+	if got := FormatRestoreReport(r, true); got != want {
+		t.Errorf("restore report mismatch.\n--- got ---\n%s\n--- want ---\n%s", got, want)
+	}
+}
+
+func TestFormatRestoreReport_Lines(t *testing.T) {
+	base := RestoreResult{Action: "restore", Name: reportTestFolder, Move: "restored", Index: "removed", Pointer: "switched"}
+	tests := []struct {
+		name string
+		set  func(*RestoreResult)
+		want string
+	}{
+		{"already in changes", func(r *RestoreResult) { r.Move = "already_in_changes" }, "Moved:    ✓ already in changes"},
+		{"index not found", func(r *RestoreResult) { r.Index = "not_found" }, "Index:    — entry not found"},
+		{"index failed", func(r *RestoreResult) { r.Index = "failed" }, "Index:    ✗ entry removal failed — see stderr"},
+		{"pointer skipped", func(r *RestoreResult) { r.Pointer = "skipped" }, "Pointer:  — not requested"},
+		{"pointer failed", func(r *RestoreResult) { r.Pointer = "failed" }, "Pointer:  ✗ activation failed — run /fab-switch 260310-abcd-my-change manually"},
+		{"unrecognised value is printed raw", func(r *RestoreResult) { r.Move = "copied" }, "Moved:    copied"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := base
+			tt.set(&r)
+			got := FormatRestoreReport(&r, true)
+			if !hasLine(got, tt.want) {
+				t.Errorf("missing line %q in:\n%s", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestFormatRestoreReport_IncompleteOmitsClosingLine(t *testing.T) {
+	r := &RestoreResult{Action: "restore", Name: reportTestFolder, Move: "restored", Index: "failed", Pointer: "skipped"}
+	if got := FormatRestoreReport(r, false); strings.Contains(got, "complete") {
+		t.Errorf("incomplete report must not carry the closing line:\n%s", got)
+	}
+}
+
+// hasLine reports whether report contains want as a whole line.
+func hasLine(report, want string) bool {
+	for _, line := range strings.Split(report, "\n") {
+		if line == want {
+			return true
+		}
+	}
+	return false
+}
+
 // --- Re-archive soft skip for genuinely archived changes (k4ge) ---
 
 func TestArchive_GenuinelyArchivedSoftSkips(t *testing.T) {

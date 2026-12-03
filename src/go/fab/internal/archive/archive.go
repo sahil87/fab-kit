@@ -334,6 +334,99 @@ func FormatRestoreYAML(r *RestoreResult) string {
 		r.Action, r.Name, r.Move, r.Index, r.Pointer)
 }
 
+// Human-report vocabulary shared by FormatArchiveReport and
+// FormatRestoreReport: a step either happened (✓), had nothing to do (—), or
+// failed (✗). reportLabelWidth is the column the glyph starts in, so the
+// "Moved:" / "Index:" / "Backlog:" / "Pointer:" lines align.
+const (
+	reportDone       = "✓ "
+	reportNoop       = "— "
+	reportFailed     = "✗ "
+	reportLabelWidth = 10
+
+	archiveIndexPath = "fab/changes/archive/index.md"
+)
+
+// reportLine renders one status line. A value missing from known is printed
+// raw rather than dropped, so a status added to the result later can never
+// vanish from the report.
+func reportLine(label, value string, known map[string]string) string {
+	text, ok := known[value]
+	if !ok {
+		text = value
+	}
+	return fmt.Sprintf("%-*s%s", reportLabelWidth, label+":", text)
+}
+
+// formatReport assembles header, status lines and — only when the operation
+// completed without error — the closing line. No trailing newline, matching
+// the YAML formatters.
+func formatReport(title, name string, statusLines []string, complete bool) string {
+	out := fmt.Sprintf("%s: %s\n\n%s", title, name, strings.Join(statusLines, "\n"))
+	if complete {
+		out += fmt.Sprintf("\n\n%s complete.", title)
+	}
+	return out
+}
+
+// archivedPath is where Archive moved the folder: the date bucket is a pure
+// function of the folder name, so the report re-derives it instead of
+// carrying it on the result.
+func archivedPath(folder string) string {
+	year, month, err := parseDateBucket(folder)
+	if err != nil {
+		return fmt.Sprintf("fab/changes/archive/%s/", folder)
+	}
+	return fmt.Sprintf("fab/changes/archive/%s/%s/%s/", year, month, folder)
+}
+
+// FormatArchiveReport renders an ArchiveResult as the human report printed by
+// `fab change archive --report`. complete is false on the partial-failure
+// paths (the move happened, a later step errored), which omit the closing
+// line. The report is display-only; FormatArchiveYAML is the parse contract.
+func FormatArchiveReport(r *ArchiveResult, complete bool) string {
+	return formatReport("Archive", r.Name, []string{
+		reportLine("Moved", r.Move, map[string]string{
+			"moved": reportDone + archivedPath(r.Name),
+		}),
+		reportLine("Index", r.Index, map[string]string{
+			"created": reportDone + archiveIndexPath + " created",
+			"updated": reportDone + archiveIndexPath + " updated",
+			"failed":  reportFailed + "index update failed — see stderr",
+		}),
+		reportLine("Backlog", r.Backlog, map[string]string{
+			"marked":    fmt.Sprintf("%s[%s] marked done", reportDone, resolve.ExtractID(r.Name)),
+			"already":   reportNoop + "already done",
+			"not_found": reportNoop + "no match",
+		}),
+		reportLine("Pointer", r.Pointer, map[string]string{
+			"cleared": reportDone + ".fab-status.yaml removed",
+			"skipped": reportNoop + "skipped, not active",
+		}),
+	}, complete)
+}
+
+// FormatRestoreReport renders a RestoreResult as the human report printed by
+// `fab change restore --report`. See FormatArchiveReport for complete.
+func FormatRestoreReport(r *RestoreResult, complete bool) string {
+	return formatReport("Restore", r.Name, []string{
+		reportLine("Moved", r.Move, map[string]string{
+			"restored":           fmt.Sprintf("%sfab/changes/%s/", reportDone, r.Name),
+			"already_in_changes": reportDone + "already in changes",
+		}),
+		reportLine("Index", r.Index, map[string]string{
+			"removed":   reportDone + "entry removed from archive/index.md",
+			"not_found": reportNoop + "entry not found",
+			"failed":    reportFailed + "entry removal failed — see stderr",
+		}),
+		reportLine("Pointer", r.Pointer, map[string]string{
+			"switched": reportDone + ".fab-status.yaml updated",
+			"skipped":  reportNoop + "not requested",
+			"failed":   fmt.Sprintf("%sactivation failed — run /fab-switch %s manually", reportFailed, r.Name),
+		}),
+	}, complete)
+}
+
 // resolveArchive returns (folderName, fullDirPath, error).
 // Scans both flat entries (archive/{name}/) and nested entries (archive/yyyy/mm/{name}/).
 func resolveArchive(fabRoot, override string) (string, string, error) {

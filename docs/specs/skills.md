@@ -887,7 +887,7 @@ The applying agent triages review comments by priority — not all comments need
 → "Next: /fab-new <description>"
 ```
 
-**Behavior** — the skill delegates all mechanical operations to a single `fab change archive <change>` call and formats its YAML output into the report:
+**Behavior** — the skill delegates all mechanical operations to a single `fab change archive <change> --report` call and prints the command's own report verbatim (the binary owns the report lines; without `--report` the command prints YAML for scripts):
 1. **Move change folder** — `fab/changes/{name}/` → `fab/changes/archive/{yyyy}/{mm}/{name}/` (date-bucketed by the folder's embedded date). No rename.
 2. **Delete dispatch state** — remove the change's `.fab-dispatch/{id}/` dispatch state dir (shared by both `fab dispatch` modes — headless and pane; transient comms, not history; one of the two `fab dispatch` cleanup paths, **not recreated on restore**; best-effort — an absent dir is a no-op).
 3. **Update archive index** — prepend entry to `fab/changes/archive/index.md` (create with backfill if missing). Format: `- **{folder-name}** — {1-2 sentence description}`. Most-recent-first. Description derived from the intake title (humanized-slug fallback).
@@ -904,9 +904,9 @@ The applying agent triages review comments by priority — not all comments need
 ```text
 User invokes /fab-archive [change-name | restore <name> [--switch]]
 ├─ Read: _preamble.md
-├─ Archive: Bash: fab preflight → [hydrate not done] STOP → Bash: fab change archive <change>
-├─ Restore: Bash: fab change restore <name> [--switch] (preflight + hydrate guard waived)
-└─ Format report (index/pointer results; failed = op done, exit non-zero)
+├─ Archive: Bash: fab preflight → [hydrate not done] STOP → Bash: fab change archive <change> --report
+├─ Restore: Bash: fab change restore <name> [--switch] --report (preflight + hydrate guard waived)
+└─ Print the command's `--report` output verbatim, then Next: (non-zero exit = any report already printed + stderr, no Next:)
 ```
 
 **Tools**: Read (preamble), Bash (`fab preflight`, `fab change archive`, `fab change restore`, `fab change archive-list`).

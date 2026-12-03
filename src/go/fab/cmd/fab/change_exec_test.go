@@ -160,6 +160,67 @@ func TestChangeArchiveCmd_IndexFailedPrintsYAMLAndErrors(t *testing.T) {
 	}
 }
 
+// --- fab change archive --report ---
+
+func TestChangeArchiveCmd_ReportPrintsHumanReport(t *testing.T) {
+	_, folder := setupChangeRepo(t)
+
+	out, err := execCapture(t, changeArchiveCmd(), "abcd", "--report")
+	if err != nil {
+		t.Fatalf("archive --report: %v", err)
+	}
+	want := "Archive: " + folder + "\n" +
+		"\n" +
+		"Moved:    ✓ fab/changes/archive/2026/03/" + folder + "/\n" +
+		"Index:    ✓ fab/changes/archive/index.md created\n" +
+		"Backlog:  — no match\n" +
+		"Pointer:  ✓ .fab-status.yaml removed\n" +
+		"\n" +
+		"Archive complete.\n"
+	if out != want {
+		t.Errorf("archive --report output mismatch.\n--- got ---\n%s\n--- want ---\n%s", out, want)
+	}
+}
+
+// The soft-skip line is the same in both output modes.
+func TestChangeArchiveCmd_ReportAlreadyArchivedSoftSkips(t *testing.T) {
+	setupChangeRepo(t)
+
+	if _, err := execCapture(t, changeArchiveCmd(), "abcd"); err != nil {
+		t.Fatalf("first archive: %v", err)
+	}
+	out, err := execCapture(t, changeArchiveCmd(), "abcd", "--report")
+	if err != nil {
+		t.Fatalf("re-archiving with --report must soft-skip (exit 0), got: %v", err)
+	}
+	if out != "already archived: abcd\n" {
+		t.Errorf("expected only the soft-skip line, got:\n%s", out)
+	}
+}
+
+// Print-then-error holds for the report form too, and a report printed on the
+// failure path must not claim completion.
+func TestChangeArchiveCmd_ReportIndexFailedOmitsClosingLine(t *testing.T) {
+	repoRoot, _ := setupChangeRepo(t)
+
+	archiveDir := filepath.Join(repoRoot, "fab", "changes", "archive")
+	mustMkdir(t, filepath.Join(archiveDir, "index.md"))
+
+	out, err := execCapture(t, changeArchiveCmd(), "abcd", "--report")
+	if err == nil {
+		t.Fatal("expected non-zero exit when the index write fails")
+	}
+	if !strings.Contains(out, "Index:    ✗ index update failed — see stderr\n") {
+		t.Errorf("expected the failed index line, got:\n%s", out)
+	}
+	if !strings.Contains(out, "Moved:    ✓ ") {
+		t.Errorf("report must still show the successful move, got:\n%s", out)
+	}
+	if strings.Contains(out, "Archive complete.") {
+		t.Errorf("a partial failure must not print the closing line, got:\n%s", out)
+	}
+}
+
 // --- fab change restore ---
 
 func TestChangeRestoreCmd_RoundTrip(t *testing.T) {
@@ -179,6 +240,40 @@ func TestChangeRestoreCmd_RoundTrip(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(repoRoot, "fab", "changes", folder, ".status.yaml")); err != nil {
 		t.Errorf("restored change folder missing: %v", err)
+	}
+}
+
+func TestChangeRestoreCmd_ReportPrintsHumanReport(t *testing.T) {
+	tests := []struct {
+		name        string
+		args        []string
+		wantPointer string
+	}{
+		{"without --switch", []string{"abcd", "--report"}, "Pointer:  — not requested\n"},
+		{"with --switch", []string{"abcd", "--switch", "--report"}, "Pointer:  ✓ .fab-status.yaml updated\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, folder := setupChangeRepo(t)
+
+			if _, err := execCapture(t, changeArchiveCmd(), "abcd"); err != nil {
+				t.Fatalf("archive: %v", err)
+			}
+			out, err := execCapture(t, changeRestoreCmd(), tt.args...)
+			if err != nil {
+				t.Fatalf("restore --report: %v", err)
+			}
+			want := "Restore: " + folder + "\n" +
+				"\n" +
+				"Moved:    ✓ fab/changes/" + folder + "/\n" +
+				"Index:    ✓ entry removed from archive/index.md\n" +
+				tt.wantPointer +
+				"\n" +
+				"Restore complete.\n"
+			if out != want {
+				t.Errorf("restore --report output mismatch.\n--- got ---\n%s\n--- want ---\n%s", out, want)
+			}
+		})
 	}
 }
 
