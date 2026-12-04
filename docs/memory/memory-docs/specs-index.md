@@ -34,23 +34,18 @@ Spec files are written and maintained by humans. Navigation indexes may be gener
 walks arbitrary nesting, respects accepted README landings, and emits advisories for
 missing descriptions. A missing description uses the H1 and `—`; no backfill is required.
 
-First generation imports existing navigation rows into the always-emitted **manual
-block** — the hand-managed region every primary landing carries — preserving
-descriptions, custom grouping, and historical rows (the rule is owned by
-[docs-index](/memory-docs/docs-index.md) § Manual Block, not restated here). The index
-lists **every file type**: non-markdown files get rows (label/description from whatever
-the type carries), and a folder holding only non-markdown files becomes a sub-domain
-with its own generated landing. Primary `index_file` landings are whole generated files. Accepted
-alternate landings contain a marker-delimited table; outside prose remains byte-preserved.
-Superseded patterns collapse historical subtrees into pointers/counts and per-version rows.
-The exit-2 loss guard protects later regeneration. Specification topic files acquire no
-FKF fields or generated logs from indexing. This repo's specs root landing keeps its 18
-seed-imported manual rows: those specs lack `description:` frontmatter, so removing the
-rows would trip the tier-2 loss guard — they stay until the specs carry descriptions.
+Primary landings carry a manual block and follow the [docs-index seed-import and loss rules](/memory-docs/docs-index.md#manual-block). Every file type can have a row, and a folder
+holding only non-markdown files gets its own generated landing. Accepted alternate landings
+contain a marker-delimited table and preserve prose outside it. Superseded patterns collapse
+historical subtrees into pointers, counts, and per-version rows. Specs carry no FKF fields or
+generated logs from indexing. The current root landing carries seed-imported rows for specs
+whose routing descriptions live in the manual block.
 
-`/docs-reorg-specs` uses the configured generator after approved moves. Unconfigured roots
-retain manually maintained navigation. Constitution VI permits generated navigation while
-protecting the human-owned specification content.
+`/docs-reorg-specs` uses the configured generator after approved moves. For
+[`/docs-hydrate-specs`](/memory-docs/hydrate-specs.md), only an approved new spec file leads to
+index maintenance. A configured root runs the loss check before regeneration. An unconfigured
+root gets a manually added row. Constitution VI permits generating navigation while
+protecting human-owned spec content.
 
 ### Per-Skill Flow Skeletons (in `skills.md`)
 

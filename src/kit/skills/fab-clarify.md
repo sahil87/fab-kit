@@ -16,8 +16,6 @@ helpers: [_srad]
 - [Arguments](#arguments)
 - [Pre-flight & Stage Guard](#pre-flight--stage-guard)
 - [Suggest Mode (User Invocation)](#suggest-mode-user-invocation)
-- [Skill Invocation Protocol](#skill-invocation-protocol)
-- [Auto Mode](#auto-mode)
 - [Error Handling](#error-handling)
 - [Key Properties](#key-properties)
 
@@ -25,7 +23,7 @@ helpers: [_srad]
 
 ## Purpose
 
-Deepen and refine the **intake** artifact (`intake.md`) without advancing. Clarification is an intake-only activity gated by the single intake confidence gate. Inside apply, the agent resolves ambiguity inline as graded SRAD assumptions in `plan.md`, not via this skill. The skill is safe to call multiple times and has two modes: interactive Suggest Mode by default, and machine-readable Auto Mode when the invocation begins with `[AUTO-MODE]`.
+Deepen and refine the **intake** artifact (`intake.md`) without advancing. Clarification is an intake-only activity gated by the single intake confidence gate. Inside apply, the agent resolves ambiguity inline as graded SRAD assumptions in `plan.md`, not via this skill. The skill is interactive and safe to call multiple times.
 
 ---
 
@@ -177,37 +175,11 @@ Next: {per state table — current state, since clarify is non-advancing}
 
 ### Step 7: Recompute Confidence
 
-Always run `fab score --stage intake <change>` after resolving assumptions — intake is the sole scoring source, and clarify operates only at intake. This re-persists the authoritative intake confidence in both Suggest Mode and Auto Mode.
+Always run `fab score --stage intake <change>` after resolving assumptions — intake is the sole scoring source, and clarify operates only at intake. This re-persists the authoritative intake confidence.
 
 ### Step 8: Do NOT Advance Stage
 
 Only update `confidence` and `last_updated` in `.status.yaml`.
-
----
-
-## Skill Invocation Protocol
-
-### Protocol
-
-1. **Prefix**: `[AUTO-MODE]`.
-2. **Placement**: The calling skill puts the prefix on the first line of the invocation prompt.
-3. **Detection**: Prefix present enters autonomous mode (no user interaction, machine-readable result); prefix absent enters the default interactive mode.
-4. **Transitivity**: Each link in a skill chain applies and detects the prefix independently.
-
-### Currently Applicable
-
-No skill currently invokes another with this prefix. User-invoked skills do not carry it and therefore use interactive mode.
-
----
-
-## Auto Mode
-
-> Bulk confirm is Suggest Mode only. Auto Mode operates on `intake.md` without user interaction.
-
-1. Read `intake.md` as in Suggest Step 1.
-2. Run the same intake taxonomy scan. Resolve gaps supported by context and add `<!-- clarified: ... -->`; mark gaps requiring user input `<!-- blocking: ... -->`; leave minor non-blocking gaps unchanged.
-3. Return `{resolved: N, blocking: N, non_blocking: N}`; when `blocking > 0`, also return `blocking_issues: ["description"]`.
-4. Recompute the intake score with `fab score --stage intake <change>`; do not advance the stage.
 
 ---
 

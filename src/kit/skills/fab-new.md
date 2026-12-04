@@ -10,8 +10,6 @@ helpers: [_generation, _srad, _intake]
 
 ## Contents
 
-- Pre-flight
-- Arguments
 - Behavior
 - Output
 - Error Handling
@@ -19,22 +17,9 @@ helpers: [_generation, _srad, _intake]
 
 ---
 
-## Pre-flight
-
-1. Verify `fab/project/config.yaml` and `fab/project/constitution.md` exist
-2. **If either missing, STOP**: `fab/ is not initialized. Run /fab-setup first to bootstrap the project.`
-
----
-
-## Arguments
-
-- **`<description>`** *(required)* — natural language, Linear ticket ID (`DEV-988`), or backlog ID (`90g5`)
-
-If no description: ask *"What change do you want to make?"*
-
----
-
 ## Behavior
+
+Follow `_intake.md` § Pre-flight and § Arguments before Step -1.
 
 ### Step -1: Micro-Change Backstop
 
@@ -123,7 +108,7 @@ fab resolve --folder "$(git branch --show-current)" --or-none                   
 **Record the base** (after the matched row's action): record the change's base branch in `.status.yaml` as a plain branch name.
 
 - **create / rename / `--track`** (rows 3–6 — any `git checkout -b`, `git branch -m`, or `git checkout --track` action): always write.
-- **already-active / checked-out** (rows 1–2): write only when absent — probe with `fab status get-base-branch` first so a re-run never clobbers an operator-set value (idempotent).
+- **already-active / checked-out** (rows 1–2): write only when absent — probe with `fab status get-base-branch` first so a re-run never clobbers a previously recorded value (idempotent).
 
 Resolve the repository default per `_cli-fab.md` § fab resolve.
 
@@ -152,46 +137,24 @@ If any git operation fails (e.g., uncommitted conflicts blocking checkout):
 
 ## Output
 
+In `_intake.md` § Output, insert these lines after `Confidence:` and before the Assumptions summary. Use the ordinary intake-state `Next:` line.
+
 ```
-{if Linear: "Fetching Linear issue DEV-988...\n"}
-{if backlog: "Reading fab/backlog.md for [90g5]...\nFound: DEV-988 ...\n"}
-Created fab/changes/{name}/
-
-## Intake: {Change Name}
-
-{intake content}
-
-Intake complete.
-
-Confidence: {score} / 5.0 ({N} decisions, cover: {cover})
-
 Activated: {name}
 Branch: {name} (created|created, leaving {old_branch} intact|checked out|checked out, tracking origin/{name}|renamed from {old_branch}|already active)[ — note: {dirty_count} uncommitted change(s) carried over from {old_branch}]
-
-{if assumptions: "## Assumptions\n\n| # | Grade | Decision | Rationale | Scores |\n..."}
-
-Next: {per state table — intake state (no activation preamble)}
 ```
-
-> The Assumptions summary is the **final content block immediately before `Next:`** (per `_srad.md` § Assumptions Summary Block); omit it from the output only when 0 assumptions were made (the artifact's `## Assumptions` section is always present regardless).
 
 ---
 
 ## Error Handling
 
+Use the shared rows in `_intake.md` § Error Handling and the following activation and git rows.
+
 | Condition | Action |
 |-----------|--------|
-| Config/constitution missing | Abort: "Run /fab-setup first." |
-| No description | Ask for one |
-| Intake template missing | Abort: "Kit may be corrupted." |
-| `fab change new` collision (`Change ID already in use` — backlog IDs only; Linear collisions are caught by Step 3's issues-array scan) | Route to resume: point to `/fab-switch {existing-name}` then `/fab-continue` — do not retry creation (Step 3's collision check normally catches this first) |
-| `fab change new` failure (other) | Surface stderr output to user and stop |
 | `fab change switch` failure (Step 10) | Surface stderr output to user; intake is already at `ready` — user can manually run `/fab-switch {name}` to activate |
 | Not in a git repo (Step 11) | Warn and skip branch creation — change is still activated |
 | `git checkout` / `git branch` failure (Step 11) | Report the git error; change remains activated — user can run `/git-branch` manually |
-| Linear ticket not found / API error | Warn, treat as natural language |
-| Backlog ID not found | Abort with guidance |
-| `fab/backlog.md` missing | Abort: "Use natural language or Linear ID instead." |
 
 ---
 

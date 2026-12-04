@@ -115,7 +115,7 @@ git rev-parse --verify "origin/{branch_name}" >/dev/null 2>&1
 **Record the base** (after the matched case's action, before its report/STOP; skipped entirely for the standalone fallback — no `.status.yaml` exists for it): record the change's base branch in `.status.yaml` as a plain branch name.
 
 - **create / rename / `--track`** (any `git checkout -b`, `git branch -m`, or `git checkout --track` action below): always write.
-- **already-active / checked-out** (the two no-git-op cases below): write only when absent — probe with `fab status get-base-branch` first so a re-run never clobbers an operator- or `--base`-set value (idempotent).
+- **already-active / checked-out** (the two no-git-op cases below): write only when absent — probe with `fab status get-base-branch` first so a re-run never clobbers a previously recorded or `--base`-set value (idempotent).
 
 Keep an explicit `--base <branch>` verbatim so it can name an unpushed dependency branch. Otherwise resolve the repository default per `_cli-fab.md` § fab resolve.
 

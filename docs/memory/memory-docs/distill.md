@@ -97,7 +97,7 @@ The skill never hand-edits generated files and excludes specific curated inputs 
 
 ### Regeneration with the Refuse-Before-Regen Guard
 
-After applying rewrites, the skill regenerates the generated files via `fab docs-index docs/memory` — never by hand-editing rows. Before regenerating it consults `fab docs-index docs/memory --check` (the same guard [hydrate](/memory-docs/hydrate.md) § Refuse-Before-Regen Guard carries; exit tiers documented in `_cli-fab` § fab docs-index): on **exit 0/1** it regenerates; on **exit 2** (destructive loss) it **refuses** and surfaces the pointer `→ run /docs-reorg-memory to remediate …`. This guard is a **no-op on born-compatible fab-kit trees** — they are always exit 0/1, never 2 — so it never fires here; it is defense-in-depth for a pre-fab-kit tree reaching this skill (not dead code). Regeneration derives the **index tiers** from folder contents + each file's `description:` frontmatter (content-only, no dates) and each **`log.md`** from the C-lite join of git history + per-change `.status.yaml` `summary:` fields (freeze-on-write, append-only; any `log.seed.md` merged beneath).
+After applying rewrites, the skill regenerates the generated files via `fab docs-index docs/memory` — never by hand-editing rows. Before regenerating it consults `fab docs-index docs/memory --check` (the same guard [hydrate](/memory-docs/hydrate.md) § Refuse-Before-Regen Guard carries; exit tiers documented in `_cli-fab` § fab docs-index): on **exit 0/1** it regenerates; on **exit 2** (destructive loss) it **refuses** and surfaces the pointer `→ run /docs-reorg-memory to remediate …`. Apply the guard on every run, including the first. Regeneration derives the **index tiers** from folder contents + each file's `description:` frontmatter (content-only, no dates) and each **`log.md`** from the C-lite join of git history + per-change `.status.yaml` `summary:` fields (freeze-on-write, append-only; any `log.seed.md` merged beneath).
 
 ### Reduced Context Loading Override
 
@@ -105,7 +105,7 @@ The skill file's `## Context Loading` section is the skill-file override the `_p
 
 ### Idempotent Re-Runs
 
-Re-running the skill on an already-distilled domain finds nothing to rewrite and reports "no rewrites proposed — {domain} is already distilled", mutating no file. A fully-distilled tree surveys clean, so a no-arg re-run's worklist comes up empty and the loop reports the terminal all-distilled state without reading or mutating anything. `fab docs-index docs/memory` regeneration is byte-stable, so a no-op re-run produces no index diff (Constitution III).
+Re-running the skill on an already-distilled domain finds nothing to rewrite and reports "no rewrites proposed — {domain} is already distilled", mutating no file. A fully-distilled tree surveys clean, so a no-arg re-run's worklist comes up empty and the loop reports the terminal all-distilled state without reading or mutating anything. `fab docs-index docs/memory` regeneration is byte-stable, so a no-op re-run produces no index diff (idempotency, a fab-kit design principle).
 
 ### fab-help Group Registration
 

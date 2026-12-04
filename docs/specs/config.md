@@ -717,11 +717,13 @@ use H1 + `—` with an advisory in generic roots (the advisory fires only for `.
 HTML files, the types that can carry a description); legacy memory retains filename-stem
 labels. Every primary (`index_file`) landing carries a hand-managed manual block
 (`<!-- fab docs-index:manual:start -->` / `<!-- fab docs-index:manual:end -->`) —
-always emitted, even empty, preserved verbatim across regenerations, and read under the
-legacy `:curated:` marker spelling for one version — for rows the generator cannot
-produce (non-markdown descriptions, external links, custom groupings), so hand-managed
-navigation does not trip tier 2.
-Subsequent destructive loss remains guarded. Index content is deterministic and date-free.
+always emitted, even empty, and read under the legacy `:curated:` marker spelling for one
+version. The block carries hand-managed navigation across regenerations, including
+non-markdown descriptions, external links, and custom groupings. A first run seeds the block
+from a hand-written index and normally reports benign drift (exit 1). A reported loss takes
+precedence on any run, including the first. A hand-written row whose missing target matches a
+`superseded` glob or a manual-block row whose target disappears can trigger exit 2.
+Index content is deterministic and date-free.
 
 Changing a live subtree to superseded retires obsolete generated descendant indexes
 and logs; alternate landings keep their outside prose and seed inputs remain untouched.

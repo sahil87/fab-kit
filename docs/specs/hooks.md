@@ -51,7 +51,7 @@ Agent decisions remain skill-instructed; only mechanical bookkeeping ever moved 
 | `fab status finish/start/advance/fail/reset/skip` | Stage transitions are intentional agent judgments |
 | `fab log command "<skill>" "<change>"` | Skill invocation can't be detected from hook events (no "which skill is running" matcher); best-effort, always exits 0 |
 
-One skill still writes status YAML directly via `yq`: `/git-pr-review` tracks ephemeral sub-state in `stage_metrics.review-pr.phase` (`received` → `triaging` → `fixing` → `pushed` → `replying`) and `stage_metrics.review-pr.reviewer` — best-effort `yq -i` writes, since no `fab status` subcommand covers arbitrary metric fields.
+Skills write status through the CLI. `fab status` tracks `started_at`, `completed_at`, `driver`, and `iterations` per stage.
 
 ## Event Coverage
 

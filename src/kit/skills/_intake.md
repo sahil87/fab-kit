@@ -1,6 +1,6 @@
 ---
 name: _intake
-description: "Shared pre-boundary Create-Intake Procedure (fab-new Steps 0–9) used by fab-new, fab-draft, and fab-proceed — parse input, slug, gap analysis, create change, conversation context mining, generate intake.md, verify change type, confidence, question selection, advance to ready. Parameterized by a single {questioning-mode} knob (interactive | promptless-defer)."
+description: "Shared Create-Intake Procedure (Steps 0–9) for fab-new, fab-draft, and fab-proceed, parameterized by questioning mode (interactive | promptless-defer). Also owns interactive pre-flight, arguments, output, and error handling for fab-new and fab-draft."
 user-invocable: false
 disable-model-invocation: true
 metadata:
@@ -15,13 +15,34 @@ metadata:
 > | `interactive` | `/fab-new`, `/fab-draft` | Ask via SRAD; no fixed cap, conversational mode at 5+ Unresolved |
 > | `promptless-defer` | `/fab-proceed` create-new dispatch | Record would-be questions as deferred Unresolved rows per `_srad.md` |
 >
-> This is the only behavioral fork. **Call sites retain** the decision whether to create an intake and every post-procedure action, including `/fab-new` activation/branch Steps 10–11.
+> Step 8 is the only fork in the procedure. **Call sites retain** the decision whether to create an intake and their own post-procedure actions, including `/fab-new` activation and branch Steps 10–11.
+>
+> Pre-flight, Arguments, Output, and Error Handling below apply to the interactive consumers, `/fab-new` and `/fab-draft`. A `promptless-defer` dispatch receives a synthesized description, skips these interactive sections (including the description prompt and output block), and follows its caller's output and error handling.
 >
 > Steps 5 and 8 reference `_generation.md` and `_srad.md`; consumers declare/load those helpers. This partial carries no `helpers:` frontmatter.
 
 ## Contents
 
+- Pre-flight
+- Arguments
 - Create-Intake Procedure (Steps 0–9)
+- Output
+- Error Handling
+
+---
+
+## Pre-flight
+
+1. Verify `fab/project/config.yaml` and `fab/project/constitution.md` exist
+2. **If either missing, STOP**: `fab/ is not initialized. Run /fab-setup first to bootstrap the project.`
+
+---
+
+## Arguments
+
+- **`<description>`** *(required)* — natural language, Linear ticket ID (`DEV-988`), or backlog ID (`90g5`)
+
+If no description: ask *"What change do you want to make?"*
 
 ---
 
@@ -114,3 +135,44 @@ fab status advance {name} intake
 ```
 
 This signals that the intake artifact exists and is open for `/fab-clarify` refinement. What happens next is the **call site's** responsibility (activate + branch, or stop at ready, or hand the deferred decisions to the dispatcher) — see the consumer's own tail.
+
+---
+
+## Output
+
+Use this shared block. Insert any consumer-specific lines after `Confidence:` and before the Assumptions summary.
+
+```
+{if Linear: "Fetching Linear issue DEV-988...\n"}
+{if backlog: "Reading fab/backlog.md for [90g5]...\nFound: DEV-988 ...\n"}
+Created fab/changes/{name}/
+
+## Intake: {Change Name}
+
+{intake content}
+
+Intake complete.
+
+Confidence: {score} / 5.0 ({N} decisions)
+
+{if assumptions: "## Assumptions\n\n| # | Grade | Decision | Rationale | Scores |\n..."}
+
+Next: {per state table — intake state, with the consumer’s activation convention}
+```
+
+> Follow `_srad.md` § Assumptions Summary Block for how to render and persist the summary.
+
+---
+
+## Error Handling
+
+| Condition | Action |
+|-----------|--------|
+| Config/constitution missing | Abort: "Run /fab-setup first." |
+| No description | Ask for one |
+| Intake template missing | Abort: "Kit may be corrupted." |
+| `fab change new` collision (`Change ID already in use` — backlog IDs only; Linear collisions are caught by Step 3's issues-array scan) | Route to resume: point to `/fab-switch {existing-name}` then `/fab-continue` — do not retry creation (Step 3's collision check normally catches this first) |
+| `fab change new` failure (other) | Surface stderr output to user and stop |
+| Linear ticket not found / API error | Warn, treat as natural language |
+| Backlog ID not found | Abort with guidance |
+| `fab/backlog.md` missing | Abort: "Use natural language or Linear ID instead." |

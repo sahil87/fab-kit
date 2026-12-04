@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "`/fab-clarify` skill — intake-only, dual modes (suggest/auto), intake taxonomy scan, structured questions, coverage reports, audit trail, grade reclassification, always-recompute intake score; hosts the [AUTO-MODE] Skill Invocation Protocol and is the sole bulk-confirm authority; bulk confirm evaluated before the zero-gaps exit, confirmations graded by recomputed composite (no fiat Certain), unified audit-trail placement rules"
+description: "`/fab-clarify` — interactive intake clarification, taxonomy scan, structured questions, bulk confirmation, audit trail, grade reclassification, and intake score recomputation. Bulk confirm runs before the zero-gaps exit."
 ---
 # Clarify Skill
 
@@ -8,18 +8,9 @@ description: "`/fab-clarify` skill — intake-only, dual modes (suggest/auto), i
 
 ## Overview
 
-The `/fab-clarify` skill deepens and refines the **intake** artifact (`intake.md`) without advancing. It is **intake-only** (j6cs): clarification is the intake-time, human-facing activity where the developer's decisions and disambiguation happen, gated by the single intake confidence gate. There is no post-intake clarify — inside apply, the agent resolves ambiguity inline as graded SRAD assumptions in `plan.md`'s `## Assumptions`, not via this skill. It operates in two modes depending on call context: **suggest mode** for interactive user-driven clarification, and **auto mode** for autonomous resolution (machine-readable result; no driver currently invokes it) (j6cs).
+`/fab-clarify` interacts with the user to refine `intake.md` without advancing the stage. During apply, under-specified requirements become graded SRAD assumptions in `plan.md`.
 
 ## Requirements
-
-### Dual-Mode Operation
-
-`/fab-clarify` SHALL support two modes, determined by the `[AUTO-MODE]` prefix defined in the Skill Invocation Protocol — the protocol (prefix placement, detection, transitivity) is defined in `fab-clarify.md` § Skill Invocation Protocol itself, its sole referencer; `_preamble.md` carries only a 2-line pointer and its § Subagent Dispatch references that location (zc9m):
-
-- **Suggest mode**: Activated when the `[AUTO-MODE]` prefix is **absent** (e.g., user invokes `/fab-clarify` directly). Interactive, presents structured questions one at a time with recommendations and options.
-- **Auto mode**: Activated when the `[AUTO-MODE]` prefix is **present**. Autonomous, resolves gaps without user interaction and returns a machine-readable result. Retained for future use — no driver currently invokes it (j6cs).
-
-There SHALL be no `--suggest` or `--auto` flags on the clarify skill.
 
 ### Suggest Mode
 
@@ -62,17 +53,11 @@ The user MAY terminate early by responding with "done", "good", or "no more" (ca
 
 #### Clarifications Audit Trail
 
-Each suggest-mode session SHALL append an audit trail to the artifact under `## Clarifications > ### Session {YYYY-MM-DD}` with `Q:` / `A:` entries for each resolved question. Multiple sessions accumulate — new sessions are appended, never replacing previous ones. Both audit-trail writers (Step 2 bulk confirm, Step 5 Q&A) state **identical placement/append rules** (c5tr): append to the existing `## Clarifications` section if present; create it immediately before `## Assumptions` if not; skip when the session resolved nothing.
+Each clarification session SHALL append an audit trail to the artifact under `## Clarifications > ### Session {YYYY-MM-DD}` with `Q:` / `A:` entries for each resolved question. Multiple sessions accumulate — new sessions are appended, never replacing previous ones. Both audit-trail writers (Step 2 bulk confirm, Step 5 Q&A) state **identical placement/append rules** (c5tr): append to the existing `## Clarifications` section if present; create it immediately before `## Assumptions` if not; skip when the session resolved nothing.
 
 #### Coverage Summary
 
 At the end of each session, the skill SHALL display a coverage summary with four categories: Resolved (gaps addressed this session), Clear (categories with no gaps), Deferred (gaps skipped via early termination), Outstanding (gaps beyond the 5-question cap).
-
-### Auto Mode
-
-#### Autonomous Resolution
-
-In auto mode, the skill SHALL resolve gaps in `intake.md` using available context (config, constitution, memory files). It classifies each gap as resolvable, blocking, or non-blocking. The scan includes `<!-- assumed: ... -->` markers — those confirmable from context are resolved (marker removed), others are classified as blocking or non-blocking. No driver invokes auto mode (j6cs); it is retained for future use and operates on `intake.md` only.
 
 #### Grade Reclassification
 
@@ -80,15 +65,11 @@ When an assumption is resolved through the Step 3–4 Q&A path (a structured que
 
 #### Confidence Recomputation
 
-After each suggest-mode session, the skill SHALL recompute the confidence score by re-running `fab score --stage intake <change>` — it always runs at intake; `intake.md`'s `## Assumptions` table is the sole scoring source (j6cs). The updated `confidence` block is written to `.status.yaml`. Under the demerit formula (4yi8) the score is `clamp(5.0 − Σ penalty(composite), 0, 5)` over the per-row S:R:A:D composites; re-grading a resolved assumption raises its per-row composite (a resolved row's dimensions — typically S — go up), which **lowers that row's penalty** and so raises the score. (There is no mean to dilute and no penalty count to reduce — each row's penalty is keyed directly on its own composite.) Auto mode also recomputes the intake score.
-
-#### Machine-Readable Result
-
-Auto mode SHALL return a structured result: `{resolved: N, blocking: N, non_blocking: N}`. If blocking issues exist, descriptions are included: `{..., blocking_issues: ["description"]}`. (No current consumer reads this result — j6cs.)
+After resolving assumptions in a clarification session, the skill SHALL recompute the confidence score by re-running `fab score --stage intake <change>` — it always runs at intake; `intake.md`'s `## Assumptions` table is the sole scoring source (j6cs). The updated `confidence` block is written to `.status.yaml`. Under the demerit formula (4yi8) the score is `clamp(5.0 − Σ penalty(composite), 0, 5)` over the per-row S:R:A:D composites; re-grading a resolved assumption raises its per-row composite (a resolved row's dimensions — typically S — go up), which **lowers that row's penalty** and so raises the score. (There is no mean to dilute and no penalty count to reduce — each row's penalty is keyed directly on its own composite.)
 
 ### Bulk Confirm (Confident Assumptions)
 
-When the confidence score is low primarily due to many Confident (not Tentative/Unresolved) assumptions, suggest mode SHALL offer a bulk confirm flow (Step 2) after the taxonomy scan and tentative resolution (Step 1.5). This displays all Confident assumptions in a numbered list and lets the user confirm, change, or request explanation in a single conversational turn.
+When the confidence score is low primarily due to many Confident (not Tentative/Unresolved) assumptions, `/fab-clarify` SHALL offer a bulk confirm flow (Step 2) after the taxonomy scan and tentative resolution (Step 1.5). This displays all Confident assumptions in a numbered list and lets the user confirm, change, or request explanation in a single conversational turn.
 
 **Bulk confirm is evaluated before the zero-gaps exit** (c5tr): Step 1.5 builds the prioritized question queue **without stopping**; the "No gaps found — artifact looks solid." early exit lives in Step 2's not-triggered branch, emitted only when the bulk-confirm trigger did not fire AND the Step 1.5 queue is empty. This keeps bulk confirm reachable in its primary scenario — a marker-free, Confident-only intake sitting below the 3.0 gate has zero gaps to queue, yet still needs a path to raise the score.
 
@@ -112,19 +93,15 @@ When not triggered: if Step 1.5's question queue is also empty (zero gaps), the 
 
 After bulk confirm completes, proceed to Step 3 (remaining taxonomy questions from Step 1.5's queue).
 
-#### Auto Mode Exclusion
-
-Bulk confirm is Suggest Mode only. Auto Mode skips it — there is no user to confirm with.
-
 ### Non-Advancing Property
 
-The clarify skill SHALL never advance the stage in `.status.yaml`. It only updates the `last_updated` timestamp. The user explicitly advances via `/fab-continue`.
+The clarify skill SHALL never advance the stage in `.status.yaml`. Scoring persists `confidence` and refreshes `last_updated`. The user explicitly advances via `/fab-continue`.
 
 ### Stage Guard
 
 `/fab-clarify` operates only at the **intake** stage:
 
-- **`intake`** — operates on the intake stage (`progress.intake` in `{active, ready, done}`), scanning `intake.md`.
+- **`intake`** — operates on the intake stage (`progress.intake` in `{active, ready}`), scanning `intake.md`.
 
 The pre-flight stage guard MUST allow only `intake`. At any post-intake stage (`apply`, `review`, `hydrate`, `ship`, `review-pr`), `/fab-clarify` does not apply and STOPs with: "Clarification is intake-only. Run /fab-continue for rework, or edit plan.md `## Requirements`. Reset via /fab-continue intake to re-clarify the intake." If `intake.md` is missing entirely, it STOPs with "No intake.md found. Run /fab-new to create the intake first." There are no `spec`/`plan`/`tasks` targets (j6cs) (qszh); any such positional argument is treated as a change name.
 
@@ -136,17 +113,11 @@ The pre-flight stage guard MUST allow only `intake`. At any post-intake stage (`
 **Rejected**: Keeping a `plan` target for post-apply-entry requirement clarification — re-adds an interactive checkpoint to the unattended segment; rework already flows through `/fab-continue` editing `plan.md` `## Requirements`.
 *Introduced by*: 260601-j6cs-merge-spec-into-apply
 
-### Mode Selection by `[AUTO-MODE]` Prefix
-**Decision**: Mode is determined by the `[AUTO-MODE]` prefix defined in the Skill Invocation Protocol (in `fab-clarify.md` itself (zc9m) — see the next decision). Prefix present = auto mode; absent = suggest mode. No flags.
-**Why**: Makes the contract explicit and testable rather than relying on implicit call-context interpretation. Avoids a confusing `--suggest`/`--auto` flag pair with no clear use case for user-invoked auto mode.
-**Rejected**: Flag-based mode selection — adds complexity, no user scenario requires it. Implicit call-context detection — unreliable, not testable.
-*Updated by*: 260210-nan4-define-auto-mode-signaling; 260611-zc9m-preamble-context-diet (protocol definition relocated into `fab-clarify.md`)
-
-### `[AUTO-MODE]` Protocol Co-located with Its Sole Referencer (zc9m)
-**Decision**: The `[AUTO-MODE]` Skill Invocation Protocol (prefix, placement, detection, transitivity) moved from `_preamble.md` into `fab-clarify.md` § Skill Invocation Protocol — its sole referencer (j6cs) removed the driver auto-clarify steps. `_preamble.md` keeps a 2-line pointer, and its live § Subagent Dispatch section references the new location. `fab-clarify`'s Auto Mode is **retained** — zero behavior change.
-**Why**: The protocol is dormant (no skill currently invokes another with the prefix) yet was paid for by every skill on every invocation via the always-load preamble. Co-locating it with the only skill that consumes it keeps the contract fully specified while removing it from the universal tax. The user explicitly chose **move over delete** at intake: deleting both dormant halves (protocol + Auto Mode) would have been a behavior decision, and retention preserves the machine-readable auto-mode path for future drivers at zero cost.
-**Rejected**: Deleting the protocol and fab-clarify's Auto Mode (user decision — loses retained-for-future-use behavior). Leaving the protocol in the preamble (every skill pays for a protocol nothing live uses).
-*Introduced by*: 260611-zc9m-preamble-context-diet
+### Interactive Clarification
+**Decision**: `/fab-clarify` runs only as an interactive intake skill.
+**Why**: A machine-readable invocation had no callers. The interactive flow covers intake decisions that require the user.
+**Rejected**: Keeping a dormant machine-readable mode and prefix for future use.
+*Introduced by*: 261204-hq51-skill-correctness-drift-fixes
 
 ### Bulk Confirm Before the Zero-Gaps Exit; Grade by Recomputed Composite (c5tr)
 **Decision**: Step 1.5 (taxonomy scan) builds the prioritized question queue without stopping; the "No gaps found — artifact looks solid." early exit moved into Step 2's not-triggered branch — emitted only when bulk confirm did not trigger AND the queue is empty. The bulk-confirm Artifact Update grades by the recomputed composite (S → 95, then recompute per `_srad.md` § SRAD Scoring and map via its half-open thresholds — no weights or thresholds restated in `fab-clarify.md`), and both audit-trail writers (Step 2 bulk confirm, Step 5 Q&A) state identical placement/append rules.
@@ -155,7 +126,7 @@ The pre-flight stage guard MUST allow only `intake`. At any post-intake stage (`
 *Introduced by*: 260612-c5tr-scaffold-config-truth-srad-coherence
 
 ### Max 5 Questions Per Invocation
-**Decision**: Cap suggest mode at 5 questions per invocation. Re-run for more.
+**Decision**: Cap clarification at 5 questions per invocation. Re-run for more.
 **Why**: Beyond 5 questions, diminishing returns and user fatigue. The skill is idempotent — running it again is free and reprioritizes.
 **Rejected**: Unlimited questions — leads to marathon sessions. Fixed question count regardless of gaps — too rigid.
 

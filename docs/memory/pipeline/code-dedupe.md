@@ -18,7 +18,7 @@ It is the content-duplication sibling of `/code-reorg` ([code-reorg](/pipeline/c
 
 The canonical source is `src/kit/skills/code-dedupe.md`, frontmatter `name: code-dedupe` with `helpers: [_srad]` (SRAD grades cluster confidence — no `_intake`/`_generation`) and one optional `[scope]` argument. `fab fab-help` groups it under **Maintenance** via `fab_help.go`'s `skillToGroupMap`, alongside `code-reorg` and the `docs-reorg-*` analysis skills.
 
-Pre-flight verifies `config.yaml` and `constitution.md`, STOPping with the standard uninitialized message when either is missing. It MUST NOT run `fab preflight` — the skill operates with no active change and must not resolve or disturb one. Logging is `fab log command "code-dedupe"`, no change ID.
+Pre-flight verifies `config.yaml` and `constitution.md`, STOPping with the standard uninitialized message when either is missing. It MUST NOT run `fab preflight` — the skill operates with no active change and must not resolve or disturb one. The sweep leaves change history untouched.
 
 The skill SHALL be fully read-only: it modifies no files, refactors no code, creates no changes, activates nothing, creates no git state, and emits no `Next:` line (a documented opt-out per `_preamble.md` § Next Steps Convention). A sweep finding nothing closes with `no consolidation candidates in {scope}` — a success, not a failure.
 
@@ -74,6 +74,12 @@ Consolidated utilities are recorded in **`docs/memory/_shared/utilities.md`** �
 The sweep is idempotent — it writes nothing, and re-reading the same scope over the same code yields the same clusters. The already-done guard keeps repeat sweeps quiet about work that has since shipped or entered flight.
 
 ## Design Decisions
+
+### Read-Only Sweeps Leave Change History Untouched
+**Decision**: `/code-dedupe` and `/code-reorg` perform their sweeps without logging a skill invocation.
+**Why**: Neither sweep operates on a change, so a history entry would be attributed to an unrelated active change.
+**Rejected**: Adding command logging to both sweep skills.
+*Introduced by*: 261204-hq51-skill-correctness-drift-fixes
 
 ### Detectors seed; the agent clusters
 **Decision**: Duplicate-detection CLIs are an optional, fail-silent *seed*; the agent's reading of function bodies is the load-bearing clustering mechanism. `consolidate.detectors` defaults to jscpd alone.

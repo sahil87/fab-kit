@@ -16,22 +16,9 @@ helpers: [_generation, _srad, _intake]
 
 ---
 
-## Pre-flight
-
-1. Verify `fab/project/config.yaml` and `fab/project/constitution.md` exist
-2. **If either missing, STOP**: `fab/ is not initialized. Run /fab-setup first to bootstrap the project.`
-
----
-
-## Arguments
-
-- **`<description>`** *(required)* — natural language, Linear ticket ID (`DEV-988`), or backlog ID (`90g5`)
-
-If no description: ask *"What change do you want to make?"*
-
----
-
 ## Behavior
+
+Follow `_intake.md` § Pre-flight and § Arguments before the procedure.
 
 ### Steps 0–9: Create the Intake
 
@@ -49,12 +36,11 @@ Then **STOP after the procedure's Step 9** (intake at `ready`):
 
 ### Output
 
-Use fab-new's Output block without the `Activated:` and `Branch:` lines, then
-apply `_preamble.md` § Activation Preamble for `{name}` at intake state.
+Use `_intake.md` § Output without the `Activated:` and `Branch:` lines. Render its `Next:` line using `_preamble.md` § Activation Preamble for `{name}` at intake state.
 
 ### Error Handling
 
-The Create-Intake Procedure's own error conditions apply (config/constitution missing, no description, intake template missing, `fab change new` collision/failure, Linear/backlog lookup failures). `/fab-draft` adds **no** activation/git rows — `fab change switch`, not-in-git-repo, and `git checkout`/`git branch` failures cannot occur here because those steps never run.
+Use `_intake.md` § Error Handling. This skill adds no activation or git error rows.
 
 ---
 

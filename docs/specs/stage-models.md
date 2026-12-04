@@ -167,8 +167,8 @@ two seams:
 - On the **native Agent-tool arm**, effort rides an instruction in the prompt. It is **not reliably
   honored**: the session-level reasoning effort dominates (a known Claude Code limitation, GitHub
   issues #64033 and #39220), and fab has no other seam to reach.
-- On the **CLI arms** — `fab dispatch` headless and pane — effort rides the CLI's own flag inside a
-  *composed command line* (gig's `start`/`run`), which the harness reads as configuration.
+- On the **CLI arms** — `fab dispatch` headless and pane — effort rides the CLI's own flag in
+  gig's resolved `start` or `run` argv, which fab uses to compose `dispatch.command`.
 
 Treat a per-role `effort` as **advisory on the native arm and binding on the CLI arms**. A project
 that needs a cheaper-thinking stage should choose a cheaper *model* (a gig preset), or run that
@@ -194,7 +194,7 @@ context hook), which `fab dispatch start`'s own re-resolution sees. See
 ### Caller-invariant resolution — every dispatched seam resolves a role
 
 A stage (or dispatched step) resolves the same role regardless of which caller drives it —
-`/fab-continue`, `/fab-ff`, `/fab-fff` or `/fab-proceed`:
+`/fab-continue`, `/fab-ff`, `/fab-fff`, `/fab-adopt`, or `/fab-proceed`.
 
 - **`/fab-continue`'s ship and review-pr rows** resolve `fab dispatch resolve ship -o yaml` /
   `review-pr -o yaml` before dispatching `/git-pr` / `/git-pr-review`, surfacing the required keys
@@ -202,6 +202,7 @@ A stage (or dispatched step) resolves the same role regardless of which caller d
   `/fab-fff`'s full-lane ship step. (In the light lane those steps run inline with no resolution.)
   `/git-pr` and `/git-pr-review` self-manage their own `fab status` transitions on every arm
   (owned by [`harness-adapters.md`](harness-adapters.md) § Dispatch-prompt obligations).
+- **`/fab-adopt`'s ship step** follows the same resolution and dispatch rules via `_preamble.md` § Per-Stage Model Resolution and § CLI-Adapter Dispatch.
 - **`/fab-proceed`'s prefix steps** resolve a role by name: `/fab-switch` and `/git-branch` run
   `fab dispatch resolve quick -o yaml`, the `_intake` create-intake dispatch runs
   `fab dispatch resolve session -o yaml`. Both dispatch through the two native seams (empty ⇒
@@ -229,10 +230,12 @@ Per-stage selection is **CLI-neutral by construction**, not Claude-locked:
   design (`_preamble.md` § Subagent Dispatch) is already Claude-Code-shaped.
 - *Cross-harness stage dispatch (the optional `dispatch:` mapping):* `dispatch.mode` plus gig's
   capabilities is the seam for handing one stage to a native Agent-tool, pane or headless CLI
-  adapter. Pane/headless emit `dispatch.rung` and `dispatch.command` (gig's own `start`/`run` line,
-  model verbatim) and `dispatch.reason` when selection descended; native omits the mapping. This is
-  the inverse aliasing rule from the Agent-tool `model` param: CLI dispatch never aliases. The
-  native adapter is one of *three* dispatch adapters catalogued in
+  adapter. Pane and headless resolutions emit `dispatch.rung` and the shell command fab composes
+  as `dispatch.command`, with `dispatch.reason` when selection descends. Native omits the mapping.
+  For pane dispatch, fab uses gig's `result.command.start` argv. For headless dispatch, gig supplies
+  the `result.command.run` argv and `result.command.prompt` mode. fab composes the headless command
+  for that mode, for example `kimi -p "$(cat)"` for `flag:-p`. Both CLI rungs carry the resolved model
+  verbatim. The native adapter is one of *three* dispatch adapters catalogued in
   [`harness-adapters.md`](harness-adapters.md) — the two `fab dispatch` modes are the others —
   which fixes the cross-adapter protocol (dispatch-prompt obligations, the five-state machine,
   hooks-enhance-never-own); the skill wiring lives in `_preamble.md` § CLI-Adapter Dispatch.

@@ -58,8 +58,7 @@ metadata:
 > declarative Acceptance entry per requirement. **One skill call, one context window** co-generating
 > all three sections is the strongest alignment guarantee: the same agent that writes a requirement
 > immediately consumes it. No mid-change ID rewrites: newly generated plans use `R#` for requirements,
-> `T{NNN}` for tasks, and `A-{NNN}` for acceptance items; in-flight migrations preserve legacy
-> `CHK-NNN` IDs verbatim (handled by the migration, not this procedure).
+> `T{NNN}` for tasks, and `A-{NNN}` for acceptance items.
 
 > **Invocation**: Run at apply entry before any task. Canonical flow: `intake.md → plan.md → code`.
 
@@ -89,11 +88,6 @@ metadata:
      to decide). An under-specified requirement encountered here is resolved inline as a graded SRAD
      assumption (Certain/Confident/Tentative) recorded in the plan's `## Assumptions` section — not
      as a marker. (Apply does not *clarify*; it *decides and records*.)
-   - **Legacy `spec.md` ingestion (one-release back-compat)**: if a leftover `spec.md` exists in the
-     change folder AND `plan.md` does not yet have a `## Requirements` section, fold the spec.md
-     requirement body (domain sections, scenarios, Non-Goals/Design Decisions/Deprecated
-     Requirements) into `## Requirements` instead of regenerating from scratch. Annotate the section
-     `<!-- migrated from spec.md -->`. Do not move spec.md's `## Assumptions` table.
 4. **Walk the `## Requirements` just generated.** For each requirement, emit a Task and Acceptance paired by the same logical work item under the traceability contract above:
    - The Task entry goes under `## Tasks` and describes *what to implement, in which file*
    - The Acceptance entry goes under `## Acceptance` and describes *what must be true for

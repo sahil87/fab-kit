@@ -33,7 +33,7 @@ After loading the always-load layer, check for an active change:
 
 1. Run `fab resolve --folder --or-none` — if it prints `(none)`, note "No active change" (an expected state, not an error; a non-zero exit is a real error — surface it per `_preamble.md`'s failure rule)
 2. If it prints a folder name, use it to read `fab/changes/{name}/.status.yaml` and derive the current stage from its `progress` map — the stage holding `active` or `ready` (or `failed` for a parked review/review-pr); all stages `done`/`skipped` means the change is complete
-3. Do **not** load change artifacts (intake, spec, plan)
+3. Do **not** load change artifacts (intake, plan)
 
 ---
 

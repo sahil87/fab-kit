@@ -78,7 +78,7 @@ for the role) is **CLI-neutral and adapter-independent** — see
 | Adapter | Launch | Prompt delivery | Completion observed via | States it can report |
 |---------|--------|-----------------|-------------------------|----------------------|
 | **1. Native Agent-tool** | in-harness sub-agent (Claude Code Agent tool) | the dispatched prompt itself | the held sub-agent handle (structural) | all five |
-| **2. Headless CLI** (`fab dispatch start`) | detached `sh -c` wrapper, `setsid` semantics | prompt file on the command's **stdin** | `{stage}.exit` + pid liveness + result file | all five |
+| **2. Headless CLI** (`fab dispatch start`) | detached `sh -c` wrapper, `setsid` semantics | prompt file on the wrapper's **stdin**, with delivery to the CLI governed by gig's `prompt` mode | `{stage}.exit` + pid liveness + result file | all five |
 | **3. Interactive pane** (`fab dispatch open`) | a tmux pane running gig's `start` command for the stage's role — split into the dispatching agent's own window, or a new window when there is no pane to split | prompt **file** + a one-line **pointer** to it, **delivered post-spawn** by the verified send-keys choreography (`fab dispatch deliver`), behind an agent-driven readiness gate | **result file** + pane liveness | `running` / `done` / `orphaned` |
 
 Adapters 2 and 3 are two **modes of the same command family** (`fab dispatch`), sharing its resolution,
@@ -419,7 +419,7 @@ Whatever adapter dispatches a stage, the prompt handed to the worker MUST:
    consistent with the artifacts it just wrote, regardless of which harness ran it.
 
 **Delivery mechanism is adapter-specific; obligations are not.** *How* the prompt reaches the worker
-varies — the dispatched prompt itself (native), the command's stdin (headless), or a prompt **file** plus
+varies — the dispatched prompt itself (native), the wrapper's stdin (headless), or a prompt **file** plus
 a one-line **pointer** to it (pane). The three obligations above bind every **dispatch** prompt's
 *content* identically: a pane worker that reads its pointer is reading the same block prompt, with the
 same result-file, context-file, and refresh-epilogue obligations, that the other two adapters hand over

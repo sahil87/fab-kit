@@ -1,7 +1,7 @@
 ---
 name: git-pr-review
 description: "Process PR review comments — triage and fix feedback from any reviewer (human or bot). Manual triage only: never requests a review; when no reviews exist it reports and exits cleanly."
-allowed-tools: Bash(git:*), Bash(gh:*), Bash(command:*)
+allowed-tools: Bash(git:*), Bash(fab:*), Bash(gh:*), Bash(command:*)
 ---
 
 # /git-pr-review [<change>]
@@ -206,22 +206,6 @@ Print (if committed): `  ✓ status — committed and pushed status updates (.st
 If Step 0 resolved no change, skip Steps 6 and 6.5 silently.
 
 **Failure handling** (best-effort push): If the commit fails, report the error. If `git push` fails (e.g., a transient network error), report the error but do **not** STOP the skill or mark the stage as failed — a completed review cycle must not be aborted by a transient push failure. The local commit is retained and a later re-run / push reconciles it. (This softens git-pr's fail-fast push specifically for the terminal stage, consistent with git-pr-review's best-effort status-write ethos.)
-
-### Phase Sub-State Tracking
-
-When a change is resolved (active or explicit), update `stage_metrics.review-pr.phase` at key points during the workflow. Phase values track the skill's progress through its steps:
-
-| Phase | When set |
-|-------|----------|
-| `received` | Reviews detected (Step 2) |
-| `triaging` | Before classifying comments (Step 4 start) |
-| `fixing` | Before applying fixes (Step 4, `fix` comments found) |
-| `pushed` | After commit and push (Step 5 success) |
-| `replying` | Before posting reply comments (Step 5.5 start) |
-
-Phase updates are written via `yq -i ".stage_metrics.\"review-pr\".phase = \"<phase>\"" <status_file>`. Best-effort — failures silently ignored.
-
-The `reviewer` field is set when reviews are detected: `yq -i ".stage_metrics.\"review-pr\".reviewer = \"<login>\"" <status_file>`. Value is `@{username}` (first reviewer found).
 
 ---
 
