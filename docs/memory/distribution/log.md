@@ -3,6 +3,7 @@
 
 ## 2026-12-04
 - **Update** [kit-architecture](/distribution/kit-architecture.md) — dispatch-helper-extraction (1tz5)
+- **Update** [kit-architecture](/distribution/kit-architecture.md) — Split the Fab CLI reference by consumer and document command-family ownership. (c0z4)
 - **Update** [kit-architecture](/distribution/kit-architecture.md) — skill-correctness-drift-fixes (hq51)
 
 ## 2026-12-02
