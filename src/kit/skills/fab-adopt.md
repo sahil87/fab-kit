@@ -121,7 +121,7 @@ Capture the baseline per `_pipeline.md` § Review Snapshots. Run the Stage Dispa
 
 ### Step 4 — Hydrate
 
-Use the entry guard, full-lane worker handoff, and fallback from `_pipeline.md` Step 3. Adoption has an apply worker only if a rework cycle dispatched one. On success, run `fab status finish {name} hydrate {driver}`, then follow `_pipeline.md` § Worker release for apply. Continue to Step 5 for git and PR writes.
+Use the full-lane worker handoff and fallback from `_pipeline.md` Step 3. Adoption has an apply worker only if a rework cycle dispatched one. On success, run `fab status finish {name} hydrate {driver}`, then follow `_pipeline.md` § Worker release for apply. Continue to Step 5 for git and PR writes.
 
 ### Step 5 — Ship (refresh Meta on the existing PR)
 

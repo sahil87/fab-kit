@@ -170,7 +170,7 @@ The lane decision is Step 1's one-time fork; this section owns the light-lane ex
 
 Capture the baseline with § Review Snapshots. Run the Stage Dispatch Procedure for `review`, targeting `/fab-continue` Review Behavior for `{id}` with `mode: full` and `pass: initial`. In **both lanes**, name the native worker `review-{id}` per `_preamble.md` § Worker Continuation. On the pane arm the pane itself is the handle (§ CLI-Adapter Dispatch step 3). Follow § Review Result Handling before branching on the verdict.
 
-**Pass**: follow § Scope Decisions for suggestions in the passing result. Run `fab status finish <change> review {driver}`, follow **Worker release** below, then run the **review-pass boundary** of § PR Boundary Procedure. Report the additions in Review output and proceed to Step 3 (Hydrate).
+**Pass**: scope suggestions in a passing result stay in `## Deferred Findings`; a pass never adds plan items (§ Scope Decisions). Run `fab status finish <change> review {driver}`, follow **Worker release** below, then run the **review-pass boundary** of § PR Boundary Procedure. Report any scope additions from earlier cycles in Review output and proceed to Step 3 (Hydrate).
 
 **Fail**: enter the Auto-Rework Loop below.
 
@@ -227,12 +227,12 @@ Both revise paths may add items only under § Scope Decisions. Correcting or res
 
 #### Scope Decisions
 
-At item 2 and on a pass, the sequencer considers each scope suggestion from the adjusted findings:
+At item 2 of a rework cycle, the sequencer considers each scope suggestion from the adjusted findings. Scope is decided only inside a rework cycle, where apply implements the additions and the re-review checks them; suggestions in a passing result stay deferred, so the run reaches hydrate unattended.
 
-- **Accept** only when the intake's `## What Changes` already covers the behavior. Add the missing requirement, tasks, and acceptance items to `plan.md` using its stable ID and traceability conventions. In a rework cycle, integrate the additions into the selected revise action. On a pass, leave the new task and acceptance checkboxes unchecked and finish the passing review without starting another cycle. Step 3's entry guard handles the outstanding work.
+- **Accept** only when the intake's `## What Changes` already covers the behavior. Add the missing requirement, tasks, and acceptance items to `plan.md` using its stable ID and traceability conventions, integrate them into the selected revise action, and remove the accepted `scope — ` entry from `## Deferred Findings`.
 - **Defer** suggestions that would extend the intake's scope or that the sequencer declines. Leave the entries in `## Deferred Findings`.
 
-Track every added `R#`, `T###`, and `A-###` ID and the covering intake section. Each cycle that adds items reports them, for example `Cycle 2: Revise plan — added R9, T014, A-031 (intake § 3)`. Report additions at pass in the same form under `Accepted at review pass`. Include the per-cycle lines and the total count in the Review output and in the Stop summary.
+Track every added `R#`, `T###`, and `A-###` ID and the covering intake section. Each cycle that adds items reports them, for example `Cycle 2: Revise plan — added R9, T014, A-031 (intake § 3)`. Include the per-cycle lines and the total count in the Review output and in the Stop summary.
 
 #### Stop
 
@@ -253,8 +253,6 @@ Run /fab-continue <change> for manual rework options.
 ### Step 3: Hydrate
 
 *(Skip if `progress.hydrate` is `done`.)*
-
-Before the hydrate handoff, including on resume, read the plan from disk and check the task and acceptance precondition in `fab-continue.md` § Hydrate Behavior. If items are unchecked, follow **Worker release** and report the outstanding IDs with review left `done`. The user can run `/fab-continue <change> apply` to complete those items and review them in a separate run.
 
 In the **light lane**, run `/fab-continue` Hydrate Behavior for `{id}` inline per § Light Lane.
 

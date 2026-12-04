@@ -53,7 +53,7 @@ The `pass` parameter independently selects the review scope:
 
 ## Review Agent Dispatch
 
-The dispatched worker reads this file, runs the applicable checks inline with full repository access, and returns one unified findings list. Sequencer dispatch lives in `fab-continue.md` Normal Flow and `_pipeline.md` Step 2. Follow the initial-pass context below or § Re-Review Pass according to `pass`.
+The dispatched worker reads this file, runs the applicable checks inline with full repository access, and returns one unified findings list. There is no nested or parallel dispatch and no findings-merge step. Sequencer dispatch lives in `fab-continue.md` Normal Flow and `_pipeline.md` Step 2. Follow the initial-pass context below or § Re-Review Pass according to `pass`.
 
 **Framing** (present in this file, which the worker reads): *"conformance to plan.md is necessary but not sufficient; also judge the diff on its own merits against the repo."* There is **no read-prohibition** and **no phase-ordering** on `plan.md` — the worker MAY read anything in any order (`plan.md` rides in the review diff regardless, so an ordering instruction would be flaky).
 

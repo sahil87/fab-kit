@@ -108,11 +108,11 @@ The review worker SHALL NOT add or edit items in `plan.md` `## Requirements`, `#
 - **THEN** it returns a should-fix entry starting `scope — ` and leaves `## Requirements` untouched
 
 #### R11: The sequencer decides scope, bounded by the intake
-At Auto-Rework Loop item 2, and at review pass, the `_pipeline.md` sequencer SHALL decide each scope suggestion:
+At Auto-Rework Loop item 2 of a rework cycle (never at review pass), the `_pipeline.md` sequencer SHALL decide each scope suggestion:
 - **Accept**: add the requirement, tasks and acceptance items to `plan.md`, only when the intake's `## What Changes` already covers the behavior.
 - **Defer**: otherwise leave it in `## Deferred Findings`.
 
-Every accepted addition SHALL be counted and surfaced. The cycle line names the added IDs and the intake section that covers them (e.g. `Cycle 2: Revise plan — added R9, A-031 (intake § 3)`), the Stop summary includes them, and the pipeline's Review output reports the total added. An accept at review pass leaves the review passed, records the new items unchecked, and adds no rework cycle. <!-- assumed: accepting scope at pass doesn't re-open review; the items surface for the user via the Review output -->
+Every accepted addition SHALL be counted and surfaced. The cycle line names the added IDs and the intake section that covers them (e.g. `Cycle 2: Revise plan — added R9, A-031 (intake § 3)`), the Stop summary includes them, and the pipeline's Review output reports the total added. Scope suggestions in a passing result stay deferred, so a pass never adds plan items and the run reaches hydrate unattended; an accepted suggestion's `scope — ` entry is removed from `## Deferred Findings`.
 
 - **GIVEN** a scope suggestion that the intake's What Changes does not cover
 - **WHEN** the sequencer triages it
@@ -188,43 +188,43 @@ The `_pipeline.md` decision heuristics SHALL let "Revise plan" and "Revise requi
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `_review.md` defines `pass: initial | re-review`, orthogonal to `mode`, with the four-step delta procedure and the rule that a re-review raises no new findings in code the rework diff did not touch
-- [ ] A-002 R2: `_pipeline.md` captures a temp-index tree snapshot at every review dispatch or continuation, using `GIT_INDEX_FILE`, `add -A` and `write-tree`, with no `git stash` and no persisted state
-- [ ] A-003 R2: The item-4 re-review prompt carries `pass: re-review`, the previous and current snapshot OIDs, and the prior findings for a fresh worker
-- [ ] A-004 R3: `_preamble.md` § Worker Continuation's Review bullet describes the delta procedure and no longer requires a full re-review of the current state
-- [ ] A-005 R4: `fab-continue.md` states that manual review always runs `pass: initial`
-- [ ] A-006 R5: `_pipeline.md` item 4 covers `/fab-adopt` (`diff-only` + `re-review`) and `fab-adopt.md` points at it without restating it
-- [ ] A-007 R6: `_review.md` lists exactly the five must-fix bases and requires the `basis: … — ` prefix, and everything else is should-fix
-- [ ] A-008 R7: `_pipeline.md` and `fab-continue.md` § Verdict both downgrade a basis-less must-fix before computing the verdict
-- [ ] A-009 R8: `_review.md`, the scaffold `code-review.md` and the project `code-review.md` describe the floor as kit-fixed, with project must-fix classes added only via Project-Specific Review Rules
-- [ ] A-010 R9: The `## Deferred Findings` contract (placement, bullet format, pass-dependent replace or update, omit-when-empty, no nice-to-have) is defined in `_review.md` and documented in `templates/plan.md`
-- [ ] A-011 R10: `_review.md` forbids reviewer edits to Requirements/Tasks/Acceptance items beyond checkmarks and defines the `scope — ` suggestion kind with no result-schema change
-- [ ] A-012 R11: `_pipeline.md` item 2 and Step 2 Pass define intake-bounded Accept/Defer, with added IDs named in the cycle line, the Stop summary and the Review output
-- [ ] A-013 R12: The escalation rule keeps the 2-fix-code threshold and stops for the user when the only route grows scope past the intake, and the Shared Error Handling row matches
+- [x] A-001 R1: `_review.md` defines `pass: initial | re-review`, orthogonal to `mode`, with the four-step delta procedure and the rule that a re-review raises no new findings in code the rework diff did not touch <!-- verified: _review.md § Review Mode pass table + § Re-Review Pass steps 1–4; "MUST NOT raise new findings against untouched code" -->
+- [x] A-002 R2: `_pipeline.md` captures a temp-index tree snapshot at every review dispatch or continuation, using `GIT_INDEX_FILE`, `add -A` and `write-tree`, with no `git stash` and no persisted state <!-- verified: _pipeline.md § Review Snapshots; snippet exercised in a scratch repo under bash and zsh — includes untracked, excludes ignored, real index untouched, temp dir removed -->
+- [x] A-003 R2: The item-4 re-review prompt carries `pass: re-review`, the previous and current snapshot OIDs, and the prior findings for a fresh worker <!-- verified: _pipeline.md item 4 (both arms and every fresh fallback) -->
+- [x] A-004 R3: `_preamble.md` § Worker Continuation's Review bullet describes the delta procedure and no longer requires a full re-review of the current state <!-- verified: Review bullet points at item 4 + _review.md § Re-Review Pass; fallback paragraph carries findings + both OIDs -->
+- [x] A-005 R4: `fab-continue.md` states that manual review always runs `pass: initial` <!-- verified: Review Behavior blockquote + `review` row -->
+- [x] A-006 R5: `_pipeline.md` item 4 covers `/fab-adopt` (`diff-only` + `re-review`) and `fab-adopt.md` points at it without restating it <!-- verified: item 4 mode clause; fab-adopt.md Step 3 Fail bullet is a pointer -->
+- [x] A-007 R6: `_review.md` lists exactly the five must-fix bases and requires the `basis: … — ` prefix, and everything else is should-fix <!-- verified: _review.md § Findings & Verdict basis table -->
+- [x] A-008 R7: `_pipeline.md` and `fab-continue.md` § Verdict both downgrade a basis-less must-fix before computing the verdict <!-- verified: _pipeline.md § Review Result Handling step 2; fab-continue.md § Verdict points at it before Pass/Fail -->
+- [x] A-009 R8: `_review.md`, the scaffold `code-review.md` and the project `code-review.md` describe the floor as kit-fixed, with project must-fix classes added only via Project-Specific Review Rules
+- [x] A-010 R9: The `## Deferred Findings` contract (placement, bullet format, pass-dependent replace or update, omit-when-empty, no nice-to-have) is defined in `_review.md` and documented in `templates/plan.md`
+- [x] A-011 R10: `_review.md` forbids reviewer edits to Requirements/Tasks/Acceptance items beyond checkmarks and defines the `scope — ` suggestion kind with no result-schema change
+- [x] A-012 R11: `_pipeline.md` item 2 defines intake-bounded Accept/Defer (Step 2 Pass keeps suggestions deferred), with added IDs named in the cycle line, the Stop summary and the Review output <!-- verified: § Scope Decisions referenced from item 2 and Step 2 Pass; Stop template carries added IDs + total -->
+- [x] A-013 R12: The escalation rule keeps the 2-fix-code threshold and stops for the user when the only route grows scope past the intake, and the Shared Error Handling row matches
 
 ### Behavioral Correctness
 
-- [ ] A-014 R3: No kit file still instructs a continued reviewer to "review the current state in full"
-- [ ] A-015 R12: No kit file still says the escalation must pick "Revise plan" or "Revise requirements" without the intake bound
+- [x] A-014 R3: No kit file still instructs a continued reviewer to "review the current state in full" <!-- verified: grep over src/kit returns no match -->
+- [x] A-015 R12: No kit file still says the escalation must pick "Revise plan" or "Revise requirements" without the intake bound <!-- verified: grep over src/kit; scaffold escalation line removed -->
 
 ### Scenario Coverage
 
-- [ ] A-016 R7: Following the `_pipeline.md` text, a result whose only must-fix lacks `basis:` leads to a pass
-- [ ] A-017 R11: Following the `_pipeline.md` text, a scope suggestion the intake does not cover is deferred and leaves `## Requirements` unchanged
+- [x] A-016 R7: Following the `_pipeline.md` text, a result whose only must-fix lacks `basis:` leads to a pass <!-- verified: Review Result Handling step 2 → step 3 (empty must_fix → pass) -->
+- [x] A-017 R11: Following the `_pipeline.md` text, a scope suggestion the intake does not cover is deferred and leaves `## Requirements` unchanged
 
 ### Edge Cases & Error Handling
 
-- [ ] A-018 R6: The `diff-only` mode's basis list excludes the requirement/acceptance basis
-- [ ] A-019 R9: `## Deferred Findings` bullets carry no checkboxes, so `fab status refresh` task and acceptance counts are unchanged (the Go parser scans only `## Tasks`/`## Acceptance`, per `internal/artifact`)
+- [x] A-018 R6: The `diff-only` mode's basis list excludes the requirement/acceptance basis <!-- verified: basis table row "available only in `full` mode"; Review Result Handling checks labels "for the current mode" -->
+- [x] A-019 R9: `## Deferred Findings` bullets carry no checkboxes, so `fab status refresh` task and acceptance counts are unchanged (the Go parser scans only `## Tasks`/`## Acceptance`, per `internal/artifact`) <!-- verified: src/go/fab/internal/artifact/artifact.go scanSectionItems stops at the next `## ` heading; internal/status LiveAcceptance uses the same bounded scan -->
 
 ### Code Quality
 
-- [ ] A-020 Pattern consistency: New skill prose follows the surrounding sections' structure and terminology (`pass`/`mode`, sequencer/worker)
-- [ ] A-021 No unnecessary duplication: Each rule has one owner (`_review.md` for the review procedure and floor, `_pipeline.md` for loop and sequencer behavior), and other files point at it
-- [ ] A-022 Owner-or-pointer: No kit file both restates and points at the same rule
-- [ ] A-023 Deployed content cites no fab-kit-only paths: the Go guard test passes and no `src/kit/**` edit cites `docs/specs/*`, `docs/memory/*`, `docs/site/*` or `src/go/*`
-- [ ] A-024 Canonical source only: No edits under `.agents/skills/` or `.claude/skills/`
-- [ ] A-025 Sibling sweep: Twin and aggregate occurrences of the changed claims in `src/kit/` are all updated
+- [x] A-020 Pattern consistency: New skill prose follows the surrounding sections' structure and terminology (`pass`/`mode`, sequencer/worker)
+- [x] A-021 No unnecessary duplication: Each rule has one owner (`_review.md` for the review procedure and floor, `_pipeline.md` for loop and sequencer behavior), and other files point at it
+- [x] A-022 Owner-or-pointer: No kit file both restates and points at the same rule <!-- verified for src/kit/skills/*.md (the anti-pattern's stated scope); templates/plan.md's Deferred Findings comment pairs a pointer with the restatement R9/T010 mandate — see nice-to-have -->
+- [x] A-023 Deployed content cites no fab-kit-only paths: the Go guard test passes and no `src/kit/**` edit cites `docs/specs/*`, `docs/memory/*`, `docs/site/*` or `src/go/*` <!-- verified: `go test -count=1 ./cmd/fab/... ./internal/...` in src/go/fab-kit passes; no added src/kit line names those paths -->
+- [x] A-024 Canonical source only: No edits under `.agents/skills/` or `.claude/skills/` <!-- verified: diff vs merge base touches only src/kit, fab/project, and the change folder -->
+- [x] A-025 Sibling sweep: Twin and aggregate occurrences of the changed claims in `src/kit/` are all updated <!-- verified: fab-ff/fab-fff twins, fab-adopt, fab-continue, _preamble, scaffold updated; no stale loop/must-fix claims elsewhere in src/kit -->
 
 ## Notes
 
@@ -243,6 +243,10 @@ The `_pipeline.md` decision heuristics SHALL let "Revise plan" and "Revise requi
 
 `src/go/fab/internal/refresh/refresh.go` counts checkboxes only in `## Tasks` and `## Acceptance` through `internal/artifact`. The next top-level heading ends each scan, so plain `## Deferred Findings` bullets leave both counts unchanged.
 
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
+
 ## Assumptions
 
 | # | Grade | Decision | Rationale | Scores |
@@ -251,14 +255,14 @@ The `_pipeline.md` decision heuristics SHALL let "Revise plan" and "Revise requi
 | 2 | Confident | Floor re-check runs in both sequencers (`_pipeline.md` and `fab-continue.md` § Verdict) | Intake Open Question recommendation; the floor applies to every review | S:65 R:85 A:75 D:70 |
 | 3 | Confident | Scope suggestions are should-fix entries prefixed `scope — `, not a new result-schema key | Avoids changing the review-result YAML that every adapter shares | S:55 R:85 A:70 D:60 |
 | 4 | Confident | Must-fix strings carry a `basis: {basis} — ` prefix the sequencer can check mechanically | Makes R7's deterministic downgrade possible without parsing prose | S:60 R:85 A:75 D:65 |
-| 5 | Tentative | Accepting scope at review pass leaves review passed, adds the items unchecked, and surfaces them instead of reopening review | Avoids an extra cycle the user said not to spend on stall logic; open to /fab-clarify | S:40 R:70 A:50 D:40 |
+| 5 | Confident | Scope is accepted only inside a rework cycle; suggestions in a passing result stay deferred | Revised after review: accepting at pass left unchecked items that blocked hydrate and ended the unattended run; deciding in rework lets apply build and re-review check the additions | S:70 R:80 A:80 D:70 |
 | 6 | Confident | The sequencer appends downgraded findings the reviewer did not record to `## Deferred Findings` | The reviewer owns the section, but sequencer downgrades happen after it returns | S:55 R:85 A:70 D:65 |
 | 7 | Confident | `docs/specs/` claims are flagged in Notes, not edited | Constitution VI: specs are human-curated | S:75 R:90 A:85 D:80 |
 | 8 | Confident | Use an absent index path inside a temporary directory and clean it up on shell exit | Captures the intended tree with cleanup after a failed Git command and avoids opening a pre-created empty index | S:65 R:85 A:85 D:70 |
 | 9 | Confident | Send the adjusted prior findings and the same snapshot pair on both continuation arms and their fallbacks. Recover a lost continued pane with a fresh delta prompt within the existing restart budget | The reviewer may have returned findings that the sequencer downgraded. A pane's launch prompt can describe an earlier pass | S:65 R:80 A:85 D:70 |
 | 10 | Confident | Use the five table labels verbatim in the `basis:` prefix and include supporting evidence in the finding body | Exact labels make the sequencer check deterministic while allowing each basis to carry different evidence | S:70 R:90 A:80 D:65 |
 | 11 | Confident | Check scope escalation before the cycle's status pair and make any accepted plan edits at item 2 | Preserves the terminal failed review state and the cycle-count invariant | S:80 R:75 A:85 D:70 |
-| 12 | Confident | Check hydrate's existing completion precondition at the handoff, including on resume | Scope accepted at review pass stays unchecked and the review stays passed. Hydrate can run once the outstanding items are completed and reviewed in a separate run | S:70 R:75 A:80 D:65 |
+| 12 | Confident | No extra hydrate entry guard | Removed after review together with accept-at-pass; hydrate's own precondition still applies | S:70 R:85 A:80 D:70 |
 | 13 | Confident | Leave prior review bookkeeping out of the delta and apply the existing diff-only path safeguards to added paths before inspecting their hunks | The snapshots bracket both review bookkeeping and rework, and the re-review scope is the rework itself | S:75 R:80 A:80 D:65 |
 
-13 assumptions (0 certain, 12 confident, 1 tentative).
+13 assumptions (0 certain, 13 confident, 0 tentative).

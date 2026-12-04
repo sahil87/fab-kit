@@ -173,7 +173,7 @@ Plan Generation sub-step is skipped when `plan.md` already exists (idempotent on
 
 ## Review Behavior
 
-> **This section is the review block — it always runs in a dispatched sub-agent** per the sub-agent dispatch contract in Normal Flow Step 1. A manual `/fab-continue` review always dispatches a fresh worker with `mode: full` and `pass: initial`, including after manual rework. The drivers' Auto-Rework Loop owns delta re-review (`_pipeline.md` item 4). The single review worker runs the procedure inline and returns the result to the sequencer, which owns the transitions below.
+> **This section is the review block — it always runs in a dispatched sub-agent** per the sub-agent dispatch contract in Normal Flow Step 1. A manual `/fab-continue` review always dispatches a fresh worker with `mode: full` and `pass: initial`, including after manual rework. The drivers' Auto-Rework Loop owns delta re-review (`_pipeline.md` item 4). The single review worker runs the procedure inline and does not dispatch any further sub-agent. **Findings are the block's return value, not conversation**: the block never branches on caller and returns the result to the sequencer, which owns the transitions below.
 
 The review worker reads `.agents/skills/_review/SKILL.md` (if not already loaded), then executes **Shared Review Dispatch** with the `mode`, `pass`, and `change_type` supplied by the sequencer.
 
