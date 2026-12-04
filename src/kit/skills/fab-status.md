@@ -25,7 +25,7 @@ If no argument is provided, the skill displays status for the active change reso
 
 ## Context Loading
 
-This skill uses **minimal context** — it does not need to load `fab/project/config.yaml` or `fab/project/constitution.md` (as noted in `_preamble.md`, status is exempt from the "Always Load" requirement).
+This skill overrides the Always Load layer under `_preamble.md` § Context Loading. It uses only the context listed below and skips reading `fab/project/config.yaml` and `fab/project/constitution.md`.
 
 ---
 
@@ -52,11 +52,13 @@ Render in this order:
 | State | Glyph |
 |-------|-------|
 | done | `✓` |
-| active | `●` |
+| active | `⏳` |
 | ready | `◷` |
 | pending / missing progress | `○` |
 | failed | `✗` |
-| skipped | `⏭` (matches Go `ProgressLine`) |
+| skipped | `⏭` |
+
+The active, ready, failed, and skipped glyphs match `fab status progress-line`. The done and pending glyphs are specific to this table.
 
 | Condition | Rendering |
 |-----------|-----------|

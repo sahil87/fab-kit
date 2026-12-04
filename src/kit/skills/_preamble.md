@@ -20,7 +20,6 @@ metadata:
 - HexoKit (rk) Reference
 - Common fab Commands
 - Next Steps Convention
-- Skill Invocation Protocol (pointer)
 - Subagent Dispatch (Driver Skills)
 - SRAD Autonomy Framework (pointer)
 - Confidence Scoring
@@ -264,22 +263,16 @@ This applies to `/fab-draft` (always) and `/fab-archive restore` (without `--swi
 
 ---
 
-## Skill Invocation Protocol (pointer)
-
-The `[AUTO-MODE]` prefix contract and `/fab-clarify`'s machine-readable Auto Mode are defined in `fab-clarify.md` § Skill Invocation Protocol and § Auto Mode.
-
----
-
 ## Subagent Dispatch (Driver Skills)
 
-Driver skills (`/fab-ff`, `/fab-fff`, and the prefix-step entry skill `/fab-proceed`) invoke other skills as sub-operations — `/fab-ff`/`/fab-fff` run multi-stage pipelines; `/fab-proceed` runs prefix steps (`/fab-new`, `/fab-switch`, `/git-branch`) before delegating. To preserve the sequencer's pipeline context, sub-skills are dispatched as **subagents** using the Agent tool (`subagent_type: "general-purpose"`) — never the Skill tool.
+Driver skills (`/fab-ff`, `/fab-fff`, and the prefix-step entry skill `/fab-proceed`) invoke other skills as sub-operations — `/fab-ff`/`/fab-fff` run multi-stage pipelines; `/fab-proceed` runs prefix steps (`/fab-new`, `/fab-switch`, `/git-branch`) before delegating. To preserve the sequencer's pipeline context, sub-skills are dispatched as **subagents** using the Agent tool (`subagent_type: "general-purpose"`) — never the Skill tool except for a terminal hand-off such as `/fab-proceed` → `/fab-fff`.
 
 **Why not the Skill tool?** The Skill tool expands the sub-skill's prompt into the sequencer's execution context. After the sub-skill completes, the pipeline context is lost and execution halts. The Agent tool runs the sub-skill in a **separate context** and returns a structured result, keeping the pipeline intact.
 
 **Dispatch pattern** — each subagent prompt includes:
 
 1. The skill file to read (deployed to `.agents/skills/{skill}/SKILL.md`)
-2. The specific behavior section to follow (e.g., "Apply Behavior", "Auto Mode")
+2. The specific behavior section to follow (e.g., "Apply Behavior", "Review Behavior")
 3. The change ID for resolution
 4. The expected return format
 5. The standard subagent context files (see below)
@@ -552,7 +545,7 @@ The gate **amortizes**: first-run walls are mostly workspace-scoped (trust is pe
 
 ## SRAD Autonomy Framework (pointer)
 
-SRAD is the decision framework planning skills use to score decision points (Signal, Reversibility, Agent Competence, Disambiguation → Certain/Confident/Tentative/Unresolved) and decide when to ask vs. assume. The full framework — scoring dimensions, grade thresholds, Critical Rule, artifact markers, and the Assumptions Summary block — lives in the `_srad` helper, declared via `helpers:` by the planning skills (`fab-new`, `fab-draft`, `fab-continue`, `fab-ff`, `fab-fff`, `fab-clarify`). Non-planning skills do not need it.
+SRAD is the decision framework planning skills use to score decision points (Signal, Reversibility, Agent Competence, Disambiguation → Certain/Confident/Tentative/Unresolved) and decide when to ask vs. assume. The full framework — scoring dimensions, grade thresholds, Critical Rule, artifact markers, and the Assumptions Summary block — lives in the `_srad` helper, loaded by skills that declare `_srad` in their `helpers:` list.
 
 ---
 
@@ -568,12 +561,12 @@ SRAD is the decision framework planning skills use to score decision points (Sig
 
 A failed gate prevents the automated bracket from entering apply. Apply has no Unresolved-to-intake bounce; the SRAD Critical Rule is enforced by intake-time skills (`/fab-new`, `/fab-clarify`).
 
-The seven change-type names are enumerated in `_cli-fab.md` § fab score; `fab status set-change-type` sets the type on a change.
+The seven change-type names are enumerated in `_cli-fab.md` § fab status (`set-change-type`); `fab status set-change-type` sets the type on a change.
 
 ### Invocation
 
 - `/fab-new` and `/fab-draft` persist the intake score through `_intake.md` Step 7.
-- `/fab-clarify` re-persists it after resolving assumptions in both modes.
+- `/fab-clarify` re-persists it after resolving assumptions.
 - `/fab-ff` and `/fab-fff` check the one intake gate before the automated bracket.
 - `/fab-continue` never scores at apply entry or later; intake is authoritative.
 

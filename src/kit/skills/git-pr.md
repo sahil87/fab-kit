@@ -1,7 +1,7 @@
 ---
 name: git-pr
 description: "Autonomously commit, push, and create or finalize a draft GitHub PR — no prompts, no questions."
-allowed-tools: Bash(git:*), Bash(gh:*)
+allowed-tools: Bash(git:*), Bash(fab:*), Bash(gh:*)
 ---
 
 # /git-pr [<change>] [<type>]
@@ -64,7 +64,7 @@ Evaluate this ladder in order; first match wins:
 |------|--------|-----------|--------|
 | 1 | Explicit argument | Argument is a valid type, case-insensitive; non-types are Step 0's `<change>` | Normalize to lowercase |
 | 2 | `.status.yaml` | `{has_fab}` and `{change_type}` is a valid non-null type | Use `{change_type}` |
-| 3 | `fab/changes/{name}/intake.md` | `{has_fab}` and `{has_intake}`; case-insensitive first keyword match | `fix` for fix/bug/broken/regression; `refactor` for refactor/restructure/consolidate/split/rename; otherwise `feat` |
+| 3 | `fab/changes/{name}/intake.md` | `{has_fab}` and `{has_intake}` | Run `fab status refresh {name}`, then re-read `change_type` and re-evaluate rung 2. If it resolves, record the source as `intake`. Otherwise continue to rung 4 |
 | 4 | First non-empty of `git diff --name-only HEAD`, `git diff --name-only --cached`, `git diff --name-only @{u}..HEAD` (when upstream exists) | Fallback over uncommitted, staged, or unpushed paths | Empty → `chore`; all CI → `ci`; all docs/non-code Markdown → `docs`; all tests → `test`; otherwise `chore` |
 
 Store the resolved `type` (always lowercase) and the resolution source (`explicit`, `status`, `intake`, `diff`) for use in Step 3c.
@@ -207,7 +207,7 @@ Print (ONLY when a follow-up commit was actually made): `  ✓ commit — "docs:
 
 #### 3a-ter. Rebase onto Base (if has_unpushed or just committed)
 
-Runs on every path that reaches 3b, including a standalone ship. Use `$base_branch` from Step 1. The branch's base was fixed when it was cut (an operator spawn, `/fab-new`, `/git-branch`) and may be hours or days behind `origin/$base_branch`; rebasing here — the last moment the change's author context is present — puts the PR diff on the current base and surfaces any conflict to the agent that wrote the code, instead of at merge time where the operator has none of that context.
+Runs on every path that reaches 3b, including a standalone ship. Use `$base_branch` from Step 1. The branch's base was fixed when it was cut (`/fab-new`, `/git-branch`, or a worktree spawn) and may be hours or days behind `origin/$base_branch`; rebasing here — the last moment the change's author context is present — puts the PR diff on the current base and surfaces any conflict to the agent that wrote the code, instead of at merge time when the person merging the PR may lack that context.
 
 ```bash
 lease_oid=$(git rev-parse -q --verify '@{u}' 2>/dev/null || true)   # the upstream tip as THIS checkout last saw it — captured BEFORE the fetch

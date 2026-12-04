@@ -22,7 +22,7 @@ Scan for inconsistencies between the three sources of truth:
 
 ## Execution
 
-Spawn **three parallel agents** (Task tool, subagent_type: `Explore`, thoroughness: `very thorough`). Include resolved `source_paths` in each prompt.
+Spawn **three parallel agents** with the Agent tool using `subagent_type: Explore`. Ask for a very thorough search and include the resolved `source_paths` in each prompt.
 
 ### Agent 1: Specs ↔ Implementation
 

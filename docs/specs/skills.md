@@ -68,7 +68,7 @@ Skill reads _preamble.md
 ├─ Context Loading (4 layers): always-load → change context (fab preflight, fab log command) → memory lookup (≤3-hop) → source code
 ├─ Conventions: helpers: frontmatter, naming, rk reference, common fab commands, next steps
 ├─ Subagent Dispatch
-│  ├─ Dispatch pattern + Standard Subagent Context
+│  ├─ Dispatch pattern + Standard Subagent Context (terminal hand-off via the Skill tool per `_preamble.md`)
 │  ├─ Per-stage model resolution: fab dispatch resolve <stage> -o yaml → branch on dispatch: key presence (absent ⇒ native Agent / present ⇒ fab dispatch CLI adapter)
 │  ├─ Worker continuation: apply for full-lane rework and hydrate, review for rework in both lanes
 │  ├─ Existing-record check and stage-progress recheck before any fresh stage launch on either branch (_preamble.md § CLI-Adapter Dispatch)
@@ -87,7 +87,7 @@ Consumer reads _generation.md (via helpers: declaration)
 └─ Adoption variants (fab-adopt only, diff read once): Intake-from-Diff / Plan-from-Diff (headings only; no R#/T#/A# ceremony)
 ```
 
-`_intake` — shared pre-boundary Create-Intake Procedure (Steps 0–9) for /fab-new, /fab-draft, and /fab-proceed's create-new dispatch:
+`_intake` owns the Create-Intake Procedure (Steps 0–9) and the shared Pre-flight, Arguments, Output, and Error Handling for `/fab-new` and `/fab-draft`. The promptless `/fab-proceed` dispatch uses Steps 0–9 with a synthesized description and its own output and errors.
 
 ```text
 ├─ 0 Parse input: Linear ID → MCP fetch / backlog ID → read fab/backlog.md / natural language as-is
@@ -412,12 +412,13 @@ User invokes /docs-hydrate-memory [sources...|folders...|backfill]
 
 ```text
 User invokes /fab-new <description>
-├─ Read: _preamble.md, .agents/skills/_intake/SKILL.md (+helpers)
+├─ Read: _preamble.md, .agents/skills/_intake/SKILL.md (+helpers) → shared Pre-flight and Arguments
 ├─ Micro-Change Backstop (Step -1): all three micro criteria hold → inline confirm; decline → STOP (nothing created)
 ├─ Create-Intake Procedure Steps 0–9 (interactive — see `_intake.md`)
 ├─ Bash: fab change switch "{name}"
 ├─ Create Git Branch (same cases as git-branch): probe repo/branch/dirty/target-exists/rename-guard → checkout, checkout --track, checkout -b, or branch -m; dirty tree on create/rename → non-blocking note
-└─ Record the base from fab resolve --default-branch via fab status set-base-branch (no-op cases write-if-absent)
+├─ Record the base from fab resolve --default-branch via fab status set-base-branch (no-op cases write-if-absent)
+└─ Shared output and errors in _intake.md, with activation and branch details from fab-new.md
 ```
 
 **Tools**: Steps 0–9 per `_intake.md`; own tail: Read (`_intake` skill + helpers), Bash (`fab change switch`, `fab resolve`, `fab status get-base-branch` / `set-base-branch`, `git`).
@@ -447,15 +448,15 @@ User invokes /fab-new <description>
 → Next: /fab-switch 260115-a7k2-add-oauth to make it active
 ```
 
-**Behavior**: A thin delta over `/fab-new` — reads its deployed skill file and executes its Pre-flight, Arguments, and Steps 0–9 with the documented deltas, skipping Steps 10–11 entirely (no activation, no git branch). The user must run `/fab-switch {name}` to make it active before proceeding.
+**Behavior**: Follow the shared Pre-flight, Arguments, Create-Intake Procedure, Output, and Error Handling in `_intake.md`. Stop after Step 9 with the intake ready. Run `/fab-switch {name}` to activate it before proceeding.
 
 
 **Flow**:
 
 ```text
 User invokes /fab-draft <description>
-├─ Read: _preamble.md, .agents/skills/_intake/SKILL.md (+helpers)
-└─ Create-Intake Procedure Steps 0–9 (interactive — see `_intake.md`); STOP after Step 9 (no activation, no branch)
+├─ Read: _preamble.md, .agents/skills/_intake/SKILL.md (+helpers) → shared Pre-flight and Arguments
+└─ Create-Intake Procedure Steps 0–9 (interactive) → shared Output and Error Handling, with an activation instruction in Next:
 ```
 
 **Tools**: Per the Create-Intake Procedure (see `_intake.md`). No `fab change switch`, no git.
@@ -692,7 +693,7 @@ User invokes /fab-proceed
 3. **Step 2 (state)**: `fab status skip {name} apply` (cascades downstream → skipped) then `fab status reset {name} review fab-adopt` (skipped → active, downstream → pending) — yields `apply=skipped, review=active`, **no Go change**; record the fact via `fab status set-summary`.
 4. **Step 3 — Review** (dispatched, `mode: diff-only` — the `_review.md` parameter, also used by a replacement reviewer): the sequencer owns the verdict (pass incl. zero-findings best-effort → `finish review`; fail → auto-rework per `_pipeline.md` budget when autonomous, hand findings back when interactive).
 5. **Step 4 — Hydrate**. Use the full-lane worker handoff and fallback from `_pipeline.md` Step 3. The adoption sequencer finishes hydrate and releases the apply worker. Git and PR writes happen at ship.
-6. **Step 5 — Ship**: `/git-pr {name}` syncs `## Meta` on the OPEN PR (its Step 3d, delegated to `fab pr-sync` — marker splice, no-op when current) or creates the PR fresh when `none`, then `finish ship`.
+6. **Step 5 — Ship**: Run `fab dispatch resolve ship -o yaml` and follow `_preamble.md` § CLI-Adapter Dispatch. The dispatched `/git-pr {name}` syncs `## Meta` on the OPEN PR (its Step 3d, delegated to `fab pr-sync` — marker splice, no-op when current) or creates the PR fresh when `none`, then `finish ship`.
 7. **Step 6 — Land at ship done**: print the honest-state summary and `Next: /git-pr-review`.
 
 **Key properties**:
@@ -711,11 +712,11 @@ User invokes /fab-adopt [<slug>]
 ├─ Bash: fab status skip apply / reset review / set-summary
 ├─ Review (dispatched, mode: diff-only): pass → finish review / fail → auto-rework or hand back
 ├─ Hydrate (full-lane handoff or fresh dispatch) → finish hydrate
-├─ Ship: dispatch /git-pr {name} (sync Meta on existing PR or fresh PR)
+├─ Ship: fab dispatch resolve ship -o yaml → dispatch /git-pr {name} (sync Meta or create PR)
 └─ Land at ship done → summary + Next: /git-pr-review
 ```
 
-**Tools**: Bash (`git`, `gh pr view`, `fab resolve`, `fab change new`, `fab status`, `fab score`), Read (diff, PR body, templates), Write (`intake.md`, `plan.md`), Agent (review + hydrate, `/git-pr`).
+**Tools**: Bash (`git`, `gh pr view`, `fab resolve`, `fab change new`, `fab status`, `fab score`, `fab dispatch resolve`), Read (diff, PR body, templates), Write (`intake.md`, `plan.md`), Agent (review + hydrate, `/git-pr`).
 
 **Sub-agents**: `/fab-continue` Review (`mode: diff-only`), `/fab-continue` Hydrate, `/git-pr {name}` (ship).
 
@@ -755,18 +756,13 @@ User invokes /fab-adopt [<slug>]
 **Flow**:
 
 ```text
-User invokes /fab-clarify [change-name]  — or —  [AUTO-MODE] invocation
+User invokes /fab-clarify [change-name]
 ├─ Read: _preamble.md; Bash: fab preflight
 ├─ Target is intake.md; at apply or later → STOP (→ /fab-continue rework)
-├─── SUGGEST MODE (interactive)
-│  ├─ Read intake.md → taxonomy scan (gaps, markers)
-│  ├─ Bulk-confirm confident items → Edit: intake.md
-│  ├─ Ask questions, process answers → Edit: intake.md (append ## Clarifications)
-│  └─ Coverage summary → Bash: fab score --stage intake
-├─── AUTO MODE (machine-readable)
-│  ├─ Scan + resolve contextual gaps; mark blocking user-input gaps
-│  └─ Return {resolved, blocking, non_blocking, blocking_issues?} → Bash: fab score
-└─ Does NOT advance stage
+├─ Read intake.md → taxonomy scan (gaps, markers)
+├─ Bulk-confirm confident items when applicable → Edit: intake.md
+├─ Ask questions, process answers → Edit: intake.md (append ## Clarifications)
+└─ Coverage summary → Bash: fab score --stage intake; stage stays unchanged
 ```
 
 **Tools**: Read (preamble, artifacts, memory), Edit (intake.md in place), Bash (`fab preflight`, `fab score`).
@@ -789,7 +785,7 @@ User invokes /fab-clarify [change-name]  — or —  [AUTO-MODE] invocation
 ```
 
 **Behavior**:
-1. **Entry sub-step (Plan Generation)**: If `plan.md` does not exist, run the unified Plan Generation Procedure — co-generate `## Requirements` (from `intake.md`; or fold a legacy `spec.md` if present), `## Tasks`, and `## Acceptance` in one pass, with required `<!-- R# -->` trace annotations. Skipped when `plan.md` already exists (resumability).
+1. **Entry sub-step (Plan Generation)**: If `plan.md` does not exist, run the unified Plan Generation Procedure — co-generate `## Requirements` (from `intake.md`), `## Tasks`, and `## Acceptance` in one pass, with required `<!-- R# -->` trace annotations. Skipped when `plan.md` already exists (resumability).
 2. **Main sub-step (Task Execution)**: Parse `plan.md` `## Tasks` for unchecked items `- [ ]`. The `## Acceptance` section is OUT OF SCOPE for apply.
 3. Execute tasks in dependency order
 4. Respect parallel markers `[P]`
@@ -1003,6 +999,8 @@ User invokes /git-branch [change-name] [--base <branch>]
 
 **Purpose**: Show current change state at a glance.
 
+**Context**: The skill declares its own Always Load override. `fab preflight` checks that config and constitution exist. The skill uses the live branch, preflight output, and the version and status files.
+
 **Example output**:
 ```
 Change: 260115-a7k2-add-oauth
@@ -1010,7 +1008,7 @@ Branch: 260115-a7k2-add-oauth
 Stage:  intake (1/6)
 
 Progress:
-  ◉ intake      active
+  ⏳ intake      active
   ○ apply       pending
   ○ review      pending
   ○ hydrate     pending
@@ -1073,7 +1071,7 @@ User invokes /fab-discuss
 
 **Purpose**: Prime the agent with fab *process* knowledge for a redesign discussion. Sibling of `/fab-discuss` with the opposite load profile: it loads the kit's process helper partials and a catalog of every deployed skill, and deliberately leaves `docs/memory/` and `docs/specs/` closed — present-truth memory anchors an agent to defend what exists; incognito anchors the conversation on how the process works. Read-blind, not trace-free: the invocation is logged to the active change's history when one exists, and later skills may still write artifacts. Session entry point, not a pipeline stage.
 
-**Context**: Declares its own `## Context Loading` override (`_preamble.md` §1 — the skill file wins): a reduced 5-file `fab/project/` set — `config.yaml`, `constitution.md` (required), `context.md`, `code-quality.md`, `code-review.md` (optional) — with **both doc indexes skipped**. Payload: the six process helpers (`_preamble` + `helpers: [_pipeline, _intake, _srad, _generation, _review]`, ~120 KB) and a frontmatter-only skill catalog (`name`/`description`/`user-invocable` of every `.agents/skills/*/SKILL.md`). Kit version from `$(fab kit-path)/VERSION` (fallback `unknown`). Skill bodies and the five `_cli-*` partials (~274 KB) are lazy-loaded on demand — every deployed skill together is ~834 KB against the ~36 KB always-load layer, so incognito is a different anchor, not less context. Active change via `fab resolve --folder --or-none` (light touch, no artifacts, no preflight).
+**Context**: Declares its own `## Context Loading` override (`_preamble.md` §1 — the skill file wins): a reduced 5-file `fab/project/` set — `config.yaml`, `constitution.md` (required), `context.md`, `code-quality.md`, `code-review.md` (optional) — with **both doc indexes skipped**. Payload: the six process helpers (`_preamble` + `helpers: [_pipeline, _intake, _srad, _generation, _review]`) and a frontmatter-only skill catalog (`name`/`description`/`user-invocable` of every `.agents/skills/*/SKILL.md`). Kit version from `$(fab kit-path)/VERSION` (fallback `unknown`). Full skill bodies and CLI references are loaded when the discussion turns to them. Active change via `fab resolve --folder --or-none` (light touch, no artifacts, no preflight).
 
 **Standing Session Rule**: after loading, the agent does not open any file under `docs/memory/` or `docs/specs/` (including both indexes) and does not follow `_preamble.md` § Memory File Lookup for the rest of the discussion; the one exception is a file the user names, opened without walking its domain index. Claims about current behavior cite the implementing skill, not the memory describing it. The rule binds the discussion only — a skill invoked later follows its own Context Loading section.
 
@@ -1133,7 +1131,7 @@ User invokes /fab-help
 
 **Purpose**: Identify structural gaps between `docs/memory/` and `docs/specs/` and propose concise additions back to specs with interactive confirmation.
 
-**Context**: `docs/memory/index.md`, `docs/specs/index.md`, all memory files, all spec files
+**Context**: `docs/memory/index.md`, `docs/specs/index.md`, all memory files, and all spec files. Read `fab/project/config.yaml` when present to check whether `docs/specs` is in `docs_index.roots`.
 
 **Arguments**:
 - `[domain]` *(optional)* — scope to a single memory domain. Scans all domains if omitted.
@@ -1153,7 +1151,7 @@ User invokes /fab-help
 4. Rank by impact (core behaviors > supporting concepts > implementation detail)
 5. Present top 3 with exact markdown previews
 6. Per-gap interactive confirm: yes (write), no (skip), done (stop)
-7. Only confirmed additions are written to spec files
+7. For an approved new spec file, regenerate a configured specs index with `fab docs-index docs/specs`. For an unconfigured root, add its row by hand.
 
 **Key properties**: No active change required. No git operations. Idempotent. Specs modified only with user confirmation.
 
@@ -1163,11 +1161,11 @@ User invokes /fab-help
 ```text
 User invokes /docs-hydrate-specs [domain]
 ├─ Read: _preamble.md; pre-flight: memory + specs indexes exist
-├─ Read: all memory + spec files → identify gaps, rank top 3
-└─ Per gap: preview → yes/no/done → Edit: existing spec, or Write: new file + Edit: specs/index.md row; summary {N} of {M} applied
+├─ Read: all memory + spec files and optional config → identify gaps, rank top 3
+└─ Per gap: preview → yes/no/done → edit existing spec or create new file → configured index: regenerate / unconfigured index: add row → summary
 ```
 
-**Tools**: Read (memory files, spec files, indexes), Edit/Write (approved spec edits; new spec file + index row for no-target gaps).
+**Tools**: Read (memory, specs, indexes, optional config), Edit/Write (approved spec edits and unconfigured index rows), Bash (`fab docs-index docs/specs` for a configured root).
 
 **Sub-agents**: None.
 
@@ -1182,7 +1180,7 @@ User invokes /docs-hydrate-specs [domain]
 **Prerequisite**: `docs/memory/index.md` must exist and `docs/memory/` must contain at least one domain with `.md` files besides `index.md`.
 
 **Behavior**:
-1. Read all memory files — extract headings, section summaries, approximate line counts. One `fab docs-index docs/memory --check --json` call feeds three consumers: `losses[]` (compatibility detection), `warnings[]` `file-size` (Shape Report over-size file rows), `warnings[]` `unsorted-nonempty` (`_unsorted/` triage); older-binary ⇒ prose fallback / read-pass line counts / folder listing
+1. Read all memory files — extract headings, section summaries, approximate line counts. One `fab docs-index docs/memory --check --json` call feeds three consumers: `losses[]` (exit-2 loss detection), `warnings[]` `file-size` (Shape Report over-size file rows), `warnings[]` `unsorted-nonempty` (`_unsorted/` triage); older-binary ⇒ prose fallback / read-pass line counts / folder listing
 2. Identify themes (up to 10) with cohesion assessment (concentrated / scattered); detect **duplicate coverage** — the same topic in 2+ files (near-identical filenames/descriptions, same filename in two domains, heavy heading overlap) → `## Duplicate Coverage` table (remediation: `merge-file` or `move-section`; cross-references the open single-sourcing seam audit, not scope)
 3. Diagnose current structure — a **Shape Report** flagging over-width/over-depth/under-floor **folders AND over-size topic files** (~400 lines / ~15KB → `split-file` candidates when ≥2 topic clusters; long-but-cohesive reported, not split); an `_unsorted/` triage (per-file `move`-to-domain default / `delete` with per-file confirmation; `_unsorted/` keeps its bounds exemption)
 4. Propose reorganization with a Migration Map (`Kind` ∈ `move-section` / `split-domain` / `merge-domain` / `flatten` / `move` / `split-file` / `merge-file`) + a Link Impact note for every move-bearing migration. `split-file` fans one multi-topic file into ≥2 topic files (verbatim bodies — restyling stays `/docs-distill-memory`'s; new `type: memory` + change-id-free `description:`; anchored inbound links follow their heading, un-anchored retarget to the dominant-topic file, ambiguity → abort escape). `merge-file` folds a duplicate-coverage file into a canonical sibling
@@ -1196,13 +1194,13 @@ User invokes /docs-hydrate-specs [domain]
 
 ```text
 User invokes /docs-reorg-memory
-├─ Pre-flight; Read: all memory files + one Bash: fab docs-index docs/memory --check --json (feeds compatibility, shape, _unsorted/, completion chain)
-├─ Diagnose: Shape Report + compatibility + duplicate coverage + _unsorted/ triage → propose reorg → approval gate
-├─ [compat approved] Write: _shared/removed-domains.md; dispatch /docs-hydrate-memory backfill
+├─ Pre-flight; Read: all memory files + one Bash: fab docs-index docs/memory --check --json (feeds loss detection, shape, _unsorted/, completion chain)
+├─ Diagnose: Shape Report + loss remediation report on exit 2 + duplicate coverage + _unsorted/ triage → propose reorg → approval gate
+├─ [loss remediation approved] Relocate tombstones → dispatch /docs-hydrate-memory backfill with regen deferred → regenerate once
 └─ [approved] per migration: Write/Edit moves/splits/merges + link rewrites → Bash: fab docs-index docs/memory → verify (no lost headings/dangling links) → Next: /docs-distill-memory with flagged counts
 ```
 
-**Tools**: Read (all memory files and indexes), Write/Edit (approved moves/splits/merges, link rewrites, tombstone file, `_unsorted/` triage), Bash (one `fab docs-index docs/memory --check --json` — four consumers; `fab docs-index docs/memory` regen), Agent (dispatch `/docs-hydrate-memory` backfill during compatibility orchestration).
+**Tools**: Read (all memory files and indexes), Write/Edit (approved moves/splits/merges, link rewrites, tombstone file, `_unsorted/` triage), Bash (one `fab docs-index docs/memory --check --json` — four consumers; `fab docs-index docs/memory` regen), Agent (dispatch `/docs-hydrate-memory` backfill during exit-2 loss remediation).
 
 **Sub-agents**: `/docs-hydrate-memory` (backfill mode) — synthesizes `description:` frontmatter; defer-regen so reorg owns the single regen.
 
@@ -1337,12 +1335,11 @@ User invokes /code-reorg [<path>]
 ```text
 User invokes /code-dedupe [scope]
 ├─ Pre-flight: config.yaml + constitution.md exist (no fab preflight); Read: _preamble.md
-├─ Bash: fab log command "code-dedupe"
 ├─ Resolve scope → paths; probe + run configured detectors (fail-silent)
 └─ Cluster by behavioral shape (already-done guard) → rank + SRAD-grade → ranked report → STOP (no Next: line)
 ```
 
-**Tools**: Read (memory, source), Bash (`fab log command`, detector probes). No Write/Edit — read-only by design. No `fab preflight`, no `fab change` commands, no git.
+**Tools**: Read (memory, source), Bash (detector probes and commands). No Write/Edit — read-only by design. No `fab preflight`, no `fab change` commands, no git.
 
 **Sub-agents**: None.
 
@@ -1398,7 +1395,7 @@ User invokes /code-dedupe [scope]
 
 **Arguments** (both optional, in any order — classified by value):
 - `[<change>]` *(optional)* — explicit change to target instead of the active one: any argument that is NOT one of the 7 PR types. Resolved transiently (`.fab-status.yaml` untouched); an explicit argument that fails to resolve STOPs (caller error — never a silent fallback to the active change). Pass the change folder name, not a bare 4-char id: an id spelling a type word (`feat`, `docs`, `test`) would be classified as a type.
-- `[<type>]` *(optional)* — PR type prefix: `feat`, `fix`, `refactor`, `docs`, `test`, `ci`, `chore`. If omitted, type is inferred from `.status.yaml`, `intake.md`, or the diff (in that order).
+- `[<type>]` *(optional)* — PR type prefix: `feat`, `fix`, `refactor`, `docs`, `test`, `ci`, `chore`. If omitted, use the first available type from `.status.yaml`, a refresh from `intake.md`, or the diff.
 
 **Example**:
 ```
@@ -1411,7 +1408,7 @@ User invokes /code-dedupe [scope]
 ```
 
 **Behavior**:
-1. Resolve PR type (argument → `.status.yaml` → `intake.md` → diff → `chore`)
+1. Resolve PR type in Step 0b order. Use the explicit argument or `.status.yaml` when available. If intake exists and a type is still needed, run `fab status refresh {name}` and re-read `change_type`. Fall back to diff paths if unresolved.
 2. Check for uncommitted changes, unpushed commits, and an existing PR. Query the repository default with `fab resolve --default-branch` for the guard. Use `fab resolve --base-branch <change>` to select the PR target for a Fab change. A standalone ship uses the repository default.
 3. Stage and commit any uncommitted changes (message matches repo style)
 4. Fetch and rebase onto `refs/remotes/origin/<base_branch>` (skip with a warning when the ref is missing; an unclear conflict aborts and STOPs the ship stage), then push to remote (sets upstream if none; `--force-with-lease` after a rebase)
@@ -1433,7 +1430,7 @@ User invokes /code-dedupe [scope]
 ```text
 /git-pr [<change>] [<type>]
 ├─ Resolve: Bash: fab change resolve → {has_fab}, {name} (explicit-arg failure STOPs); branch-matches-change guard → STOP on mismatch/detached
-├─ Bash: fab status start {name} ship git-pr (if {has_fab}); PR type: status.yaml → intake keywords → git diff fallback
+├─ Bash: fab status start {name} ship git-pr (if {has_fab}); PR type: explicit → status.yaml → fab status refresh from intake and re-read → git diff fallback
 ├─ Gather: branch/status/log, gh pr view → {pr_state}; fab resolve --default-branch; with a change, fab resolve --base-branch and fab status get-issues
 ├─ Guards: detached HEAD / on default branch / {pr_state} MERGED → STOP
 ├─ 3a Commit: expected-area guard for untracked files → git add -u + in-area untracked → commit
@@ -1491,10 +1488,10 @@ User invokes /code-dedupe [scope]
 ├─ Fetch: Bash: gh api --paginate pulls/{n}/comments (reply comments skipped)
 ├─ Triage fix/defer/skip/informational → Read + Edit fixes → commit + push ([commit fails] reset + STOP; [push fails] keep commit, no replies)
 ├─ Post disposition replies (dedup existing, best-effort POSTs); Step 6: fab status finish / fail
-└─ Step 6.5 (success only, idempotent): commit + best-effort push .status.yaml/.history.jsonl; yq phase tracking on .status.yaml
+└─ Step 6.5 (success only, idempotent): commit + best-effort push .status.yaml/.history.jsonl
 ```
 
-**Tools**: Read/Edit (source files for review fixes), Bash (gh API — REST only; git incl. Step 6.5 status commit; fab status; yq phase tracking).
+**Tools**: Read/Edit (source files for review fixes), Bash (gh API — REST only; git incl. Step 6.5 status commit; fab status).
 
 **Sub-agents**: None.
 

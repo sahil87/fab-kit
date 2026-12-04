@@ -194,7 +194,7 @@ context hook), which `fab dispatch start`'s own re-resolution sees. See
 ### Caller-invariant resolution — every dispatched seam resolves a role
 
 A stage (or dispatched step) resolves the same role regardless of which caller drives it —
-`/fab-continue`, `/fab-ff`, `/fab-fff` or `/fab-proceed`:
+`/fab-continue`, `/fab-ff`, `/fab-fff`, `/fab-adopt`, or `/fab-proceed`.
 
 - **`/fab-continue`'s ship and review-pr rows** resolve `fab dispatch resolve ship -o yaml` /
   `review-pr -o yaml` before dispatching `/git-pr` / `/git-pr-review`, surfacing the required keys
@@ -202,6 +202,7 @@ A stage (or dispatched step) resolves the same role regardless of which caller d
   `/fab-fff`'s full-lane ship step. (In the light lane those steps run inline with no resolution.)
   `/git-pr` and `/git-pr-review` self-manage their own `fab status` transitions on every arm
   (owned by [`harness-adapters.md`](harness-adapters.md) § Dispatch-prompt obligations).
+- **`/fab-adopt`'s ship step** follows the same resolution and dispatch rules via `_preamble.md` § Per-Stage Model Resolution and § CLI-Adapter Dispatch.
 - **`/fab-proceed`'s prefix steps** resolve a role by name: `/fab-switch` and `/git-branch` run
   `fab dispatch resolve quick -o yaml`, the `_intake` create-intake dispatch runs
   `fab dispatch resolve session -o yaml`. Both dispatch through the two native seams (empty ⇒

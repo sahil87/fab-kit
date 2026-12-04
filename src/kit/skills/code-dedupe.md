@@ -16,7 +16,6 @@ helpers: [_srad]
 - Pre-flight
 - Arguments
 - Context Loading
-- Command Logging
 - Detector Configuration
 - Behavior
 - Memory Home
@@ -66,16 +65,6 @@ Load the **always-load layer** per `_preamble.md` §1.
 Additionally read `docs/memory/_shared/utilities.md` if it exists (see § Memory Home) — it records what has already been consolidated, so the sweep does not re-propose finished work.
 
 Do **not** load change artifacts. There is no active change at this point.
-
----
-
-## Command Logging
-
-After context loading:
-
-```bash
-fab log command "code-dedupe"
-```
 
 ---
 

@@ -43,7 +43,7 @@ Both index files must exist (see Error Handling); if one is missing, STOP with `
 
 ## Context Loading
 
-Loads `docs/memory/index.md`, `docs/specs/index.md`, all memory files (or scoped domain), and all spec files. Does NOT require `.fab-status.yaml`, config, or constitution.
+Loads `docs/memory/index.md`, `docs/specs/index.md`, all memory files (or scoped domain), and all spec files. Reads `fab/project/config.yaml` when present to check whether `docs/specs` is configured in `docs_index.roots`. Config, constitution, and `.fab-status.yaml` are optional.
 
 ---
 
@@ -87,7 +87,7 @@ Add this to `{spec_file}`? (yes / no / done)
 
 The handler accepts exactly the tokens Step 5 offers (plus one alias):
 
-- **yes** → insert at the specified location (preserve existing content); for a no-target gap, create the proposed new spec file and add its row to `docs/specs/index.md` (the one index edit this skill makes)
+- **yes** → insert at the specified location (preserve existing content); for a no-target gap, create the proposed new spec file. For a configured specs root, regenerate navigation with `fab docs-index docs/specs` per `_cli-fab` § fab docs-index. For an unconfigured root, add the row by hand to `docs/specs/index.md`
 - **no** → skip, show next
 - **done** (alias: **skip rest**) → proceed to summary
 
@@ -118,4 +118,4 @@ The handler accepts exactly the tokens Step 5 offers (plus one alias):
 | Requires active change? | No |
 | Idempotent? | Yes |
 | Modifies specs? | Yes — only with per-gap confirmation |
-| Requires config/constitution? | No |
+| Requires config/constitution? | No. Reads config when present to check index ownership |

@@ -126,7 +126,7 @@ Use the full-lane worker handoff and fallback from `_pipeline.md` Step 3. Adopti
 
 ### Step 5 — Ship (refresh Meta on the existing PR)
 
-Dispatch `/git-pr {name}` (pass the **folder name**, not a bare id) after the existing-record check in `_preamble.md` § CLI-Adapter Dispatch. Because the PR is OPEN (or `none`), `/git-pr` takes its existing-PR path (or creates the PR fresh when `pr_state == none`). Its **Step 3d Meta sync** delegates to `fab pr-sync`, which refreshes the open PR's `## Meta` block in place — splicing between the markers, or adopting a pre-marker bare `## Meta` section rather than duplicating it (idempotent — a no-op when the block is already current). `/git-pr` runs `finish ship` itself (best-effort) — ship is the terminal stage, so the adoption is complete there.
+Run `fab dispatch resolve ship -o yaml` and surface the resolved YAML per `_preamble.md` § Per-Stage Model Resolution. Branch on `dispatch:` presence and follow the existing-record check on either branch per § CLI-Adapter Dispatch, then dispatch `/git-pr {name}` with the **folder name**. Because the PR is OPEN (or `none`), `/git-pr` takes its existing-PR path (or creates the PR fresh when `pr_state == none`). Its **Step 3d Meta sync** delegates to `fab pr-sync`, which refreshes the open PR's `## Meta` block in place — splicing between the markers, or adopting a pre-marker bare `## Meta` section rather than duplicating it (idempotent — a no-op when the block is already current). `/git-pr` runs `finish ship` itself (best-effort) — ship is the terminal stage, so the adoption is complete there.
 
 ### Step 6 — Land at ship done
 
@@ -185,7 +185,7 @@ Next: /git-pr-review
 | PR already MERGED | STOP: scenario-A out-of-scope message (Step 0.2) |
 | Branch already maps to a fab change | STOP: point at /fab-continue (already in the pipeline) |
 | Selected base ref missing locally | STOP: "Base branch origin/{base_branch} not found locally — run git fetch origin, then re-run /fab-adopt." |
-| Empty diff against default branch | STOP: "No diff against {default_branch} — nothing to adopt." |
+| Empty diff against the selected base | STOP: "No diff against {base_branch} — nothing to adopt." |
 | `fab change new` failure | Surface stderr and STOP |
 | Review fails (autonomous) | Auto-rework per `_pipeline.md` budget; on exhaustion stop with the per-cycle summary |
 | Review fails (interactive) | Hand findings back to the user (default for hand-authored code); do not auto-edit |

@@ -373,7 +373,7 @@ For the full taxonomy — confidence thresholds, expected decision counts, keywo
 
 **Two tiers**: Tier 1 (fab-linked) PRs include Summary, Changes, and Context sections with working links to `intake.md` and `plan.md`. Tier 2 (lightweight) PRs include an auto-generated summary and explicitly note "No design artifacts — housekeeping change." This signals to reviewers what level of scrutiny to apply.
 
-**Type resolution**: `/git-pr` resolves the type via a four-step chain: (1) explicit argument (`/git-pr chore`), (2) `change_type` from `.status.yaml`, (3) infer from intake content if a fab change exists, (4) infer from diff file paths. The type appears as a conventional-commits prefix in the PR title: `feat: Smart change resolution`.
+**Type resolution**: `/git-pr` resolves the type via a four-step chain: (1) explicit argument (`/git-pr chore`), (2) `change_type` from `.status.yaml`, (3) run `fab status refresh` when an intake exists, then re-read `change_type`, (4) infer from diff file paths. The type appears as a conventional-commits prefix in the PR title: `feat: Smart change resolution`.
 
 ### `.gitignore` Guidance
 

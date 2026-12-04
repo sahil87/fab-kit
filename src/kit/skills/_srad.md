@@ -8,9 +8,8 @@ metadata:
 ---
 # SRAD Autonomy Framework
 
-> This file defines the SRAD decision framework used by the planning skills
-> (`fab-new`, `fab-draft`, `fab-continue`, `fab-ff`, `fab-fff`, `fab-clarify`), each of which
-> declares `_srad` in its frontmatter `helpers:` list (see `_preamble.md` § Skill Helper Declaration).
+> This file defines the SRAD decision framework for skills that declare `_srad` in their
+> `helpers:` list (see `_preamble.md` § Skill Helper Declaration).
 
 When generating artifacts, planning skills encounter decision points not explicitly addressed by user input. The SRAD framework provides a principled method for deciding when to ask, when to assume, and when to surface assumptions.
 
@@ -93,7 +92,7 @@ Planning skills use HTML comment markers to flag assumptions for downstream scan
 
 | Marker | Grade | Placed by | Scanned by |
 |--------|-------|-----------|------------|
-| `<!-- assumed: {description} -->` | Tentative | All planning skills (fab-new, fab-draft, fab-continue, fab-ff, fab-fff, fab-clarify) | `/fab-clarify` (suggest + auto modes) |
+| `<!-- assumed: {description} -->` | Tentative | Skills that declare `_srad` in their `helpers:` list | `/fab-clarify` |
 | `<!-- clarified: {description} -->` | Resolved | `/fab-clarify` | Informational — not scanned |
 
 **Placement**: Insert the marker inline in the artifact, immediately after the assumed or guessed content. The `{description}` MUST be a concise summary of what was assumed/guessed and why.

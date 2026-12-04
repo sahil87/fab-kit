@@ -1,6 +1,6 @@
 # Change Types
 
-Fab uses 7 change types derived from [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Change types control confidence scoring thresholds, PR formatting, and pipeline gating. Deployed kit content points at `_cli-fab.md` § fab score for the type names (enumerated there); this spec remains the design record of the taxonomy.
+Fab uses 7 change types derived from [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Change types control confidence scoring thresholds, PR formatting, and pipeline gating. Deployed kit content points at `_cli-fab.md` § fab status (`set-change-type`) for the type names; this spec remains the design record of the taxonomy.
 
 ---
 
@@ -66,7 +66,7 @@ The **body does not vary by type.** `/git-pr` renders a single unified template 
 
 ## Keyword Heuristics for Inference
 
-`/fab-new` infers the change type from intake content using keyword matching (case-insensitive, evaluated in order, first match wins):
+`fab status refresh` infers the change type from intake content using case-insensitive keyword matching in the following order. The first match wins.
 
 | Priority | Keywords | Inferred Type |
 |----------|----------|---------------|
@@ -80,13 +80,13 @@ The **body does not vary by type.** `/git-pr` renders a single unified template 
 
 **The `must-fix` discount.** Priority 1 is not a plain keyword match. Before testing for a fix signal, `must-fix` / `must fix` occurrences are blanked out of the content — that phrase is a *review directive*, the one fix-adjacent token a feature intake legitimately carries. So an otherwise-feature intake that says "address must-fix findings" does **not** infer `fix`. Everything else still counts: `bug`, `broken`, `regression`, a standalone `fix`, and fix-describing compounds like `bug-fix` / `hot-fix` (hyphens are word boundaries in Go's RE2, so `fix` inside a compound matches). Implemented as `fixSignal` in `src/go/fab/internal/artifact/artifact.go`; the other six rows match their regex directly.
 
-The inferred type is recomputed by `fab status refresh` (self-healed at the transition seams — `fab status advance`/`finish`, `fab preflight`); a manual `fab status set-change-type` marks it sticky `explicit`, which `refresh` never overwrites. `/git-pr` reads this value as step 2 in its resolution chain, avoiding re-inference.
+The inferred type is recomputed by `fab status refresh` (self-healed at the transition seams — `fab status advance`/`finish`, `fab preflight`); a manual `fab status set-change-type` marks it sticky `explicit`, which `refresh` never overwrites. `/git-pr` reads this value at rung 2 of Step 0b. At rung 3, it runs `fab status refresh` when an intake is available and re-evaluates rung 2.
 
 ---
 
 ## Lifecycle
 
-1. **Inference** (`/fab-new`): Type is inferred from intake keywords and stored in `.status.yaml`
+1. **Inference** (`fab status refresh`): The CLI infers type from intake keywords and stores it in `.status.yaml`. `/fab-new` verifies the result.
 2. **Scoring** (`fab score`): Type does not enter the confidence formula — the score is computed per decision from `intake.md` alone. `expected_min` is documentation-only (§ Expected Minimum Decisions)
 3. **Gating** (`/fab-ff`, `/fab-fff`): Type routes through `getGateThreshold` (flat 3.0 today) for the single intake gate
 4. **PR creation** (`/git-pr`): Type determines the PR title prefix; the body is unified and artifact-driven

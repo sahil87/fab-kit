@@ -43,7 +43,7 @@ None.
 This section **overrides** the always-load layer, per `_preamble.md` §1 ("the skill file wins"). The skill loads a reduced 5-file `fab/project/` set and skips both doc indexes.
 
 1. **Project layer** — read `fab/project/config.yaml` and `fab/project/constitution.md` (required — error if missing) and `fab/project/context.md`, `fab/project/code-quality.md`, `fab/project/code-review.md` (optional — skip gracefully). Do **NOT** read `docs/memory/index.md` or `docs/specs/index.md`. The constitution's MUST rules are the guardrails a redesign still has to respect; the indexes are the narrative it should not be anchored on.
-2. **Process helpers** — the frontmatter `helpers:` list loads `_pipeline`, `_intake`, `_srad`, `_generation`, `_review` in full (plus `_preamble`, loaded universally): six partials, roughly 120 KB together. These are the fab process knowledge and the primary payload of this skill.
+2. **Process helpers** — the frontmatter `helpers:` list loads `_pipeline`, `_intake`, `_srad`, `_generation`, `_review` in full (plus `_preamble`, loaded universally). These are the fab process knowledge and the primary payload of this skill.
 3. **Skill catalog** — for every deployed `.agents/skills/*/SKILL.md`, read only the frontmatter `name` and `description` (never the body). Include the helper partials (`_*`) and the `internal-*` skills; mark entries with `user-invocable: false` as helpers. Any mechanism that reads frontmatter only is fine, e.g.:
 
    ```bash
@@ -54,7 +54,7 @@ This section **overrides** the always-load layer, per `_preamble.md` §1 ("the s
 
    If `.agents/skills/` is missing or empty, STOP with: `Deployed skills not found — run fab sync.`
 4. **Kit version** — `cat "$(fab kit-path)/VERSION"`; fall back to `unknown` when the file is missing (the same source and fallback `fab fab-help` uses). Deployed skills are the *released* kit, which can lag the binary and the repository; the version line is how the user notices when that matters.
-5. **Lazy loads — on demand, never up front** — full skill bodies (`.agents/skills/<name>/SKILL.md`) and the four CLI reference partials `_cli-fab`, `_cli-fab-pane`, `_cli-agents`, `_cli-external`. Open one only when the discussion turns to that skill or command family. Size rationale: every deployed skill together is ~834 KB against the ~36 KB always-load layer; incognito is a *different anchor*, not less context, so it must not consume the window at start.
+5. **Lazy loads — on demand, never up front** — full skill bodies (`.agents/skills/<name>/SKILL.md`) and the four CLI reference partials `_cli-fab`, `_cli-fab-pane`, `_cli-agents`, `_cli-external`. Open one only when the discussion turns to that skill or command family. The full skill bodies and CLI references are large, so loading them on demand leaves room for the discussion.
 6. **Active change** — run `fab resolve --folder --or-none`. `(none)` ⇒ "No active change" (an expected state, not an error; a non-zero exit is a real error — surface it per `_preamble.md`'s failure rule). If it prints a folder name, read `fab/changes/{name}/.status.yaml` and derive the current stage from its `progress` map — the stage holding `active` or `ready` (or `failed` for a parked review/review-pr); all stages `done`/`skipped` means the change is complete. Do **not** load change artifacts (intake, plan). Do **not** run preflight.
 
 ---
