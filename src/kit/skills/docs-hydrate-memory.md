@@ -1,6 +1,7 @@
 ---
 name: docs-hydrate-memory
 description: "Hydrate memory from external sources or generate from codebase analysis. Safe to re-run."
+helpers: [_memory-write]
 ---
 
 # /docs-hydrate-memory [sources...|folders...]
@@ -24,19 +25,13 @@ description: "Hydrate memory from external sources or generate from codebase ana
 
 ## Purpose
 
-Hydrate `docs/memory/` from external sources or from codebase analysis.
-
-- **Ingest mode** (URLs, `.md` files): Fetches/reads sources, identifies domains and topics, creates or merges memory files, maintains indexes.
-- **Generate mode** (folders, no arguments): Scans codebase for undocumented areas, presents interactive gap report, generates memory files.
-- **Backfill mode** (`backfill` keyword, or dispatched by `/docs-reorg-memory`): Re-scans an existing `docs/memory/` tree for topic files that lack `description:` frontmatter and adds the FKF frontmatter (`type: memory` + `description:`) — **body-preserving** (only prepends/edits leading frontmatter; never strips an existing `## Changelog` body). See Backfill Mode Behavior for the advisory and loss that trigger it.
-
-Mode is determined automatically by argument type (ingest/generate) or by the explicit `backfill` keyword / reorg dispatch. Safe to run repeatedly — content is merged as current truth: the affected topic section is rewritten to current truth (not appended as a change-keyed delta), which neither duplicates existing entries nor overwrites manually-added content; backfill skips files that already have `description:`.
+- **Ingest** (URLs, Markdown files): Fetch sources and create or merge memory by topic.
+- **Generate** (folders, no arguments): Scan code, confirm gaps with the user, and document selected gaps.
+- **Backfill** (keyword or reorg dispatch): Add missing frontmatter to an existing memory tree.
 
 ### Index Ownership
 
-Index files (`index.md` at the root, domain, and sub-domain tiers) are **generated artifacts** — `fab docs-index docs/memory` is their single writer. The one hand-curated field is the `description:` frontmatter (on topic files and on domain/sub-domain indexes). The **manual block** in generated primary landings (`<!-- fab docs-index:manual:start -->` … `:end -->`) is the second hand-managed region — its rule is owned by `_cli-fab-docs.md` § fab docs-index and is not restated here. When a new domain or sub-domain is created, its `index.md` **stub** — only the `description:` frontmatter one-liner, nothing else — is created **before** `fab docs-index docs/memory` runs; the command fills in the generated body and round-trips the description. Never hand-edit generated index rows. Both modes below follow this model.
-
-> **Refuse-before-regen guard (destructive-loss).** Before any `fab docs-index docs/memory` regeneration step below, consult `fab docs-index docs/memory --check`: on **exit 2** (destructive loss — a hand-managed description would regenerate to `—`, a tombstone row would drop, or a custom grouping would flatten), **refuse to regenerate** and surface the pointer `→ run /docs-reorg-memory to remediate (it relocates removal-history rows to _shared/removed-domains.md and backfills description: frontmatter via /docs-hydrate-memory) before regenerating.` (`/docs-reorg-memory` is the coordinating skill for all three tier-2 categories — it relocates tombstone rows itself and dispatches *this* skill's backfill mode; backfill alone does NOT relocate tombstones.) Apply this guard on every run. For first-run adoption semantics, consult `_cli-fab-docs.md` § fab docs-index.
+Follow `_memory-write.md` § Stub before indexing and § Regenerate generated files. See its guard before any regeneration.
 
 ---
 
@@ -51,7 +46,7 @@ Index files (`index.md` at the root, domain, and sub-domain tiers) are **generat
 
 ## Context Loading
 
-Skips the always-load layer entirely (this section is the skill-file override the `_preamble.md` §1 contract keys on): the skill ingests or generates memory content — it does not need to pre-load the memory landscape, and it requires no config, constitution, or active change. Up-front, only the Pre-flight files above are read — the skill's own working inputs (ingest sources in Step 1, scanned codebase files in generate mode) are still read during execution; what is skipped is the always-load layer, nothing more.
+Skip the always-load layer under `_preamble.md` § 1. Always Load. Read only the pre-flight files up front and load mode-specific inputs during execution. No project config, constitution, or active change is required.
 
 ---
 
@@ -70,11 +65,7 @@ Skips the always-load layer entirely (this section is the skill-file override th
 | Markdown file | Path ends `.md` | **Ingest** |
 | Folder | Resolves to existing directory | **Generate** |
 
-**Mode disambiguation** — backfill is checked first: it is reached only by the explicit `backfill` keyword or a reorg dispatch, so it never collides with bare ingest/generate routing. The two are otherwise distinct by intent: **generate** *creates* memory files from source-code gaps; **backfill** *adds `description:` frontmatter to existing* memory files (no new content). All non-backfill arguments must classify to the same mode — **mixed-mode → reject** (Error Handling).
-
-**Backfill takes no extra arguments** — it is an independent re-scan of `docs/memory/` with no caller manifest (see Backfill Mode Step 1), so any positional argument after the `backfill` keyword is meaningless; `backfill` first **and** any further argument → **reject** (Error Handling). The reorg-dispatch form never supplies extra args — it names only the operation.
-
-Folder paths must exist — abort with `Folder not found: {path}` if not.
+Check backfill first. Reject extra positional arguments in backfill and mixed modes in other invocations (see § Error Handling). Abort on a missing folder with `Folder not found: {path}`.
 
 ---
 
@@ -94,29 +85,11 @@ For each source: identify **domains** (logical topic areas) and **topics** withi
 
 ### Step 3: Create or Merge Memory Files
 
-For each topic:
-1. Create `docs/memory/{domain}/` if needed
-2. Create `docs/memory/{domain}/index.md` if needed — a stub carrying only the `description:` frontmatter one-liner for the domain, created before Step 4 runs (`fab docs-index docs/memory` reads it into the root index row — see Index Ownership). When placing a topic into a sub-domain, likewise create the `docs/memory/{domain}/{sub-domain}/index.md` stub if needed
-3. If target file doesn't exist → read `$(fab kit-path)/templates/memory.md`,
-   create its full topic-file skeleton, and apply the FKF authoring rules below.
-4. If target file exists → merge the affected section as current truth under the
-   same rules. Preserve manual content, stamp a missing `type: memory`, and
-   re-check that `description:` still routes after any body edit.
+For each topic, create its domain folder as needed and follow `_memory-write.md` § Stub before indexing for any missing domain or sub-domain index. For new topics, fill the template's skeleton. For existing topics, rewrite the affected section as current truth and preserve manual content.
 
 ### FKF authoring rules
 
-- Lead every created or updated topic file with `type: memory` and a one-line,
-  change-id-free `description:` of at most 500 characters (FKF §3.1–§3.2).
-  Detail and provenance belong in the body; never hand-write generated index rows.
-- Write present truth only (FKF §3.3): remove superseded statements instead of
-  narrating transitions; keep provenance as trailing citations or
-  `*Introduced by*`; keep change IDs out of headings.
-- Put durable rationale in a `## Design Decisions` entry using **Decision**,
-  **Why**, **Rejected**, and *Introduced by*. Never use a changelog bullet there.
-- Use the template's Overview / Requirements / Design Decisions skeleton for new
-  files and omit `## Changelog`; folder `log.md` owns change history.
-- Use bundle-relative `/...` links within memory; external links remain
-  repo-relative or absolute.
+Read and follow `$(fab kit-path)/templates/memory.md` when creating or updating topic files.
 
 **Shape bounds (SHOULD guidance)** when placing topics into domains:
 - Aim for **~5–12 topic files per folder**. Past ~12, `fab docs-index docs/memory` warns — consider a sub-domain.
@@ -126,11 +99,11 @@ For each topic:
 
 ### Step 3.5: Post-Hydrate Self-Check (before regen)
 
-Re-read every memory file you created or merged **this run** and strip any transition phrasing just introduced — no "renamed / now / previously / no longer / was `old.value`" narration, no change-keyed delta paragraph left below an older paragraph on the same topic, no change-ids in headings — and confirm each touched file's `description:` still routes (one line, ≤500 chars, change-id-free, FKF §3.2). This is a self-review of *this run's own writes*, **not** a corpus sweep (draining pre-existing debt across the tree is `/docs-distill-memory`'s job). A merge that already rewrote each section to current truth leaves nothing to strip — the check is the safety net for narration reflexively introduced during the write. (Generate mode runs the identical check on the files it generated.)
+Follow `_memory-write.md` § Post-write self-check.
 
 ### Step 4: Regenerate Indexes (`fab docs-index docs/memory`)
 
-Run `fab docs-index docs/memory` once to regenerate the root (domains-only), every domain index, and every sub-domain index from folder contents + `description:` frontmatter (the single writer — see Index Ownership; never hand-edit rows). On any merge conflict in a generated `docs/memory/**/index.md` or `log.md`, do **not** hand-merge: resolve the topic files, re-run `fab docs-index docs/memory`, take its output wholesale (FKF §5). The index carries no dates — it is a pure function of content. Any non-fatal shape warnings it prints to stderr are advisory (over-wide / over-deep folders, and a 501–1000-char over-length `description:`); note the two `description:` escalations are **blocking**, not advisory — a change-id in `description:` and a gross over-cap value (> 1000 chars, 2× the 500 soft cap) fail `--check` (FKF §3.2).
+Follow `_memory-write.md` § Refuse before regeneration and § Regenerate generated files. See `_cli-fab-docs.md` § fab docs-index for advisory and blocking findings.
 
 ---
 
@@ -180,47 +153,43 @@ template's guidance comments.
 
 Mark ambiguous inferences with `[INFERRED]` inline near the relevant requirement.
 
-**Placement** follows ingest-mode Step 3 exactly: target path `docs/memory/{domain}/{topic}.md` (or `.../{sub-domain}/{topic}.md`); create the domain folder and its `description:`-only index stub (sub-domain stub likewise) before Step 4 runs (see Index Ownership); and the same **Shape bounds** apply (see ingest Step 3).
+Use ingest Step 3 for placement and shape bounds.
 
 ### Step 3.5: Post-Hydrate Self-Check (before regen)
 
-Run the same post-hydrate self-check as ingest Step 3.5, scoped to the files generated this run: re-read each generated file, strip any transition phrasing / change-keyed delta paragraph / change-id heading just introduced, and confirm each `description:` still routes (one line, ≤500 chars, change-id-free). A self-review of this run's own writes, not a corpus sweep.
+Follow ingest Step 3.5.
 
 ### Step 4: Regenerate Indexes
 
-Same as ingest mode Step 4 — run `fab docs-index docs/memory` to regenerate the root (domains-only), domain, and sub-domain indexes from folder contents + frontmatter. Do not hand-edit index rows (and never hand-merge a generated index/log conflict — resolve topic files, re-run, take wholesale, FKF §5).
+Follow ingest Step 4.
 
 ---
 
 ## Backfill Mode Behavior
 
-Backfill adds `description:` frontmatter to existing `docs/memory/` topic files. Run it directly with `/docs-hydrate-memory backfill` to address `missing-description` advisories. `/docs-reorg-memory` dispatches it as the second step of exit-2 loss remediation, where backfill addresses the `description` loss category. First-run index generation can proceed without backfill. For seed-import and sparse-description behavior, consult `_cli-fab-docs.md` § fab docs-index.
+Run `/docs-hydrate-memory backfill` for `missing-description` advisories. During exit-2 remediation, `/docs-reorg-memory` dispatches it for `description` losses. First-run generation can proceed without backfill (see `_cli-fab-docs.md` § fab docs-index for seed import and sparse descriptions).
 
-> **Scope**: Backfill is a **pure frontmatter operation** — it adds the FKF frontmatter (`type: memory` + `description:`) to existing files and creates missing `description:`-only index stubs. It does NOT detect or relocate tombstone rows, flatten custom groupings, move files, or strip existing `## Changelog` bodies; those structural concerns belong to `/docs-reorg-memory` (and the `## Changelog` strip to FKF migration Change 4). The body of every file is preserved byte-for-byte. **Backfill is exempt from the ingest/generate Step 3.5 post-hydrate self-check** — that step edits bodies (stripping transition phrasing), which the body-preserving contract forbids; backfill applies only the change-id-free `description:` rule of FKF §3.2 (Step 2), never the body-style rules of §3.3.
+> **Scope**: Backfill is body-preserving: only edit leading frontmatter and prepare index stubs. Preserve bodies byte-for-byte, including any existing `## Changelog`. Skip the ingest/generate Step 3.5 self-check and body authoring rules. Leave tombstones, custom groupings, and file moves to reorg.
 
 ### Step 1: Re-scan `docs/memory/` (no caller manifest)
 
-Backfill **walks `docs/memory/` itself** to find every topic file (a non-`index.md` `.md` file) lacking a `description:` frontmatter field — it does **not** receive a file list from its caller. This holds for both forms: the direct-user invocation and the reorg dispatch (reorg's prompt names the operation — "backfill this tree" — not the files). A file with no frontmatter, or frontmatter without a `description:` key, counts as missing (the same `frontmatter.Field` semantics `fab docs-index docs/memory` uses). The walk is the loose, idempotent seam between the two independently-invocable skills.
+Walk the tree for topic files (non-`index.md` Markdown) with no frontmatter or no `description:` key. Both direct and dispatched runs scan independently; the caller names the operation.
 
-### Step 2: Synthesize and write `description:` frontmatter (body-preserving)
+### Step 2: Synthesize and write `description:` frontmatter
 
-For each discovered topic file missing `description:`:
-
-1. Read the file's **own content** — Overview, first section, or `# H1` — and synthesize a concise one-line summary. Keep it a **one-liner capped at 500 characters and free of change-ids** (FKF §3.2) — a routing signal, not a summary of the file or a provenance record.
-2. **Prefer a curated index row** where one maps to this file. If an existing curated index has a row whose description text describes this file, use that curated text as the source — it is higher quality than re-synthesis. When reusing that row text, **strip any change-ids** it carries (a trailing `— xu0k`-style suffix or a `(d9rs)`-style citation) so the resulting `description:` stays change-id-free per item 1 (FKF §3.2).
-3. Write the FKF frontmatter (`type: memory` + synthesized `description:`, per ingest Step 3) as the **leading frontmatter block** — but take the **frontmatter shape only** from `$(fab kit-path)/templates/memory.md`, **never its body skeleton.** Backfill is a pure-frontmatter operation: **preserve the existing body byte-for-byte** — only prepend/edit the leading frontmatter, never the content below, never impose the template's Overview/Requirements/Design Decisions skeleton. In particular it does **NOT** strip an existing `## Changelog` section; see `$(fab kit-path)/reference/fkf.md` for the shipped FKF contract.
-4. **Skip files that already have a `description:`** — backfill never overwrites an existing one (and stamps `type: memory` only when it is adding the frontmatter for the first time). This makes a second pass a no-op (idempotency — a fab-kit design principle).
+1. Read the file's own Overview, first section, or H1 to synthesize its routing description.
+2. Prefer an existing curated index-row description that fits the file. Apply the template's description rules in item 3 to reused text.
+3. Write only the leading frontmatter using the shape and description rules in `$(fab kit-path)/templates/memory.md`.
+4. Skip files already carrying `description:`. Stamp `type: memory` only when backfilling a missing description.
 
 ### Step 3: Create missing index stubs (stub-before-index)
 
-For any domain/sub-domain folder lacking an `index.md` (or whose `index.md` lacks `description:`), create the `description:`-only `index.md` **stub** the same way ingest/generate modes do — only the `description:` frontmatter one-liner, nothing else, created **before** any index regeneration (see Index Ownership above). This gives `fab docs-index docs/memory` the domain description to read.
+Apply `_memory-write.md` § Stub before indexing to domains and sub-domains with missing indexes. Supply missing index descriptions in frontmatter.
 
 ### Step 4: Caller-aware index regeneration
 
-Backfill is **caller-aware** about `fab docs-index docs/memory`:
-
-- **Dispatched by `/docs-reorg-memory`** (the dispatch prompt carries the reorg-dispatched / defer-regen signal): do **NOT** run `fab docs-index docs/memory`. reorg runs it exactly once at the end of its orchestration (after rebalance), so a regen here would be redundant work and would race reorg's single regen.
-- **Invoked directly by a user** (no reorg signal): run `fab docs-index docs/memory` as the final step, exactly like ingest and generate modes — root (domains-only) + every domain + every sub-domain index, regenerated from folder contents + frontmatter.
+- **Reorg dispatch** (defer-regen signal): Leave regeneration to the caller, once at the end of its rebalance.
+- **Direct user invocation**: Follow ingest Step 4.
 
 ---
 
@@ -248,15 +217,13 @@ Skipped:    docs/memory/{domain}/{other}.md   (already has description:)
 Backfill complete — {N} files backfilled, {M} skipped, {S} index stubs created.
 ```
 
-When dispatched by reorg, backfill appends `(index regen deferred to caller)`; when invoked directly, it runs `fab docs-index docs/memory` and appends the regenerated-index lines like the other modes.
+When dispatched by reorg, backfill appends `(index regen deferred to caller)`; when invoked directly, it appends the regenerated-index lines like the other modes.
 
 ---
 
 ## Idempotency
 
-Safe to re-run. New files created on first run, merged on subsequent. Existing content preserved. Indexes are regenerated by `fab docs-index docs/memory` (byte-stable — a re-run with no content change produces no index diff). `[INFERRED]` markers and manual edits to memory files survive re-generation; index files are generated artifacts and are not hand-edited.
-
-**Backfill mode** is idempotent on file presence of `description:`: files that already carry a `description:` field are skipped, so a second backfill pass over an already-converted tree is a no-op (no frontmatter rewrites, no body changes, byte-stable index). Backfill never touches a file's body — only its leading frontmatter — so re-running cannot corrupt or lose curated content.
+On re-run, merge affected topic sections without duplicating entries. Preserve manual edits and `[INFERRED]` markers during regeneration. Indexes are byte-stable without a content change. Backfill skips files already carrying `description:`.
 
 ---
 

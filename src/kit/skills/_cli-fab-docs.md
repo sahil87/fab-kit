@@ -76,10 +76,3 @@ must treat counts derived from it as lower bounds when `warnings_total` exceeds
 
 Memory-only operations select `fab docs-index docs/memory`; shipping may run bare
 `fab docs-index` to refresh every configured root.
-
-**Older-binary version-skew fallback:** If the binary lacks `docs-index`, memory-only
-callers may use `fab memory-index` with the same flags. It is the deprecated memory-only
-alias, retained for at least one minor version, emitting one stderr notice on current
-binaries. If the older alias also lacks the requested machine surface, use the calling
-skill's documented legacy fallback and warn to upgrade `fab`. Additional-root generation
-requires the new command; it cannot fall back through the alias.

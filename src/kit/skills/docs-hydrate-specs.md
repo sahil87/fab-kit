@@ -17,15 +17,12 @@ description: "Identify structural gaps between memory and specs, propose concise
 - Context Loading
 - Behavior
 - Error Handling
-- Key Properties
 
 ---
 
 ## Purpose
 
-Detect structural gaps between `docs/memory/` and `docs/specs/` — topics memory covers but specs don't — and propose concise additions back to specs. Top 3 gaps ranked by impact, with exact markdown previews and per-gap user confirmation.
-
-This is the reverse of hydrate (specs → memory): hydrate-specs flows memory → specs.
+Propose spec additions for memory topics without spec coverage. Apply each addition only with the user's confirmation. The skill is idempotent and advances no stage.
 
 ---
 
@@ -37,7 +34,7 @@ This is the reverse of hydrate (specs → memory): hydrate-specs flows memory �
 
 ## Pre-flight
 
-Both index files must exist (see Error Handling); if one is missing, STOP with `{path} not found. Run /fab-setup first.` — i.e. `docs/memory/index.md not found. Run /fab-setup first.` or `docs/specs/index.md not found. Run /fab-setup first.`
+Require readable indexes per § Error Handling. If either is missing, stop with `{path} not found. Run /fab-setup first.`
 
 ---
 
@@ -85,7 +82,7 @@ Add this to `{spec_file}`? (yes / no / done)
 
 ### Step 6: Interactive Confirmation
 
-The handler accepts exactly the tokens Step 5 offers (plus one alias):
+Accept only the tokens below, including the `skip rest` alias.
 
 - **yes** → use the branch shown in the preview.
   - **Existing spec** → insert at the specified location, preserve existing content, and move to the next gap with the index untouched.
@@ -111,15 +108,3 @@ The handler accepts exactly the tokens Step 5 offers (plus one alias):
 | No spec files found | "No spec files found in docs/specs/index.md." |
 | Domain argument unmatched | "Domain '{name}' not found. Available: {list}" |
 | Spec file write fails | Report error, continue to next gap |
-
----
-
-## Key Properties
-
-| Property | Value |
-|----------|-------|
-| Advances stage? | No |
-| Requires active change? | No |
-| Idempotent? | Yes |
-| Modifies specs? | Yes — only with per-gap confirmation |
-| Requires config/constitution? | No. Reads config when present to check index ownership |

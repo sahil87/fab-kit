@@ -521,8 +521,9 @@ difference into two tiers:
 - **Tier 2 — destructive loss** (exit 2): regeneration would *drop* hand-managed/historical
   content — a
   description that would regenerate to `—`, a tombstone row whose link target is gone, or a
-  custom structural heading the domains-only root render would flatten. Tier 2 fires the
-  refuse-before-regen guards in hydrate and `docs-reorg-memory`.
+  custom structural heading the domains-only root render would flatten. The `_memory-write`
+  helper defines the regeneration guard. `/docs-reorg-memory` reports these losses for user
+  approval before remediation and regeneration.
 
 Independent of both tiers, a **blocking content class** (malformed frontmatter, an unterminated
 `description:` quote, a change-id in `description:`, or a description past the 1000-character

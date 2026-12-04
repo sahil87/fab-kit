@@ -145,7 +145,7 @@ After all `fix` comments are processed:
 
      When an explicit `<change>` was passed in Step 0, include it in the recovery's re-run command (`… then re-run /git-pr-review <change>.`) — an argless re-run would resolve the active change instead.
 
-     > **Never hand-merge generated `docs/memory/**/index.md` or `docs/memory/**/log.md` files**. Resolve topic files and any seed inputs, re-run `fab docs-index docs/memory`, and take its output wholesale (`$(fab kit-path)/reference/fkf.md` §5).
+     > **Never hand-merge generated `docs/memory/**/index.md` or `docs/memory/**/log.md` files** — follow `.agents/skills/_memory-write/SKILL.md` § Regenerate generated files.
 
 Print: `Fixed {N} comment(s) across {M} file(s)`
 

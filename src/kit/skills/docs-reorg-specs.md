@@ -15,13 +15,12 @@ description: "Analyze spec files for themes and suggest reorganization. Read-onl
 - Behavior
 - Output
 - Error Handling
-- Key Properties
 
 ---
 
 ## Purpose
 
-Read all spec files in `docs/specs/`, identify themes (up to 10), and propose a reorganization plan. Read-only by default — files only moved/rewritten with explicit user approval.
+Propose a reorganization of `docs/specs/` by theme. Apply moves or rewrites only with explicit user approval. The skill is idempotent and advances no stage.
 
 ### Human-Curated Spec Rules
 
@@ -47,7 +46,7 @@ If either fails, STOP with appropriate message.
 
 ## Context Loading
 
-Loads `docs/specs/index.md` and every `.md` file in `docs/specs/`. Also reads `fab/project/config.yaml` when present to determine whether `docs/specs` is configured in `docs_index.roots`. Does NOT require `.fab-status.yaml` or constitution.
+Load spec files in Step 1. Read `fab/project/config.yaml` if present to check whether `docs/specs` is configured in `docs_index.roots`. Constitution and active change are optional.
 
 ---
 
@@ -125,16 +124,3 @@ If no changes needed: `Current structure is well-organized — no reorganization
 | No spec files besides index | Abort: "Nothing to reorganize." |
 | File write fails during apply | Report error, roll back that migration, continue |
 | Content verification fails | Warn, show missing heading, ask to proceed |
-
----
-
-## Key Properties
-
-| Property | Value |
-|----------|-------|
-| Advances stage? | No |
-| Requires active change? | No |
-| Idempotent? | Yes |
-| Modifies spec files? | Yes — only with explicit confirmation; a moved spec keeps its exact bytes (no FKF stamped — Human-Curated Spec Rules rule 2) |
-| Stamps FKF frontmatter? | No — see Human-Curated Spec Rules rule 2 |
-| Requires config/constitution? | Reads optional config for generator root selection; no constitution requirement |

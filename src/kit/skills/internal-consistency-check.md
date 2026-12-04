@@ -22,19 +22,19 @@ Scan for inconsistencies between the three sources of truth:
 
 ## Execution
 
-Spawn **three parallel agents** with the Agent tool using `subagent_type: Explore`. Ask for a very thorough search and include the resolved `source_paths` in each prompt.
+Spawn **three parallel agents** with the Agent tool using `subagent_type: Explore`. Ask for a very thorough search and include the resolved `source_paths` in each prompt, and require specific file and line citations.
 
 ### Agent 1: Specs ↔ Implementation
 
-Audit `docs/specs/` against implementation directories. Report: missing implementations, undocumented implementations, naming mismatches, behavioral contradictions, stale references. Cite specific files and lines.
+Audit `docs/specs/` against implementation directories. Report: missing implementations, undocumented implementations, naming mismatches, behavioral contradictions, stale references.
 
 ### Agent 2: Memory ↔ Implementation
 
-Audit `docs/memory/` against implementation directories. Report: stale memory, missing memory, wrong paths/names, contradicted behavior, orphaned memory. Cite specific files and lines.
+Audit `docs/memory/` against implementation directories. Report: stale memory, missing memory, wrong paths/names, contradicted behavior, orphaned memory.
 
 ### Agent 3: Specs ↔ Memory
 
-Audit `docs/specs/` against `docs/memory/`. Report: terminology drift, coverage gaps, contradictions, stale cross-references, glossary drift. Cite specific files and lines.
+Audit `docs/specs/` against `docs/memory/`. Report: terminology drift, coverage gaps, contradictions, stale cross-references, glossary drift.
 
 ---
 

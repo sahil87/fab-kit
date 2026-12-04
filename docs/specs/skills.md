@@ -21,11 +21,11 @@ As of 1.10.0 the `spec` stage and the separate `spec.md` artifact are removed. R
 
 Every skill MAY declare additional helper files it needs to load via a `helpers:` frontmatter list. The agent reads each declared helper's `.agents/skills/{helper}/SKILL.md` after reading `_preamble` and before executing the skill body — or, when that deployed file does not exist (a skill launched outside any `fab sync`-deployed project, such as the operator from a neutral directory via its user-level pointer skill), the flat kit copy `$(fab kit-path)/skills/{helper}.md`.
 
-**Allowed values** (13): `_generation`, `_review`, `_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`.
+**Allowed values** (14): `_generation`, `_review`, `_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`, `_memory-write`.
 
 **Default**: omitted (or `[]`) — the skill loads only `_preamble` before its body.
 
-**Stage-conditional loading** (260611-zc9m): a skill MAY instead load a helper at its point of use via an explicit in-body read instruction; such a helper is intentionally absent from the frontmatter list. `/fab-continue` uses this for `_intake` and `_srad` (intake regeneration), `_generation` and `_srad` (plan generation), `_review` (review behavior), and `_dispatch` (post-intake stage dispatch in the sequencer).
+**Stage-conditional loading** (260611-zc9m): a skill MAY instead load a helper at its point of use via an explicit in-body read instruction; such a helper is intentionally absent from the frontmatter list. `/fab-continue` uses this for `_intake` and `_srad` (intake regeneration), `_generation` and `_srad` (plan generation), `_review` (review behavior), `_dispatch` (post-intake stage dispatch in the sequencer), and `_memory-write` (hydrate).
 
 **Example**:
 
@@ -48,10 +48,11 @@ helpers: [_generation, _review, _srad, _pipeline, _dispatch]
 | `fab-new`, `fab-draft` | `[_srad, _intake]` |
 | `fab-ff`, `fab-fff` | `[_generation, _review, _srad, _pipeline, _dispatch]` (the shared bracket lives in `_pipeline.md`) |
 | `fab-adopt` | `[_srad, _review, _pipeline, _dispatch]` (owns the diff-generation procedures and reuses diff-only review and the auto-rework loop) |
-| `fab-continue` | none (+ `_intake`/`_generation`/`_review`/`_srad`/`_dispatch` in-body) |
+| `fab-continue` | none (+ `_intake`/`_generation`/`_review`/`_srad`/`_dispatch`/`_memory-write` in-body) |
 | `fab-clarify` | `[_srad]` |
 | `code-reorg`, `code-dedupe` | `[_srad]` (SRAD grades proposal/cluster confidence; report-only — no `_intake`/`_generation`) |
 | `fab-incognito` | `[_pipeline, _intake, _srad, _generation, _review, _dispatch]` (the process partials ARE the payload — loaded to be discussed, not to generate; both doc indexes deliberately skipped) |
+| `docs-hydrate-memory`, `docs-distill-memory`, `docs-reorg-memory` | `[_memory-write]` |
 | All other skills | omitted (load only `_preamble`) |
 
 Validation is **convention-only** — `fab sync` does not reject skills with unknown helper values. Drift surfaces as runtime behavior (agent loads an unexpected file or fails to find a needed one).
@@ -153,6 +154,16 @@ Planning skill loads _srad.md
 └─ Artifact markers (<!-- assumed --> / <!-- clarified -->) + ## Assumptions block (Scores column required)
 ```
 
+`_memory-write` owns the shared memory-write procedure. `$(fab kit-path)/templates/memory.md` owns FKF authoring rules, and `_cli-fab-docs.md` § fab docs-index owns exit tiers and the manual block.
+
+```text
+Memory writer reads _memory-write.md
+├─ New folder indexes: prepare stubs
+├─ After topic writes: self-check where the calling skill requires it
+├─ Before regeneration (except reorg): check for destructive loss → refuse with reorg guidance on exit 2
+└─ Regenerate generated files when the calling procedure allows it
+```
+
 ---
 
 ## Context Loading Convention
@@ -218,7 +229,7 @@ Adding a skill to the kit touches nine integration points. Work through all of t
 
 1. **Frontmatter fields** — `name` (matches the filename) and `description` (the one-liner agents use for model invocation — name the actual behavior, including non-obvious modes like draft PRs or `--none` flags). Internal partials additionally set `user-invocable: false`, `disable-model-invocation: true`, and `metadata.internal: true`.
 2. **Preamble-read line** — the body opens with the standard blockquote: ``> Read the `_preamble` skill first (deployed to `.agents/skills/` via `fab sync`). Then follow its instructions before proceeding.``
-3. **`helpers:` declaration** — list any additional partials the skill needs (`_generation`, `_review`, `_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`) in frontmatter; skills without the list load only `_preamble` before the body. See § Skill Helpers for point-of-use reads.
+3. **`helpers:` declaration** — list any additional partials the skill needs (`_generation`, `_review`, `_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`, `_memory-write`) in frontmatter; skills without the list load only `_preamble` before the body. See § Skill Helpers for point-of-use reads.
 4. **`Next:` line** — the skill's output ends with a state-derived `Next:` line per `_preamble.md` § Next Steps Convention (or documents an explicit opt-out, as `fab-discuss`, `fab-incognito` do).
 5. **Error Handling** — document skill-specific errors. Put rules about idempotency, writes, and stage effects where they apply in the body.
 6. **Flow skeleton in skills.md** — add the skill's Flow skeleton to its `skills.md` section: the Flow diagram, plus the Tools and Sub-agents one-liners where they add information beyond the section's prose. Behavioral partials carry theirs in § Skill Helpers (§ Partial Flow Skeletons); pure-reference partials carry none.
@@ -314,64 +325,20 @@ User invokes /fab-setup [subcommand]
 
 ## `/docs-hydrate-memory [sources...]`
 
-**Purpose**: Ingest external sources into `docs/memory/` with domain mapping and index maintenance. Safe to run repeatedly — content is merged into existing memory files as current truth without duplication (the affected topic section is rewritten to current truth, not appended as a change-keyed delta).
+**Purpose**: Populate or update memory by topic. Ingest rewrites affected sections in place, generate documents gaps selected by the user, and backfill adds missing frontmatter while preserving existing bodies.
 
-**Prerequisite**: `docs/memory/` must exist (run `/fab-setup` first). If missing, abort with: *"docs/memory/ not found. Run /fab-setup first to create the memory directory."*
+**Prerequisite**: `docs/memory/` and its readable `index.md` must exist. The skill skips the always-load layer and declares `helpers: [_memory-write]`.
 
-**Arguments**:
-- `[sources...]` *(required)* — one or more URLs or local paths containing documentation to ingest. Supported source types:
-  - **Notion URLs** — pages or databases (fetched via Notion MCP or API)
-  - **Linear URLs** — issues or projects (fetched via Linear MCP or API)
-  - **Local files/directories** — markdown, text, or directories of files (read from filesystem)
-
-**Creates/Updates**:
-- `docs/memory/{domain}/{topic}.md` — memory files (created or merged)
-- `docs/memory/{domain}/index.md` — domain indexes (created or updated)
-- `docs/memory/index.md` — top-level index (updated with new domains/files)
-
-**Examples**:
-```
-# Hydrate memory from a Notion page
-/docs-hydrate-memory https://notion.so/myteam/API-Spec-abc123
-→ "Fetched: API Spec (Notion)"
-→ "Created: docs/memory/api/endpoints.md, docs/memory/api/authentication.md"
-→ "Updated: docs/memory/index.md"
-
-# Ingest local legacy documentation
-/docs-hydrate-memory ./legacy-docs/payments/
-→ "Fetched: 3 files from ./legacy-docs/payments/"
-→ "Created: docs/memory/payments/checkout.md, docs/memory/payments/refunds.md"
-
-# Multiple sources at once
-/docs-hydrate-memory https://notion.so/myteam/Auth-xyz ./legacy-docs/payments/
-→ "Fetched: Auth Design (Notion), 3 files from ./legacy-docs/payments/"
-→ "Created: docs/memory/auth/oauth.md, docs/memory/payments/checkout.md"
-→ "Updated: docs/memory/index.md"
-```
-
-**Behavior**:
-
-1. **Pre-flight check**: Verify `docs/memory/` and `docs/memory/index.md` exist (abort with guidance if not). If no sources are provided, abort with usage message.
-2. **Fetch/read** each source:
-   - Notion URLs → fetch page content via Notion MCP or API
-   - Linear URLs → fetch issue/project content via Linear MCP or API
-   - Local paths → read files; if directory, read all markdown files recursively
-3. **Analyze** fetched content to identify domains and topics
-4. **Create or merge** memory files — for each identified topic, either create a new file in `docs/memory/{domain}/` or merge into an existing file. Follow the [Memory File Format](templates.md#memory-file-format-fabmemory) and [Hydration Rules](templates.md#hydration-rules).
-5. **Update domain indexes** — create or update `docs/memory/{domain}/index.md` for each affected domain
-6. **Update top-level index** — update `docs/memory/index.md` with new domains and expanded file lists
-7. **Report** what was created and updated
-
+**Arguments**: URLs and local Markdown select ingest. Folders or no arguments select generate. The `backfill` keyword or reorg dispatch selects backfill. Writers use `templates/memory.md` for FKF authoring and `_memory-write` for shared write steps.
 
 **Flow**:
 
 ```text
 User invokes /docs-hydrate-memory [sources...|folders...|backfill]
-├─ Read: _preamble.md; Pre-flight: docs/memory/ + index.md exist
+├─ Load _preamble.md and _memory-write.md; pre-flight requires docs/memory/ and its index
 ├─ Ingest (URLs/.md): WebFetch/Read sources → Write topic files from template + index stubs → self-check → regen
 ├─ Generate (folders/none): Glob/Read codebase → gap report → Write from template + index stubs → self-check → regen
-└─ Backfill (keyword / reorg dispatch): re-scan for missing description: → Edit: prepend frontmatter (body preserved, idempotent); regen deferred when reorg-dispatched
-   (regen = Bash: fab docs-index docs/memory --check refuse-guard → fab docs-index docs/memory)
+└─ Backfill (keyword / reorg dispatch): re-scan for missing descriptions → update frontmatter and prepare stubs → guarded regen on direct invocation, deferred on reorg dispatch
 ```
 
 **Tools**: Read/Glob/Grep/WebFetch (sources, codebase scan, memory re-scan, `templates/memory.md` shape), Write/Edit (new memory files + index stubs; backfilled frontmatter), Bash (`fab docs-index docs/memory --check` refuse-guard; `fab docs-index docs/memory` regen).
@@ -874,7 +841,7 @@ The applying agent triages review comments by priority — not all comments need
 3. **Hydrate into `docs/memory/`**:
    The agent reads `plan.md` `## Requirements` and the current memory file, then rewrites the memory file to incorporate the changes:
    - **From `plan.md` `## Requirements`** → integrate new/changed requirements and scenarios into the Requirements section. Remove requirements that the plan's `### Deprecated Requirements` explicitly deprecates. Extract durable design decisions into Design Decisions section.
-   The agent compares against the existing memory file to determine what's new vs changed vs removed — no explicit delta markers needed. Minimize edits to unchanged sections to prevent drift.
+   Follow `templates/memory.md` for FKF authoring. Read `_memory-write.md` at point of use for new index stubs, the post-write self-check, and guarded regeneration.
 4. **Update status** to `hydrate: done` in `.status.yaml`
 
 **Recovery**: Hydration modifies memory files in-place. If the merge goes wrong (garbled text, incorrect removals), the only recovery is `git checkout` on the affected memory files. Commit (or at least review the diff) before pushing after hydrate.
@@ -1191,22 +1158,16 @@ User invokes /docs-hydrate-specs [domain]
 
 ## `/docs-reorg-memory`
 
-**Purpose**: Analyze memory files across all domains for themes and propose a reorganization plan. Read-only by default — files only moved/rewritten with explicit user approval.
+**Purpose**: Rebalance memory folders and topic files. Apply changes only with explicit approval. Balanced, converted trees need no changes.
 
-**Context**: `docs/memory/index.md`, all domain indexes and memory files. Does NOT require `.fab-status.yaml`, config, or constitution.
-
-**Prerequisite**: `docs/memory/index.md` must exist and `docs/memory/` must contain at least one domain with `.md` files besides `index.md`.
+**Context**: All memory indexes and topic files. The root index must be readable and at least one domain must contain a topic file. No active change, config, or constitution is required. Declares `helpers: [_memory-write]`.
 
 **Behavior**:
-1. Read all memory files — extract headings, section summaries, approximate line counts. One `fab docs-index docs/memory --check --json` call feeds three consumers: `losses[]` (exit-2 loss detection), `warnings[]` `file-size` (Shape Report over-size file rows), `warnings[]` `unsorted-nonempty` (`_unsorted/` triage); older-binary ⇒ prose fallback / read-pass line counts / folder listing
-2. Identify themes (up to 10) with cohesion assessment (concentrated / scattered); detect **duplicate coverage** — the same topic in 2+ files (near-identical filenames/descriptions, same filename in two domains, heavy heading overlap) → `## Duplicate Coverage` table (remediation: `merge-file` or `move-section`; cross-references the open single-sourcing seam audit, not scope)
-3. Diagnose current structure — a **Shape Report** flagging over-width/over-depth/under-floor **folders AND over-size topic files** (~400 lines / ~15KB → `split-file` candidates when ≥2 topic clusters; long-but-cohesive reported, not split); an `_unsorted/` triage (per-file `move`-to-domain default / `delete` with per-file confirmation; `_unsorted/` keeps its bounds exemption)
-4. Propose reorganization with a Migration Map (`Kind` ∈ `move-section` / `split-domain` / `merge-domain` / `flatten` / `move` / `split-file` / `merge-file`) + a Link Impact note for every move-bearing migration. `split-file` fans one multi-topic file into ≥2 topic files (verbatim bodies — restyling stays `/docs-distill-memory`'s; new `type: memory` + change-id-free `description:`; anchored inbound links follow their heading, un-anchored retarget to the dominant-topic file, ambiguity → abort escape). `merge-file` folds a duplicate-coverage file into a canonical sibling
-5. User confirmation — apply all, cherry-pick specific migrations, or skip (a `delete` needs explicit per-file confirmation)
-6. **Completion chain → `/docs-distill-memory`**: at completion (whether or not any migration ran), emit `Next: /docs-distill-memory (N files flagged across M domains)` (listed first) when N ≥ 1 — the fixed *structure-then-prose* order made self-guiding. The chain **reuses the Step 1 `--check --json` call's `warnings[]`** (no second call) and aggregates with distill's four-kind rule (dedupe by path, sub-domain roll-up, exclusion set). N = 0 → the normal completion `Next:`; older-binary (no `warnings[]`) → a plain pointer without counts. Distill points back at reorg in its own `Next:` line (the bidirectional chain).
 
-**Key properties**: No active change required. No git operations. Idempotent (a well-shaped tree with no over-size files, duplicate coverage, or `_unsorted/` staging proposes nothing). Memory files modified only with explicit confirmation. Owns structure at **file** granularity (`split-file`/`merge-file`) as well as folder; body-prose restyling belongs to `/docs-distill-memory`. Completion chains to `/docs-distill-memory` (reusing the Step 1 `--check --json` call, no second call) so the fixed reorg → distill composition order is self-guiding.
-
+1. Read memory and run one `fab docs-index docs/memory --check --json` diagnostic. Use losses for remediation; use file-size and staging advisories for the Shape Report and `_unsorted/` triage. If advisories are sampled, measure file sizes during the read and list staging directly.
+2. Identify up to ten themes, flag duplicate coverage and oversized files, and propose file and folder changes with a Migration Map and Link Impact note. Split oversized files only when they have multiple topics. Preserve moved frontmatter and apply the memory template's frontmatter rules to new files.
+3. After explicit approval, remediate reported losses by relocating confirmed tombstone rows and dispatching backfill with regeneration deferred. Apply selected migrations, including separate confirmation for each staged deletion. Reorg regenerates directly via `_memory-write` after approval and owns the single regeneration after backfill. Verify headings and links. If the user declines remediation, report the losses and leave the tree intact.
+4. Reuse the diagnostic snapshot for the completion pointer to distill. Show counts when complete and nonzero, a plain pointer for sampled advisories, and the normal completion line when no files are flagged.
 
 **Flow**:
 
@@ -1214,11 +1175,11 @@ User invokes /docs-hydrate-specs [domain]
 User invokes /docs-reorg-memory
 ├─ Pre-flight; Read: all memory files + one Bash: fab docs-index docs/memory --check --json (feeds loss detection, shape, _unsorted/, completion chain)
 ├─ Diagnose: Shape Report + loss remediation report on exit 2 + duplicate coverage + _unsorted/ triage → propose reorg → approval gate
-├─ [loss remediation approved] Relocate tombstones → dispatch /docs-hydrate-memory backfill with regen deferred → regenerate once
-└─ [approved] per migration: Write/Edit moves/splits/merges + link rewrites → Bash: fab docs-index docs/memory → verify (no lost headings/dangling links) → Next: /docs-distill-memory with flagged counts
+├─ [loss remediation approved] Relocate tombstones → dispatch /docs-hydrate-memory backfill with regen deferred → regenerate once if there are no migrations
+└─ [approved] per migration: Write/Edit moves/splits/merges + link rewrites → regenerate → verify (no lost headings/dangling links) → Next: /docs-distill-memory with flagged counts
 ```
 
-**Tools**: Read (all memory files and indexes), Write/Edit (approved moves/splits/merges, link rewrites, tombstone file, `_unsorted/` triage), Bash (one `fab docs-index docs/memory --check --json` — four consumers; `fab docs-index docs/memory` regen), Agent (dispatch `/docs-hydrate-memory` backfill during exit-2 loss remediation).
+**Tools**: Read (all memory files and indexes), Write/Edit (approved moves/splits/merges, link rewrites, tombstone file, `_unsorted/` triage), Bash (`fab docs-index docs/memory --check --json` for diagnosis, `fab docs-index docs/memory` for regeneration after approval), Agent (dispatch `/docs-hydrate-memory` backfill during exit-2 loss remediation).
 
 **Sub-agents**: `/docs-hydrate-memory` (backfill mode) — synthesizes `description:` frontmatter; defer-regen so reorg owns the single regen.
 
@@ -1226,24 +1187,17 @@ User invokes /docs-reorg-memory
 
 ## `/docs-distill-memory [<domain>]`
 
-**Purpose**: Rewrite an existing `docs/memory/` domain's topic files to the FKF present-truth style (`$(fab kit-path)/reference/fkf.md` §3.2, §3.3) — strip transition narration and superseded-state prose, cap/de-id `description:` frontmatter, and relocate rationale into Design Decisions. The corpus-remediation counterpart to the forward-looking memory writers (step 3 of the present-truth effort; steps 1–2 shipped in `260717-3plm`). Read-only by default — files only rewritten with explicit user approval.
+**Purpose**: Rewrite memory topic files in place to FKF present truth. Preserve provenance and relocate rationale to Design Decisions. Structural moves belong to reorg.
 
-**Context**: `docs/memory/index.md`, the target domain's index and topic files, and `$(fab kit-path)/reference/fkf.md`. Does NOT require `.fab-status.yaml`, config, or constitution. Declares no `helpers:`.
+**Context**: Root and target-domain indexes, the target domain's topic files, and only §3.2–§3.3 of `$(fab kit-path)/reference/fkf.md`. Requires a readable root index and at least one topic file per resolved target. No active change, config, or constitution is required. Declares `helpers: [_memory-write]`.
 
-**Prerequisite**: `docs/memory/index.md` must exist and the resolved (named or survey-picked) `docs/memory/{domain}/` must contain at least one topic file.
-
-**Arguments**: `<domain>` is **optional**. Named explicitly, it forces a full read of that one domain (survey skipped) and runs the one-domain flow once (no loop). Omitted, it runs **survey mode** — a cheap heuristic scan across all domains that reports per-domain candidate counts, builds a flagged-domain worklist, and then **loops every flagged domain sequentially** in `docs/memory/index.md` domain-table order, running the one-domain flow (full read → per-file report → per-domain approval → apply → regen) as the loop body per domain (main session, no per-domain dispatch); or reports the terminal all-distilled case when nothing is flagged. No-arg no longer aborts and no longer stops after one domain.
+**Arguments**: A named domain forces its full read. With no argument, survey once and process every flagged domain in index order, with its own report and approval.
 
 **Behavior**:
-1. **Survey mode (no-arg only)**: a single `fab docs-index docs/memory --check --json` call (the canonical machine surface, not an agent-side grep) counts flagged files per domain (in `docs/memory/index.md` domain-table order) by aggregating four finding kinds — `malformed[]` `description-change-id` + `description-over-cap` (blocking) and `warnings[]` `description-length` (501–1000 advisory) + `narration-density`; a file with multiple findings counts once, a sub-domain file rolls up to its domain (first path segment), and the check's exit code does NOT gate the survey (a missing `type: memory` is not a survey signal). Sampled advisories trigger the same read-only grep survey, merged with complete blocking findings, so omitted domains are not mistaken for clean. Older-binary fallback (no `--json`/`warnings`): the legacy grep of three classes (`description:` over the 500-char cap, change-ids in `description:`, body narration markers) + an "upgrade fab" warning. Report per-domain counts with the heuristic caveat, build the flagged-domain worklist, then **loop every flagged domain sequentially** (index-table order) — the survey runs **once**, no re-survey between domains — running the one-domain flow (steps 2–5) as the loop body per domain in the main session. A **skipped** domain stays untouched and the loop continues; an already-distilled worklist domain reports "already distilled" and continues; an exit-2 within one domain follows per-domain handling without swallowing the rest; the terminal state is all-distilled or a skipped/remaining summary. If nothing is flagged, report "all domains distilled (survey heuristic)" with the caveat and stop. An explicit `<domain>` skips this step and runs the one-domain flow once (no loop).
-2. Read the resolved domain's topic files read-only; classify transition narration, superseded-state prose, `description:` defects (over-cap, change-ids), **change-id heading suffixes** (strip, registry-gated), **byte-identical duplicate blocks** (dedup; near-duplicates flagged, never auto-merged), **Design-Decisions changelog bullets** (rewrite to four-field or remove pure history; never fabricate rationale), **embedded operational TODOs** (relocate → `fab/backlog.md`), rationale-carrying narration (relocate), and allowed provenance (keep)
-3. Report per-file proposed rewrites (before/after for the non-obvious; every relocation shown, incl. TODO → backlog relocations; near-duplicates flagged not auto-merged); state per file whether content is deleted vs. relocated and where deleted content is already recorded
-4. User confirmation — apply all, cherry-pick specific files, or skip
-5. On approval, rewrite bodies to present truth (removing narration, stripping change-id heading suffixes, deduping byte-identical blocks, rewriting DD changelog bullets, relocating rationale into Design Decisions `Why`/`Rejected`, preserving trailing `(change-id)` + `*Introduced by*`), relocate operational TODOs to `fab/backlog.md` (never delete; create with a `# Backlog` header when absent), fix `description:` frontmatter, then regenerate indexes via `fab docs-index docs/memory` — consulting `fab docs-index docs/memory --check` first and refusing on exit 2 (destructive loss)
-6. Emit a **dynamic `Next:` line** reporting surveyed **skipped/remaining** domains (with flagged-file counts, in index.md order) as a follow-up targeted-run pointer, or "all domains distilled" when none remain. It reports surveyed truth; it **no longer drives per-domain re-invocation** (the no-arg loop already processes every flagged domain in one invocation). No-arg reflects the initial survey minus every domain fully distilled this run (a skipped/partially-cherry-picked domain stays listed while still flagged); an explicit `<domain>` runs the survey at completion to populate it.
 
-**Key properties**: No active change required. `<domain>` optional (named = single-domain full-read override, no loop; omitted = survey mode + all-domains loop). One domain per **approval/apply unit**, iterated within a single invocation — a property of the analysis+apply/approval unit, not the invocation (each domain is read-in-full, reported, approved, and rewritten as its own unit; a no-arg invocation loops that unit over every flagged domain, an explicit `<domain>` runs it once; the per-domain approval gate is retained, no bulk approval). Idempotent (an already-distilled domain proposes nothing; a fully-distilled tree surveys clean so the no-arg loop's worklist is empty; `fab docs-index docs/memory` is byte-stable). Rationale is relocated, never deleted; deletion is confined to narration recorded elsewhere (log.md/git/archive), and **never fabricated** when rewriting a DD bullet. `_shared/removed-domains.md` is exempt (§3.3 tombstone carve-out). The generated files `index.md`/`log.md` are never hand-edited; `log.seed.md` is a curated read-only seed input (never written by the generator) that distillation excludes like a ledger. Writes one file outside `docs/memory/` — `fab/backlog.md` (operational-TODO relocation). Moves no files, auto-merges no near-/cross-file duplicates (structural moves + cross-file merges belong to `/docs-reorg-memory`).
-
+1. With no argument, survey at entry with one `fab docs-index docs/memory --check --json` call. Use all exit tiers to count description defects and narration advisories by unique path and roll sub-domain files up to the parent. If advisories are sampled, merge complete blocking findings with a read-only heuristic scan. Label the survey heuristic. A named domain starts with step 2.
+2. Read each targeted domain in full, excluding generated indexes and logs, the read-only seed, and the tombstone ledger from rewrite. Report proposed edits and every relocation. Apply only approved edits, remove only later byte-identical blocks automatically, and never fabricate rationale. Relocate operational TODOs to `fab/backlog.md`.
+3. Regenerate via `_memory-write`. The loop continues after skipped or already-distilled domains and reports skipped or partially distilled domains. The dynamic `Next:` line reports the remaining survey counts, with a completion survey for a named run.
 
 **Flow**:
 
@@ -1251,12 +1205,12 @@ User invokes /docs-reorg-memory
 User invokes /docs-distill-memory [<domain>]
 ├─ [omitted] Survey: Bash: fab docs-index docs/memory --check --json → flagged-domain worklist → per-domain loop in main session; [none flagged] STOP
 ├─ [given] skip survey, full read of that one domain (no loop); Pre-flight: index.md + ≥1 topic file
-├─ Read: domain files + $(fab kit-path)/reference/fkf.md → classify (narration / superseded prose / description: defects / duplicates / DD changelog bullets / TODOs / rationale)
+├─ Read: domain files + $(fab kit-path)/reference/fkf.md §3.2–§3.3 → classify (narration / superseded prose / description: defects / duplicates / DD changelog bullets / TODOs / rationale)
 ├─ Report → approval gate → [declined] stop, no mutation
 └─ [approved] Edit rewrites; relocate TODOs → fab/backlog.md; then once: Bash: fab docs-index docs/memory --check → fab docs-index docs/memory; Next: remaining flagged domains
 ```
 
-**Tools**: Read (domain files + fkf.md reference; survey JSON output), Edit/Write (approved present-truth rewrites; TODO relocation into `fab/backlog.md`), Bash (`fab docs-index docs/memory --check --json` survey; refuse-guarded `--check` + `fab docs-index docs/memory` regen).
+**Tools**: Read (domain files, fkf.md §3.2–§3.3, survey JSON output), Edit/Write (approved present-truth rewrites; TODO relocation into `fab/backlog.md`), Bash (`fab docs-index docs/memory --check --json` survey; refuse-guarded `--check` + `fab docs-index docs/memory` regen).
 
 **Sub-agents**: None — runs inline, including the no-arg all-domains loop.
 

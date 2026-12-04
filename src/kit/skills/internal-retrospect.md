@@ -5,12 +5,10 @@ description: "Analyze a completed session and produce a retrospective covering r
 
 # /internal-retrospect
 
-Review this session end-to-end and produce a retrospective covering these four areas. Be specific — cite actual moments from the conversation, not generic advice.
+Review the full session and cite specific moments from the conversation.
 
 ## 1. Scriptable Repetition
-Were there manual steps repeated 2+ times that could become a script or shell alias?
-- What was repeated and how many times
-- Suggested script name and what it would do
+For manual steps repeated at least twice that could be scripted, give the step, count, and proposed script or alias name and purpose.
 
 ## 2. Skill & Prompt Quality
 Did any `/fab-*` or other skill produce output that needed significant correction, re-runs, or manual fixup?

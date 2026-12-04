@@ -86,7 +86,7 @@ helpers: [_generation, _review, _srad, _pipeline, _dispatch]
 ---
 ```
 
-**Allowed values**: `_generation`, `_review`, `_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`.
+**Allowed values**: `_generation`, `_review`, `_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`, `_memory-write`.
 
 **Implicit** (never list): `_preamble` itself is loaded universally.
 

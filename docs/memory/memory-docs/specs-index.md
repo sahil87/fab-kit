@@ -49,7 +49,7 @@ protecting human-owned spec content.
 
 ### Per-Skill Flow Skeletons (in `skills.md`)
 
-Each user-invocable skill's section in `docs/specs/skills.md` carries a condensed structural skeleton — the Flow diagram plus Tools and Sub-agents one-liners where they add information beyond the section's prose. Behavioral partials (`_preamble`, `_generation`, `_intake`, `_pipeline`, `_dispatch`, `_review`, `_srad`) carry theirs under § Skill Helpers § Partial Flow Skeletons; the pure-reference partials (`_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`) carry none. Adding a skill folds its skeleton into its `skills.md` section (§ New Skill Checklist).
+Each user-invocable skill's section in `docs/specs/skills.md` carries a condensed structural skeleton — the Flow diagram plus Tools and Sub-agents one-liners where they add information beyond the section's prose. Behavioral partials (`_preamble`, `_generation`, `_intake`, `_pipeline`, `_dispatch`, `_review`, `_srad`, `_memory-write`) carry theirs under § Skill Helpers § Partial Flow Skeletons; the pure-reference partials (`_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`) carry none. Adding a skill folds its skeleton into its `skills.md` section (§ New Skill Checklist).
 
 - **`docs/specs/hooks.md` is a top-level spec** — it corresponds to no skill source (there is no `src/kit/skills/hooks.md`), so it lives at the specs root. (d9rs)
 
