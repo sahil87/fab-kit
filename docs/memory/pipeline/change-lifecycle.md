@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Change naming, folder structure, `.status.yaml` (6-stage pipeline, `plan:` block, flock-serialized fsynced writes, sparse-key insertion), the `.fab-status.yaml` active-pointer symlink (atomic swap, dangling-target validation), `stage_hooks`, git integration incl. the ship-time branch↔change guard, `/fab-status`, `/fab-switch`, `/git-branch`, backlog scanning, the `summary`/`base_branch` fields + generated FKF artifacts (`log.md`), and `/fab-adopt` adoption via the honest `apply: skipped` state."
+description: "Change naming and folders, the six-stage status lifecycle and atomic writes, active change tracking, stage hooks, append-only event and worker run history, Git and branch guards, utility skills, backlog scanning, generated FKF logs, and off-pipeline adoption."
 ---
 # Change Lifecycle
 
@@ -122,16 +122,27 @@ Every change folder SHALL contain a `.status.yaml` manifest with these fields:
 
 ### Event History (`.history.jsonl`)
 
-Each change folder MAY contain a `.history.jsonl` file — an append-only event log recording significant workflow events. Created automatically on first event. Four event types:
+Each change folder can contain `.history.jsonl`, an append-only workflow event log created on the first append. It records five event types.
 
 - **`command`** — skill invocation: `{"ts":"...", "event":"command", "cmd":"fab-ff", "args":"..."}`
 - **`confidence`** — score change: `{"ts":"...", "event":"confidence", "score":4.2, "delta":"+0.3", "trigger":"calc-score"}`
 - **`review`** — review outcome: `{"ts":"...", "event":"review", "result":"passed"}` (or `"failed"` with optional `"rework":"..."`). Canonical `result` values are `"passed"` and `"failed"`. Validation is permissive — non-canonical values (e.g., `"smoke-test"`, `"test-pass"`) are accepted for ad-hoc debugging in archived changes.
 - **`stage-transition`** — stage activation: `{"ts":"...", "event":"stage-transition", "stage":"apply", "action":"enter", "driver":"fab-ff"}` (first entry) or `{"ts":"...", "event":"stage-transition", "stage":"apply", "action":"re-entry", "from":"review", "reason":"fix-code", "driver":"fab-ff"}` (rework re-entry). The `action` field is `"enter"` when `iterations == 1` (first activation) and `"re-entry"` when `iterations > 1` (rework). `from` and `reason` are present only on re-entries.
+- **`dispatch`** records a worker run as a `start` and an `end`. An open start represents a run whose end has yet to be recorded. The log stays with the change through resets, restarts, and archive.
 
 `fab change new` writes the first `command` event when `--log-args` is non-empty. It uses `--skill` for `cmd` and the supplied description for `args`. An omitted or empty skill name defaults to `fab-new`. Skills operating on an existing change log their invocation by calling `fab log command "<skill>" "<id>"` directly after preflight (`_preamble.md` §2 step 4).
 
-`fab status finish` and `fab status fail` append `review` outcomes for `review` and `review-pr` via `log.Review`. `applyMetricsSideEffect` emits a `stage-transition` event via `log.Transition` on every activation. `fab score` appends a `confidence` event through `score.ComputeWithStatus` and `log.ConfidenceLog`. The history supports debugging workflow progression and tracing rework loops.
+`fab status finish` and `fab status fail` append `review` outcomes for `review` and `review-pr` via `log.Review`. `applyMetricsSideEffect` emits a `stage-transition` event via `log.Transition` on every activation. `fab score` appends a `confidence` event through `score.ComputeWithStatus` and `log.ConfidenceLog`.
+
+#### Dispatch events
+
+Both events carry an RFC 3339 UTC `ts`, `event: dispatch`, the receiving pipeline `stage`, an `action` of `start` or `end`, a `rung` of `native`, `pane`, or `headless`, and a `kind` of `fresh`, `continuation`, `restart`, or `reuse`. They share a `run` token of eight random lowercase hex characters. The matched start supplies the end's rung, kind, token, and worker profile. Empty `cli`, `model`, and `effort` fields are omitted on either event.
+
+The end adds a `state` of `done`, `failed`, `failed (no-result)`, `orphaned`, or `killed`, plus `duration_s` in whole seconds, clamped at zero. The CLI arms derive end times from completion artifacts or observation time. [CLI timing and observation](/runtime/dispatch.md#requirement-cli-worker-run-history)
+
+`internal/log` owns both event writes. A change-local `.fab-dispatch-history.lock` serializes dispatch history updates. Missing history is treated as empty and malformed lines are skipped. A CLI end closes its stage and rung's open start by the token in the dispatch record. A native end targets the latest native start for that stage. An already-closed start makes a repeat end a no-op, leaving earlier native starts alone.
+
+`fab dispatch` writes the pane and headless events. Sequencers use `fab log dispatch` to write native events around dispatched stage work. Failed history writes warn on stderr and preserve the host command's exit status and stdout. [Sequencer wiring](/pipeline/execution-skills.md#worker-run-history)
 
 ### Generated Memory Artifacts (FKF)
 
@@ -298,6 +309,16 @@ Skills will tolerate old-format files — the preflight script infers `intake: d
 `.status.yaml` files created before the merge (qszh) contain a `progress.tasks` key and a `checklist:` block. The `1.8.0-to-1.9.0.md` migration handles this automatically (idempotent on `plan.md` presence): drops `progress.tasks` (preserving `progress.apply` state, advancing if it was `tasks: active|ready`), replaces `checklist:` with `plan:` (`generated: true`, `task_count = count(- [ ]/- [x]) under ## Tasks`, `acceptance_count = old checklist.total`, `acceptance_completed = old checklist.completed`), and concatenates legacy `tasks.md` + `checklist.md` into a single `plan.md` with `## Tasks` and `## Acceptance` headings (acceptance IDs preserved verbatim — `CHK-NNN` survives the merge for in-flight changes; only newly-generated plans use `A-NNN`). The legacy files are left on disk with a `<!-- Migrated to plan.md on {DATE} — safe to delete. -->` note. `Load()` is also tolerant of legacy files when reading directly: it upgrades a `checklist:` block to a `plan:` raw mapping with field migration (`completed → acceptance_completed`, `total → acceptance_count`) and drops `checklist:` when both blocks coexist. Archived changes (`fab/changes/archive/**`) are untouched.
 
 ## Design Decisions
+
+### Worker Runs Use Paired History Events
+
+**Decision**: Append a start and an end for each dispatched worker run. Use the recorded run token to correlate CLI events and serial native dispatch to identify the latest native run for a stage.
+
+**Why**: A stage can launch or continue several workers across rework and recovery. The start preserves the profile and timing of a run even when its end is unobserved. A retrying observer can close only the run it saw.
+
+**Rejected**: One row in `stage_metrics` or `{stage}.yaml` loses prior runs. An end-only event omits runs that never report back. Stage-only matching can close a different attempt or adapter's run.
+
+*Introduced by*: 261204-4h6m-dispatch-worker-run-history
 
 ### The Auto-Advance Guard Lives at the Finish Call Site, Behind a Named Constant
 **Decision**: `internal/statusfile` exports `AutoAdvanceTerminal = "ship"` beside `StageOrder`, and the auto-activation block in `status.Finish` is guarded with `if stage != sf.AutoAdvanceTerminal`. `NextStage` keeps returning `"review-pr"` for `"ship"` — the guard lives at the call site, so finishing `ship` leaves `review-pr` `pending` while every earlier stage's finish still auto-activates its successor.

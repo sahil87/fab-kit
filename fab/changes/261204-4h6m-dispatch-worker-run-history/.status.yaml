@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-04T15:37:40Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T15:42:56Z"}
     apply: {started_at: "2026-12-04T15:42:56Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T15:52:16Z"}
     review: {started_at: "2026-12-04T15:52:16Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T16:02:32Z"}
-    hydrate: {started_at: "2026-12-04T16:02:32Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-04T16:02:32Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T16:08:08Z"}
+    ship: {started_at: "2026-12-04T16:08:08Z", driver: fab-fff, iterations: 1}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 2411
+    deleted: 152
+    net: 2259
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 1893
+        deleted: 152
+        net: 1741
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-04T15:52:16Z"
-    computed_at_stage: apply
+        added: 1061
+        deleted: 10
+        net: 1051
+    computed_at: "2026-12-04T16:08:08Z"
+    computed_at_stage: hydrate
+summary: Record dispatched worker profiles, timing, and outcomes in append-only change history
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T16:02:32Z
+last_updated: 2026-12-04T16:08:08Z
