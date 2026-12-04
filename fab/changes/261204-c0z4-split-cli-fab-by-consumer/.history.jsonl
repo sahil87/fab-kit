@@ -5,3 +5,5 @@
 {"cmd":"fab-fff","event":"command","ts":"2026-12-04T10:20:22Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T10:20:25Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T10:29:06Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-04T10:34:46Z"}
+{"event":"review","result":"passed","ts":"2026-12-04T10:34:46Z"}

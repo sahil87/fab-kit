@@ -100,36 +100,36 @@ Pointers in `docs/memory/` and `docs/specs/` into moved sections SHALL be retarg
 
 ### Phase 4: Polish
 
-- [x] T011 Verify: run Go tests `cd src/go/fab-kit && go test ./cmd/fab/...` and `cd src/go/fab && go test ./cmd/fab/ -run 'Collision|Retired|Lifecycle'`; grep for `fab agent` in `src/kit/skills`; measure bytes of the four files and record them in `## Notes` <!-- R2 -->
+- [x] T011 Verify: run Go tests `cd src/go/fab-kit && go test ./cmd/fab/...` and `cd src/go/fab && go test ./cmd/fab/ -run 'Collision|Retired|Lifecycle|TestNoTopLevelCommandCollidesWithRouterAllowlist|TestNoKitSkillMentionsFabAgent'`; grep for `fab agent` in `src/kit/skills`; measure bytes of the four files and record them in `## Notes` <!-- R2 -->
 
 ## Acceptance
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `_cli-fab-docs.md`, `_cli-fab-pr.md`, `_cli-fab-lifecycle.md` exist with correct frontmatter, H1, scope header and Contents, holding exactly their assigned sections
-- [ ] A-002 R1: Every original `_cli-fab.md` section exists in exactly one file (or is reduced per R3); moved bodies are unchanged except § qualifications
-- [ ] A-003 R2: The router paragraph is byte-identical in `_cli-fab.md`; the header no longer claims `helpers: [_cli-fab]` loading; a routing table names every family file
-- [ ] A-004 R3: Core carries one row each for shell-init, skill, fab-help, help-dump, and a short batch entry with the agent form and refusals
-- [ ] A-005 R4: No `src/kit/**` pointer targets a section absent from the named file
-- [ ] A-006 R5: Allow-list includes the three new partials; incognito lists seven partials; internal-skill-optimize example neutral
-- [ ] A-007 R6: Constitution names five owners, version 1.9.0, Last Amended 2026-12-04, dated comment present; code-quality and code-review match
-- [ ] A-008 R7: No non-historical `docs/` pointer targets `_cli-fab.md` § fab docs-index / § fab config / § fab pr-*; specs allow-list counts updated
+- [x] A-001 R1: `_cli-fab-docs.md`, `_cli-fab-pr.md`, `_cli-fab-lifecycle.md` exist with correct frontmatter, H1, scope header and Contents, holding exactly their assigned sections
+- [x] A-002 R1: Every original `_cli-fab.md` section exists in exactly one file (or is reduced per R3); moved bodies are unchanged except § qualifications
+- [x] A-003 R2: The router paragraph is byte-identical in `_cli-fab.md`; the header no longer claims `helpers: [_cli-fab]` loading; a routing table names every family file
+- [x] A-004 R3: Core carries one row each for shell-init, skill, fab-help, help-dump, and a short batch entry with the agent form and refusals
+- [x] A-005 R4: No `src/kit/**` pointer targets a section absent from the named file
+- [x] A-006 R5: Allow-list includes the three new partials; incognito lists seven partials; internal-skill-optimize example neutral
+- [x] A-007 R6: Constitution names five owners, version 1.9.0, Last Amended 2026-12-04, dated comment present; code-quality and code-review match
+- [x] A-008 R7: No non-historical `docs/` pointer targets `_cli-fab.md` § fab docs-index / § fab config / § fab pr-*; specs allow-list counts updated
 
 ### Scenario Coverage
 
-- [ ] A-009 R2: Go tests reading `_cli-fab.md` pass (`clifab_doc_test.go`, `lifecycle_collision_test.go`, `config_retired_test.go`, deployed-content guard)
+- [x] A-009 R2: Go tests reading `_cli-fab.md` pass (`clifab_doc_test.go`, `lifecycle_collision_test.go`, `config_retired_test.go`, deployed-content guard)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-010 R4: Intra-file § references inside moved text (e.g. workspace table → `fab migrations-status`; pr-sync consumers; Exit-Code Convention → docs-index) still resolve
-- [ ] A-011 R2: No `fab agent` string anywhere in `src/kit/skills`
+- [x] A-010 R4: Intra-file § references inside moved text (e.g. workspace table → `fab migrations-status`; pr-sync consumers; Exit-Code Convention → docs-index) still resolve
+- [x] A-011 R2: No `fab agent` string anywhere in `src/kit/skills`
 
 ### Code Quality
 
-- [ ] A-012 Pattern consistency: new partials follow `_cli-fab-pane.md`'s frontmatter/header/Contents shape
-- [ ] A-013 No unnecessary duplication: no rule is stated in two CLI files; each moved rule has one owner and others point
-- [ ] A-014 Canonical source only: no edit under `.agents/skills/` or `.claude/skills/`
-- [ ] A-015 Deployed content cites no new fab-kit-only path
+- [x] A-012 Pattern consistency: new partials follow `_cli-fab-pane.md`'s frontmatter/header/Contents shape
+- [x] A-013 No unnecessary duplication: no rule is stated in two CLI files; each moved rule has one owner and others point
+- [x] A-014 Canonical source only: no edit under `.agents/skills/` or `.claude/skills/`
+- [x] A-015 Deployed content cites no new fab-kit-only path
 
 ## Notes
 
@@ -140,6 +140,10 @@ Pointers in `docs/memory/` and `docs/specs/` into moved sections SHALL be retarg
 - The short `fab batch` entry preserves the archive consent and TTY guards omitted from source-built help, including the `--quiet --yes` form.
 - `/fab-help` invokes `fab fab-help`. The core reference keeps its compact row and the CLI ownership rules name the command explicitly.
 - Verified moved section bodies and the router paragraph against HEAD, checked kit pointers, and ran both T011 Go test commands.
+
+## Deletion Candidates
+
+None. Each moved section has one owner, and the original copies have been removed.
 
 ## Assumptions
 
