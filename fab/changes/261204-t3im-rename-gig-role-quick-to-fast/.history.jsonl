@@ -13,3 +13,4 @@
 {"action":"end","cli":"claude","duration_s":658,"effort":"xhigh","event":"dispatch","kind":"continuation","model":"opus","run":"c69301de","rung":"pane","stage":"review","state":"done","ts":"2026-12-04T19:39:05Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-04T19:39:16Z"}
 {"event":"review","result":"passed","ts":"2026-12-04T19:39:16Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-04T19:40:16Z"}
