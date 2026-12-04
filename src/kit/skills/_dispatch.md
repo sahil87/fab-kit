@@ -34,7 +34,7 @@ Use the Agent tool and prompt pattern in `_preamble.md` § Subagent Dispatch (co
 
 ### Standard Subagent Context
 
-Use the five-file context instruction in `_preamble.md` § Subagent Dispatch (core) on all adapters. For continuation prompts, follow § Worker Continuation.
+The required and optional project files and how to handle missing files are specified in `_preamble.md` § Subagent Dispatch (core).
 
 ### Per-Stage Model Resolution
 
@@ -161,7 +161,7 @@ Escalation surfaces per-mode evidence, sends `rk notify` per § HexoKit (rk) Ref
 
 **Pane mode is an option inside the `dispatch:`-present branch, never a third branch:**
 
-- Automatic mode passes no flag. Force `--pane` or `--headless` on `restart` only for a one-shot override; forced prerequisites hard-error. See `_cli-fab-pane.md` § restart and its shared launch rules in § start for flag exclusions and re-resolution errors, § open for fresh pane prerequisites, and § fab dispatch resolve for the ladder and `reason` field. Automatic launch selection surfaces `mode: <rung> (preferred)` or `mode: <rung> (descended: <reason>[; <reason>])`. Reasons are exactly `pane unavailable: no tmux`, `pane unavailable: tmux unreachable`, `pane unavailable: no interactive_command` (gig gave no `start` command), `native unavailable`, and `native unavailable: model has no native alias`; combinations preserve ladder order.
+- Automatic mode passes no flag. Force `--pane` or `--headless` on `restart` only for a one-shot override. Forced prerequisites hard-error. See `_cli-fab-pane.md` § restart for re-resolution, § start for shared launch rules, flag exclusions, and exact automatic mode messages and descent reasons, § open for fresh pane prerequisites, and § fab dispatch resolve for the ladder and `reason` field.
 - See `_cli-fab-pane.md` § status for the states reachable in pane mode. It inherits the same prompt, wait, recovery, and one-restart budget. Step 3 owns its immediate and deferred reaps.
 - Pane output is tmux scrollback, not `{stage}.log`. Use `fab pane capture [-L <server>] <pane>` for peek/escalation — the socket rides `fab dispatch status <change> <stage> --json` (the `server` key) and the exact socket-included command is printed by `fab dispatch logs <change> <stage>`. A non-`ready` `fab dispatch ready` report carries the pane and its socket inline, so the gate needs no separate lookup.
 - For the worker contract during steering, see § Dispatch-Prompt Obligations. Pane placement, column/sibling mechanics, identities, fallbacks, and the `opened …` / `delivered …` output forms live only in `_cli-fab-pane.md` § fab dispatch.
@@ -253,7 +253,7 @@ The gate **amortizes**: first-run walls are mostly workspace-scoped (trust is pe
    ```
 
    The **`status` vs `verdict` split is load-bearing**: a completed review with `verdict: fail` is dispatch-state `done` (result present) — the sequencer then takes the normal review-fail path. Dispatch-state `failed` is reserved for worker/infrastructure failure. **A review result with `status: failure` carries no verdict** — the review could not run (e.g. `_review.md`'s diff-base preparation failed). The rule applies once the dispatch has reported `done` (a `failed` dispatch never reaches it — the recovery table in § CLI-Adapter Dispatch handles that). Every sequencer checks `status` before reading `verdict`: on `failure`, surface the result's `reason` and STOP with review left `active` for retry — run no `fail`, `reset` or `finish`, and count no rework cycle. Only a `status: success` result reaches the pass/fail branches. The review-pr **`status` vs `outcome` split mirrors it**: `outcome: failure` is dispatch-state `done` (result present), never dispatch-state `failed`; `outcome: no-reviews` is a successful no-op — `/git-pr-review` is a manual triage skill and never requests a review.
-2. **Carry the standard subagent context files** — `fab/project/config.yaml`, `fab/project/constitution.md`, and (optional) `context.md` / `code-quality.md` / `code-review.md` (§ Standard Subagent Context). Already true for native prompts; the CLI prompt content MUST carry the same instruction — a worker on a fresh harness has no other awareness of project principles. **This obligation binds every dispatch** on all adapters. For continuation prompts, follow § Worker Continuation.
+2. **Instruct the worker to read the standard subagent context files** from § Standard Subagent Context. Carry that instruction in every dispatch prompt on all adapters. For continuation prompts, follow § Worker Continuation.
 3. **End with a terminal `fab status refresh <change>` epilogue** (the worker substitutes the 4-char change ID it was dispatched with) so the worker recomputes state from artifacts after finishing (the 3a pull-based recompute). This is the sole `fab status` command a dispatched block runs — see the block-contract carve-out below.
 
 **Delivery mechanism varies; the obligations do not.** *How* the prompt reaches the worker is adapter-specific — the dispatched prompt itself (native), the command's **stdin** (headless CLI), or a **prompt file** plus a one-line **pointer** to it that `fab dispatch deliver` types into the interactive worker after `open` (pane). Compose the **dispatch** prompt content **identically in every case**: the pane worker that follows its pointer is reading the same block prompt, with the same three obligations above. Nothing about the prompt is written differently for the pane arm; only `fab dispatch` chooses how it is handed over. (A continuation message is not a dispatch — see obligation 2's carve-out.)
@@ -268,7 +268,7 @@ For the transition exemption in ship and review-pr worker prompts, see § Self-M
 
 Use this procedure for each fresh post-intake stage dispatch, including continuation fallbacks. Intake runs in the main session. For the inline stages in `/fab-ff` and `/fab-fff`, see `_pipeline.md` § Light Lane.
 
-1. Immediately before dispatch, run `fab dispatch resolve <stage> -o yaml` and surface the resolved YAML — at minimum `result.cli`, `result.model`, `model_alias`, `result.effort`, and whether `dispatch:` is present. Flag an all-empty result and stop before dispatching. See `_cli-fab-pane.md` § fab dispatch resolve for the preference ladder, capability checks, descent reasons, and no-rung errors.
+1. Resolve the stage per `_preamble.md` § Subagent Dispatch (core). The surfaced YAML must show at least `result.cli`, `result.model`, `model_alias`, `result.effort`, and whether `dispatch:` is present. See `_cli-fab-pane.md` § fab dispatch resolve for the preference ladder, capability checks, descent reasons, and no-rung errors.
 2. Run the existing-record check and re-read stage progress per § CLI-Adapter Dispatch, including for a native launch.
 3. Branch only on the presence of the `dispatch:` key. If absent, use the native Agent tool through the model and effort seams in § Per-Stage Model Resolution. If present, use the CLI adapter in § CLI-Adapter Dispatch and select the launch verb by `dispatch.rung`. The mapping already carries the composed command with the resolved model and effort. Apply neither native seam, never execute `dispatch.command`, and do not resolve again for this dispatch.
 4. Name the specific `/fab-continue` Behavior section in the worker prompt and carry § Dispatch-Prompt Obligations. For ship and review-pr, use § Self-Managed Stage Dispatch (ship/review-pr).
@@ -286,7 +286,7 @@ Follow § Stage Dispatch Procedure for `ship` or `review-pr`. Use the same skill
 | `ship` | `/git-pr {name}` |
 | `review-pr` | `/git-pr-review {name}` |
 
-Pass the change's full folder name from preflight as `{name}`. A 4-char ID may match a PR type word such as `feat`, `docs`, or `test`. The skill uses the explicit name as a transient change override and checks the checked-out branch against it.
+Pass the change's full folder name, as the caller already holds it, as `{name}`. A 4-char ID may match a PR type word such as `feat`, `docs`, or `test`. The skill uses the explicit name as a transient change override and checks the checked-out branch against it.
 
 On the native arm, prompt a `general-purpose` subagent to invoke the skill with that argument. On the CLI arm, follow § CLI-Adapter Dispatch: launch with `fab dispatch start` on a headless landing or `open` → readiness gate → `deliver` on a pane landing, then follow its blocking wait and state handling. These stages are never named or continued (see § Worker Continuation). The "every other stage" row in § CLI-Adapter Dispatch step 3 reaps at done-read.
 
@@ -298,4 +298,4 @@ Carry § Dispatch-Prompt Obligations 1–3, including the `ship-result.yaml` or 
 
 ### Command Reference (delegated to `rk skill`; fab-owned usage in `_cli-external.md`)
 
-The `rk` command surface — `rk context` (server-URL discovery, iframe windows, the proxy pattern, the Visual Display Recipe) and the `rk notify` contract — is **tool-owned**: read it at use-time via `command -v rk >/dev/null 2>&1 && rk skill` (gated, fail-silent). An installed `rk` may predate its `skill` subcommand, so **capability-probe** it — `rk skill` failing (non-zero exit or no output) is the probe — and fall back **silently** to the shll.ai bundle-page pointer `https://shll.ai/rk/skill` (present-but-old → the pointer; absent → the `command -v` gate skips entirely). The **fab-owned** rk usage is indexed in **`_cli-external.md` § rk (HexoKit)** (not the always-load layer), including the pipeline escalation `rk notify` send (message/title template).
+Use `rk skill` for the tool's command surface. Follow `_cli-external.md` § Delegation and binary gate for the capability probe and version fallback. Its § Pipeline escalation send owns the `rk notify` message and title.

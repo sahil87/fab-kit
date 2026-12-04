@@ -121,7 +121,7 @@ helpers: [_generation, _review, _srad, _pipeline, _dispatch]
 
 **Implicit** (never list): `_preamble` itself is loaded universally.
 
-**Semantics**: After reading `_preamble` and before executing the skill body, the agent MUST read `.agents/skills/{helper}/SKILL.md` for each declared helper. Skills that declare no `helpers:` list (or an empty list) load only `_preamble`.
+**Semantics**: After reading `_preamble` and before executing the skill body, the agent MUST read `.agents/skills/{helper}/SKILL.md` for each declared helper. Skills that declare no `helpers:` list (or an empty list) load only `_preamble` before executing the skill body.
 
 **Stage-conditional loading**: A skill MAY instead load a helper at its point of use via an explicit in-body read instruction (e.g., "read `.agents/skills/_review/SKILL.md` before entering Review Behavior"). Frontmatter `helpers:` declares unconditional pre-body loads; in-body read instructions declare conditional ones — a helper loaded this way is intentionally absent from the frontmatter list. `/fab-continue` uses this for `_generation` and `_srad` (plan generation / intake regeneration), `_review` (review behavior), and `_dispatch` (post-intake stage dispatch in the sequencer).
 
@@ -261,7 +261,9 @@ A dispatch prompt names the deployed skill file (`.agents/skills/{skill}/SKILL.m
 - Required (report an error if missing): `fab/project/config.yaml` and `fab/project/constitution.md`
 - Optional (skip if missing): `fab/project/context.md`, `fab/project/code-quality.md`, and `fab/project/code-review.md`
 
-Immediately before a fresh dispatch, run and surface `fab dispatch resolve <role-or-stage> -o yaml`. For native dispatch, pass a non-empty `model_alias` as the Agent tool's `model` parameter. Omit the parameter when the alias is empty so the worker inherits the session model. Express non-empty `result.effort` as an imperative in the prompt (e.g. ``Operate at `high` reasoning effort for this task.``), and omit it when empty.
+When the caller assigns a role or stage, run `fab dispatch resolve <role-or-stage> -o yaml` immediately before a fresh dispatch and surface the resolved YAML. Flag an all-empty resolution and stop before dispatching.
+
+For native dispatch, pass a non-empty `model_alias` as the Agent tool's `model` parameter. Omit the parameter when the alias is empty so the worker inherits the session model. Express non-empty `result.effort` as an imperative in the prompt (e.g. ``Operate at `high` reasoning effort for this task.``), and omit it when empty.
 
 See `_dispatch.md` § Stage Dispatch Procedure for pipeline stages, including worker continuation, the CLI adapter, pane readiness, and dispatch-prompt obligations.
 

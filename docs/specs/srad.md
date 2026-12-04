@@ -95,7 +95,7 @@ Planning skills use HTML comment markers to flag assumptions for downstream scan
 
 | Marker | Grade | Placed by | Scanned by |
 |--------|-------|-----------|------------|
-| `<!-- assumed: {description} -->` | Tentative | Skills that declare `_srad` in their `helpers:` list | `/fab-clarify` |
+| `<!-- assumed: {description} -->` | Tentative | Planning skills that declare `_srad` in `helpers:` or read it in-body, including `/fab-continue` at intake | `/fab-clarify` |
 | `<!-- clarified: {description} -->` | Resolved | `/fab-clarify` | Informational — not scanned |
 
 Markers are placed inline in the artifact, immediately after the assumed content:
@@ -331,4 +331,4 @@ SRAD manifests differently depending on which skill is running. Skills closer to
 | **Escape valve** | `/fab-clarify` | `/fab-clarify` | `/fab-clarify`, `/fab-continue` (after rework cap) | `/fab-clarify`, `/fab-continue` (after rework cap) |
 | **Recomputes confidence?** | Yes (intake, via `fab score --stage intake`) | No (no scoring at apply — intake is authoritative) | No | No |
 
-A skill loads SRAD when its frontmatter declares `_srad` in `helpers:`. For example, **`/fab-draft`** follows the `/fab-new` column for the shared intake procedure and stops before activation and branching. **`/fab-clarify`** asks SRAD-prioritized questions (max 5 per invocation), re-grades resolved assumptions in the artifact table, and recomputes the intake score. The report-only skills **`/code-reorg`** and **`/code-dedupe`** use SRAD to grade findings.
+A skill loads SRAD before its body when it declares `_srad` in `helpers:`, or at the point of an explicit in-body read as in `/fab-continue`. For example, **`/fab-draft`** follows the `/fab-new` column for the shared intake procedure and stops before activation and branching. **`/fab-clarify`** asks SRAD-prioritized questions (max 5 per invocation), re-grades resolved assumptions in the artifact table, and recomputes the intake score. The report-only skills **`/code-reorg`** and **`/code-dedupe`** use SRAD to grade findings.

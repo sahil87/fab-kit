@@ -7,7 +7,7 @@ description: "Advance the active change one pipeline stage — intake, apply, re
 
 > Read the `_preamble` skill first (deployed to `.agents/skills/` via `fab sync`). Then follow its instructions before proceeding.
 
-> **Stage-conditional helpers** (see `_preamble.md` § Skill Helper Declaration): The sequencer reads `.agents/skills/_dispatch/SKILL.md` before any post-intake dispatch (Normal Flow Step 1). Read `.agents/skills/_generation/SKILL.md` and `.agents/skills/_srad/SKILL.md` only for intake regeneration or Plan Generation at apply entry when `plan.md` is absent. Read `.agents/skills/_review/SKILL.md` only on entering Review Behavior. The dispatch prompt carries the worker's obligations.
+> **Stage-conditional helpers** (see `_preamble.md` § Skill Helper Declaration): The sequencer reads `.agents/skills/_dispatch/SKILL.md` before any post-intake dispatch (Normal Flow Step 1). Read `.agents/skills/_generation/SKILL.md` and `.agents/skills/_srad/SKILL.md` only when intake regeneration or the apply entry's Plan Generation sub-step runs. Read `.agents/skills/_review/SKILL.md` only on entering Review Behavior. The dispatch prompt carries the worker's obligations.
 
 ---
 
@@ -61,17 +61,17 @@ Dispatch on preflight's derived `stage` and `display_state`. If progress is `pen
 
 - **`ready`** (intake) → Finish intake (auto-activates apply), then run the apply sequencer (resolve + dispatch the apply sub-agent — its entry sub-step generates `plan.md`, then runs tasks — then finish apply)
 - **`active`** (intake) → Generate intake if missing and advance to `ready` (backward compat for interrupted generations) — main session, no dispatch
-- **`active`/`ready`** (post-intake execution) → resolve the stage's model, dispatch the stage's block as a sub-agent, then finish/fail/reset per the returned result
+- **`active`/`ready`** (post-intake execution) → follow the stage's row below
 
-**Sub-agent dispatch contract (apply / review / hydrate):** Follow `_dispatch.md` § Stage Dispatch Procedure. Target the named Behavior section of this file in a fresh worker. Do not invoke `/fab-continue` recursively. Read the result and take the row's `finish`/`fail`/`reset` action in this sequencer.
+**Sub-agent dispatch contract (apply / review / hydrate):** Follow `_dispatch.md` § Stage Dispatch Procedure with a fresh worker and the actions in the matching row below. Do not invoke `/fab-continue` recursively.
 
 Ship and review-pr use `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). This sequencer reconciles any outstanding transition with the only-if-still-active guards below.
 
 | Derived stage | State | Action |
 |---------------|-------|--------|
-| `intake` | `ready` | finish intake (auto-activates apply) → dispatch Apply Behavior (its entry sub-step generates `plan.md` if absent, including its `## Requirements`, then runs tasks) → on success `finish <change> apply fab-continue` (auto-activates review) |
+| `intake` | `ready` | finish intake (auto-activates apply) → dispatch Apply Behavior (Plan Generation as needed, then Task Execution) → on success `finish <change> apply fab-continue` (auto-activates review) |
 | `intake` | `active` | generate intake if missing (read `.agents/skills/_srad/SKILL.md` and `.agents/skills/_generation/SKILL.md` first, then follow the Intake Generation Procedure) → advance to `ready` (main session — no dispatch) |
-| `apply` | `active`/`ready` | Dispatch Apply Behavior (entry: generate `plan.md` if absent; main: run tasks) → on completion run `finish <change> apply fab-continue` (auto-activates review) |
+| `apply` | `active`/`ready` | Dispatch Apply Behavior (Plan Generation as needed, then Task Execution) → on completion run `finish <change> apply fab-continue` (auto-activates review) |
 | `review` | `active`/`ready` | Dispatch Review Behavior with `mode: full` and `pass: initial` → handle the result per § Verdict (Path A) |
 | `review` | `failed` | *(Keys on `progress.review == failed` via the guard above. Preflight does surface a parked failure — `display_stage`/`display_state` read `review`/`failed` via DisplayStage's failed tier — but the derived routing `stage` lands on the next pending stage, so the progress map is the reliable key.)* Run `reset <change> apply fab-continue` (the same post-fail reset the Verdict fail path runs — review cascades to `pending`, apply re-activates), then present the rework menu (Review Behavior § Verdict, **Fail** options table) directly and stop for the user's choice — do NOT re-run review first |
 | `hydrate` | `active`/`ready` | Run the existing-record check for hydrate, then take any deferred pane reap still due per `_dispatch.md` § CLI-Adapter Dispatch → dispatch fresh Hydrate Behavior → on success run `finish <change> hydrate fab-continue` |
@@ -160,7 +160,7 @@ If `fab/project/code-quality.md` exists, load its `## Principles` as additional 
 
 ### Resumability
 
-Plan Generation sub-step is skipped when `plan.md` already exists (idempotent on file presence). Task Execution starts from the first unchecked item; checked items assumed complete.
+Plan Generation sub-step is skipped per its step 1 (an existing `plan.md` with a `## Tasks` heading). Task Execution starts from the first unchecked item; checked items assumed complete.
 
 ---
 

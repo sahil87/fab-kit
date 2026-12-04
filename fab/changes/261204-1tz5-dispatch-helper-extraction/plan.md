@@ -222,25 +222,25 @@ worker (`_preamble` + `fab-continue` + `_generation` + `_srad`); a dispatched re
 
 ### Phase 2: Core Implementation
 
-- [x] T002 Create `src/kit/skills/_dispatch.md`: frontmatter, consumer blockquote, `## Contents`, and the sections moved from `_preamble.md:184-186` and `:266-545` per R1 (headings unchanged). <!-- R1 -->
+- [x] T002 Create `src/kit/skills/_dispatch.md`: frontmatter, consumer blockquote, `## Contents`, and the sections moved from `_preamble.md:184-186` and `:266-545` per R1 (headings unchanged). <!-- R1 --> <!-- rework: obligation 2 relists the five context files (point at Standard Subagent Context owner); rk probe/fallback duplicates _cli-external.md -->
 - [x] T003 In `src/kit/skills/_dispatch.md`, add `## Stage Dispatch Procedure` (R3) and fold the duplicate step statements from the moved § Per-Stage Model Resolution / § CLI-Adapter Dispatch openings into it without losing any rule. <!-- R3 -->
 - [x] T004 In `src/kit/skills/_dispatch.md`, add `## Self-Managed Stage Dispatch (ship/review-pr)` (R4), sourcing its content from `fab-fff.md` Step 4, `fab-continue.md:75,85-87` and the § Dispatch-Prompt Obligations self-managing-stages paragraph. <!-- R4 -->
-- [x] T005 In `src/kit/skills/_dispatch.md`, apply the R5 collapses from T001's list (pointers to `_cli-fab-pane.md` §§; keep not-owned facts). <!-- R5 -->
-- [x] T006 Rewrite `src/kit/skills/_preamble.md`: remove the moved sections, add `## Subagent Dispatch (core)` (R2), reduce § HexoKit (rk) Reference to the detection rule + pointer, update `## Contents` and § Skill Helper Declaration (allowed values incl. `_dispatch`, "Not allowed" line, example, stage-conditional sentence) per R2/R6. <!-- R2 -->
+- [x] T005 In `src/kit/skills/_dispatch.md`, apply the R5 collapses from T001's list (pointers to `_cli-fab-pane.md` §§; keep not-owned facts). <!-- R5 --> <!-- rework: automatic-launch messages + five descent reasons still spelled out (_dispatch.md ~164); _cli-fab-pane.md § start owns them — point there, keep forced-pane prerequisite rule -->
+- [x] T006 Rewrite `src/kit/skills/_preamble.md`: remove the moved sections, add `## Subagent Dispatch (core)` (R2), reduce § HexoKit (rk) Reference to the detection rule + pointer, update `## Contents` and § Skill Helper Declaration (allowed values incl. `_dispatch`, "Not allowed" line, example, stage-conditional sentence) per R2/R6. <!-- R2 --> <!-- rework: preamble core resolve instruction over-scoped (docs-reorg-memory backfill has no selector) and lost the all-empty-resolution flag guard prefix callers need -->
 
 ### Phase 3: Integration & Edge Cases
 
 - [x] T007 [P] Update helper declarations: add `_dispatch` to `src/kit/skills/fab-ff.md`, `fab-fff.md`, `fab-adopt.md` (keep `_review`); add `_dispatch` to `src/kit/skills/fab-incognito.md` `helpers:` and its partial catalogue. <!-- R6 -->
-- [x] T008 Update `src/kit/skills/fab-continue.md`: drop `helpers: [_srad]`, extend the Stage-conditional helpers blockquote with `_dispatch` (before post-intake dispatch) and `_srad` (intake regeneration, Plan Generation), fix the Intake-only "loaded via `helpers:`" sentence, add the `_srad` read at Apply Behavior's Plan Generation entry if not already implied. <!-- R7 -->
-- [x] T009 Replace the duplicated per-stage dispatch steps with pointers at `_dispatch.md` § Stage Dispatch Procedure in `src/kit/skills/_pipeline.md` (§ Stage Dispatch Procedure), `src/kit/skills/fab-continue.md` (Normal Flow Step 1) and `src/kit/skills/fab-fff.md` (Step 4), keeping local deltas. <!-- R3 -->
+- [x] T008 Update `src/kit/skills/fab-continue.md`: drop `helpers: [_srad]`, extend the Stage-conditional helpers blockquote with `_dispatch` (before post-intake dispatch) and `_srad` (intake regeneration, Plan Generation), fix the Intake-only "loaded via `helpers:`" sentence, add the `_srad` read at Apply Behavior's Plan Generation entry if not already implied. <!-- R7 --> <!-- rework: dropping _srad from frontmatter breaks _srad.md / docs/specs/srad.md marker-writer membership rule (fab-continue intake regeneration still writes markers); key helper read on whether Plan Generation actually runs (no plan.md OR no ## Tasks) -->
+- [x] T009 Replace the duplicated per-stage dispatch steps with pointers at `_dispatch.md` § Stage Dispatch Procedure in `src/kit/skills/_pipeline.md` (§ Stage Dispatch Procedure), `src/kit/skills/fab-continue.md` (Normal Flow Step 1) and `src/kit/skills/fab-fff.md` (Step 4), keeping local deltas. <!-- R3 --> <!-- rework: fab-continue.md ~66 repeats worker-target and result/transition steps owned by _dispatch.md § Stage Dispatch Procedure -->
 - [x] T010 Point `src/kit/skills/fab-fff.md` Step 4, `src/kit/skills/fab-continue.md` ship/review-pr rows and `src/kit/skills/fab-adopt.md` Step 5 ship dispatch at `_dispatch.md` § Self-Managed Stage Dispatch, keeping local deltas (including fab-fff's Error Handling CLI-arm rows' pointer). <!-- R4 -->
-- [x] T011 Retarget every remaining `_preamble.md § {moved section}` citation in `src/kit/` to `_dispatch.md` (sites listed in R8); verify with the R8 grep returning nothing, and grep `src/kit` for `src/go/|docs/(memory|specs|site)/` additions (none). <!-- R8 -->
+- [x] T011 Retarget every remaining `_preamble.md § {moved section}` citation in `src/kit/` to `_dispatch.md` (sites listed in R8); verify with the R8 grep returning nothing, and grep `src/kit` for `src/go/|docs/(memory|specs|site)/` additions (none). <!-- R8 --> <!-- rework: code-dedupe.md ~92 and _cli-agents.md ~142 point at _dispatch for the universal rk absence check that stayed in _preamble -->
 
 ### Phase 4: Polish
 
-- [x] T012 [P] Update `docs/specs/skills.md` § Skill Helpers (allowed values, mapping, Not allowed, stage-conditional paragraph, example, § Partial Flow Skeletons incl. a new `_dispatch` skeleton, checklist line ~213) per R9. <!-- R9 -->
+- [x] T012 [P] Update `docs/specs/skills.md` § Skill Helpers (allowed values, mapping, Not allowed, stage-conditional paragraph, example, § Partial Flow Skeletons incl. a new `_dispatch` skeleton, checklist line ~213) per R9. <!-- R9 --> <!-- rework: skills.md ~148 loading diagram shows only pre-body declaration; describe both loading paths -->
 - [x] T013 [P] Retarget moved-section owner citations in `docs/specs/harness-adapters.md`, `docs/specs/stage-models.md`, `docs/specs/glossary.md`, `docs/specs/architecture.md` (leave `docs/specs/findings/*`). <!-- R9 -->
-- [x] T014 Run `cd src/go/fab-kit && go test ./cmd/fab/` (kit portability + `_cli-fab` doc guards) and `cd src/go/fab && go test ./cmd/fab/ -run Help`; fix any failure in the prose, not the tests. Measure bytes per R10 and write the table and PR body notes under `## Notes`. <!-- R10 -->
+- [x] T014 Run `cd src/go/fab-kit && go test ./cmd/fab/` (kit portability + `_cli-fab` doc guards) and `cd src/go/fab && go test ./cmd/fab/ -run Help`; fix any failure in the prose, not the tests. Measure bytes per R10 and write the table and PR body notes under `## Notes`. <!-- R10 --> <!-- rework: re-run tests and re-measure after cycle-1 fixes -->
 
 ## Execution Order
 
@@ -253,37 +253,37 @@ worker (`_preamble` + `fab-continue` + `_generation` + `_srad`); a dispatched re
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `src/kit/skills/_dispatch.md` exists with partial frontmatter, consumer blockquote, `## Contents`, and every section listed in R1 under its original heading.
-- [ ] A-002 R2: `_preamble.md` contains no moved section; it has a `## Subagent Dispatch (core)` section (≈1.5 KB) covering Agent tool + `general-purpose` + terminal hand-off exception, the five standard context files at every nesting level, `model_alias` → `model`, effort prompt line, and the `_dispatch` pointer; § HexoKit (rk) Reference is reduced to the `command -v rk` fail-silent detection rule plus a pointer; `## Contents` matches the headings.
-- [ ] A-003 R3: `_dispatch.md` § Stage Dispatch Procedure states the six steps once; `_pipeline.md`, `fab-continue.md` Step 1 and `fab-fff.md` Step 4 point at it with only local deltas.
-- [ ] A-004 R4: `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr) exists; `fab-fff.md` Step 4, `fab-continue.md` ship/review-pr rows and `fab-adopt.md`'s ship dispatch point at it.
-- [ ] A-005 R5: Every R5 restatement is either a pointer at a `_cli-fab-pane.md` section that states the fact, or kept verbatim and listed in `## Notes` → PR body notes.
-- [ ] A-006 R6: `_preamble.md` § Skill Helper Declaration lists `_dispatch`; fab-ff/fab-fff/fab-adopt/fab-incognito declare `_dispatch`; fab-ff/fab-fff/fab-adopt still declare `_review`.
-- [ ] A-007 R7: `fab-continue.md` declares no frontmatter `_srad`; its stage-conditional blockquote names in-body reads for `_generation`, `_review`, `_srad` (intake regeneration, Plan Generation) and `_dispatch` (before post-intake dispatch).
-- [ ] A-008 R8: The R8 grep over `src/kit` prints nothing; no new `src/go/` or `docs/{memory,specs,site}/` citation exists in `src/kit/**`.
-- [ ] A-009 R9: `docs/specs/skills.md` § Skill Helpers matches every skill's frontmatter and lists 10 allowed values; the other aggregate specs cite `_dispatch.md` for moved sections; `docs/specs/findings/*` unchanged.
-- [ ] A-010 R10: `go test ./cmd/fab/` in `src/go/fab-kit` passes; `## Notes` holds the before/after byte table.
+- [x] A-001 R1: `src/kit/skills/_dispatch.md` exists with partial frontmatter, consumer blockquote, `## Contents`, and every section listed in R1 under its original heading.
+- [x] A-002 R2: `_preamble.md` contains no moved section; it has a `## Subagent Dispatch (core)` section (≈1.5 KB) covering Agent tool + `general-purpose` + terminal hand-off exception, the five standard context files at every nesting level, `model_alias` → `model`, effort prompt line, and the `_dispatch` pointer; § HexoKit (rk) Reference is reduced to the `command -v rk` fail-silent detection rule plus a pointer; `## Contents` matches the headings.
+- [x] A-003 R3: `_dispatch.md` § Stage Dispatch Procedure states the six steps once; `_pipeline.md`, `fab-continue.md` Step 1 and `fab-fff.md` Step 4 point at it with only local deltas.
+- [x] A-004 R4: `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr) exists; `fab-fff.md` Step 4, `fab-continue.md` ship/review-pr rows and `fab-adopt.md`'s ship dispatch point at it.
+- [x] A-005 R5: Every R5 restatement is either a pointer at a `_cli-fab-pane.md` section that states the fact, or kept verbatim and listed in `## Notes` → PR body notes.
+- [x] A-006 R6: `_preamble.md` § Skill Helper Declaration lists `_dispatch`; fab-ff/fab-fff/fab-adopt/fab-incognito declare `_dispatch`; fab-ff/fab-fff/fab-adopt still declare `_review`.
+- [x] A-007 R7: `fab-continue.md` declares no frontmatter `_srad`; its stage-conditional blockquote names in-body reads for `_generation`, `_review`, `_srad` (intake regeneration, Plan Generation) and `_dispatch` (before post-intake dispatch).
+- [x] A-008 R8: The R8 grep over `src/kit` prints nothing; no new `src/go/` or `docs/{memory,specs,site}/` citation exists in `src/kit/**`.
+- [x] A-009 R9: `docs/specs/skills.md` § Skill Helpers matches every skill's frontmatter and lists 10 allowed values; the other aggregate specs cite `_dispatch.md` for moved sections; `docs/specs/findings/*` unchanged.
+- [x] A-010 R10: `go test ./cmd/fab/` in `src/go/fab-kit` passes; `## Notes` holds the before/after byte table.
 
 ### Behavioral Correctness
 
-- [ ] A-011 R1: Diffing the removed `_preamble.md` text against `_dispatch.md` shows no dropped rule — every removed sentence is present in `_dispatch.md`, folded into § Stage Dispatch Procedure / § Self-Managed Stage Dispatch, or replaced by a pointer to a `_cli-fab-pane.md` section that states it.
-- [ ] A-012 R3: No dropped local delta: `_pipeline.md` still scopes its procedure to fresh apply/review/hydrate dispatch incl. continuation fallbacks; `fab-continue.md` still frames itself as a one-stage sequencer.
+- [x] A-011 R1: Diffing the removed `_preamble.md` text against `_dispatch.md` shows no dropped rule — every removed sentence is present in `_dispatch.md`, folded into § Stage Dispatch Procedure / § Self-Managed Stage Dispatch, or replaced by a pointer to a `_cli-fab-pane.md` section that states it.
+- [x] A-012 R3: No dropped local delta: `_pipeline.md` still scopes its procedure to fresh apply/review/hydrate dispatch incl. continuation fallbacks; `fab-continue.md` still frames itself as a one-stage sequencer.
 
 ### Scenario Coverage
 
-- [ ] A-013 R2: Reading only `_preamble.md` + `fab-proceed.md`, the prefix-step dispatch is fully specified (Agent tool, `general-purpose`, standard context, `model_alias`, effort line).
-- [ ] A-014 R7: A dispatched apply worker with `plan.md` present is instructed to load neither `_dispatch` nor `_srad`.
+- [x] A-013 R2: Reading only `_preamble.md` + `fab-proceed.md`, the prefix-step dispatch is fully specified (Agent tool, `general-purpose`, standard context, `model_alias`, effort line).
+- [x] A-014 R7: A dispatched apply worker with `plan.md` present is instructed to load neither `_dispatch` nor `_srad`.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-015 R5: The never-send-keys-to-a-worker rule, its pre-delivery carve-out, the one-restart budget, the shared-pane reap rule and the arm gate remain stated in `_dispatch.md` (sequencer-side, not collapsed).
+- [x] A-015 R5: The never-send-keys-to-a-worker rule, its pre-delivery carve-out, the one-restart budget, the shared-pane reap rule and the arm gate remain stated in `_dispatch.md` (sequencer-side, not collapsed).
 
 ### Code Quality
 
-- [ ] A-016 Pattern consistency: `_dispatch.md` frontmatter and header follow the other `_*.md` partials; pointers use the existing "`_file.md` § Section" form.
-- [ ] A-017 No unnecessary duplication: no rule is stated both in `_dispatch.md` and at a pointing site (owner-or-pointer).
-- [ ] A-018 Deployed skills edited only in `src/kit/skills/`; no file under `.agents/` or `.claude/` changed.
-- [ ] A-019 Sibling sweep: twin `fab-ff` ↔ `fab-fff` and the aggregate specs are updated consistently.
+- [x] A-016 Pattern consistency: `_dispatch.md` frontmatter and header follow the other `_*.md` partials; pointers use the existing "`_file.md` § Section" form.
+- [x] A-017 No unnecessary duplication: no rule is stated both in `_dispatch.md` and at a pointing site (owner-or-pointer).
+- [x] A-018 Deployed skills edited only in `src/kit/skills/`; no file under `.agents/` or `.claude/` changed.
+- [x] A-019 Sibling sweep: twin `fab-ff` ↔ `fab-fff` and the aggregate specs are updated consistently.
 
 ## Notes
 
@@ -294,17 +294,17 @@ worker (`_preamble` + `fab-continue` + `_generation` + `_srad`); a dispatched re
 
   | Skill files loaded | Before (`fe5967ea`) | After | Change |
   |--------------------|-------------------:|------:|-------:|
-  | Universal preamble | 56,815 | 20,607 | −36,208 |
-  | Non-driver (`/fab-status`) | 61,129 | 24,921 | −36,208 |
-  | Driver (`/fab-ff` with declared helpers) | 128,634 | 127,008 | −1,626 |
-  | Dispatched apply worker (with plan generation) | 114,764 | 75,831 | −38,933 |
-  | Dispatched review worker | 115,743 | 66,137 | −49,606 |
+  | Universal preamble | 56,815 | 20,756 | −36,059 |
+  | Non-driver (`/fab-status`) | 61,129 | 25,070 | −36,059 |
+  | Driver (`/fab-ff` with declared helpers) | 128,634 | 125,983 | −2,651 |
+  | Dispatched apply worker (with plan generation) | 114,764 | 75,825 | −38,939 |
+  | Dispatched review worker | 115,743 | 66,044 | −49,699 |
 
-  The apply worker row includes `_generation` and `_srad` for plan generation. An apply worker with an existing plan loads only the preamble and `fab-continue`. The baseline review worker loaded `_srad` through the old `fab-continue` declaration. The measured preamble and worker totals are above the source plan’s approximate 16 KB and 42 KB targets. Later steps address the generation split and further prose reduction.
+  The apply worker row includes `_generation` and `_srad` for plan generation. An apply worker whose plan already has a `## Tasks` heading loads only the preamble and `fab-continue`. The baseline review worker loaded `_srad` through the old `fab-continue` declaration. The measured preamble and worker totals are above the source plan’s approximate 16 KB and 42 KB targets. Later steps address the generation split and further prose reduction.
 - **PR body notes**
   - `fab-ff`, `fab-fff`, and `fab-adopt` keep `_review` in `helpers:` because their sequencers use it (see Design Decisions).
   - The forced-prerequisite hard-error rule for `restart` stays in `_dispatch.md`. The CLI reference describes flag exclusions and current-environment selection in its restart rules and does not explicitly state the forced-pane prerequisite failure.
-  - The exact automatic-launch mode messages and reason strings stay in `_dispatch.md`. `_cli-fab-pane.md` § fab dispatch resolve documents the ladder and `reason` field. Its § start documents the exact strings.
+  - `_dispatch.md` points to `_cli-fab-pane.md` § start for the exact automatic-launch mode messages and descent reasons.
 
 ## Assumptions
 

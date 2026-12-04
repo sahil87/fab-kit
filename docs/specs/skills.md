@@ -23,7 +23,7 @@ Every skill MAY declare additional helper files it needs to load via a `helpers:
 
 **Allowed values** (10): `_generation`, `_review`, `_cli-fab`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`.
 
-**Default**: omitted (or `[]`) — the skill loads only `_preamble`.
+**Default**: omitted (or `[]`) — the skill loads only `_preamble` before its body.
 
 **Stage-conditional loading** (260611-zc9m): a skill MAY instead load a helper at its point of use via an explicit in-body read instruction; such a helper is intentionally absent from the frontmatter list. `/fab-continue` uses this for `_generation` and `_srad` (plan generation / intake regeneration), `_review` (review behavior), and `_dispatch` (post-intake stage dispatch in the sequencer).
 
@@ -145,7 +145,9 @@ Review worker reads _review.md at entry, runs the whole review inline
 `_srad` — SRAD autonomy framework helper (four-dimension scoring, indicative grades, the Critical Rule, per-skill autonomy levels, artifact markers, Assumptions Summary format):
 
 ```text
-Planning skill declares helpers: [..., _srad] → reads _srad.md before its body
+Planning skill loads _srad.md
+├─ Frontmatter helpers: [..., _srad] → read before the skill body
+├─ In-body instruction → read at the point of use (e.g. fab-continue)
 ├─ SRAD scoring: 4 dimensions 0–100 → composite → grade (Certain/Confident/Tentative/Unresolved)
 ├─ Critical Rule: genuine unknowns MUST be asked (promptless dispatch → "Deferred" rows)
 ├─ Skill-specific autonomy levels; worked examples
@@ -217,7 +219,7 @@ Adding a skill to the kit touches nine integration points. Work through all of t
 
 1. **Frontmatter fields** — `name` (matches the filename) and `description` (the one-liner agents use for model invocation — name the actual behavior, including non-obvious modes like draft PRs or `--none` flags). Internal partials additionally set `user-invocable: false`, `disable-model-invocation: true`, and `metadata.internal: true`.
 2. **Preamble-read line** — the body opens with the standard blockquote: ``> Read the `_preamble` skill first (deployed to `.agents/skills/` via `fab sync`). Then follow its instructions before proceeding.``
-3. **`helpers:` declaration** — list any additional partials the skill needs (`_generation`, `_review`, `_cli-fab`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`) in frontmatter; skills without the list load only `_preamble`. See § Skill Helpers.
+3. **`helpers:` declaration** — list any additional partials the skill needs (`_generation`, `_review`, `_cli-fab`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`) in frontmatter; skills without the list load only `_preamble` before the body. See § Skill Helpers for point-of-use reads.
 4. **`Next:` line** — the skill's output ends with a state-derived `Next:` line per `_preamble.md` § Next Steps Convention (or documents an explicit opt-out, as `fab-discuss`, `fab-incognito` do).
 5. **Error Handling + Key Properties tables** — the body closes with the two standard tables (skill-specific errors only; idempotency, write surface, stage effects).
 6. **Flow skeleton in skills.md** — add the skill's Flow skeleton to its `skills.md` section: the Flow diagram, plus the Tools and Sub-agents one-liners where they add information beyond the section's prose. Behavioral partials carry theirs in § Skill Helpers (§ Partial Flow Skeletons); pure-reference partials carry none.
@@ -497,7 +499,7 @@ User invokes /fab-draft <description>
 3. Intake in `active` state (backward compat): generate intake if missing, advance to `ready`
 4. For execution stages: execute the stage's behavior and finish it
 5. Load relevant template + context (including `fab/project/constitution.md` for project principles)
-6. Apply entry: invoke the unified Plan Generation Procedure — co-generate `plan.md` `## Requirements` (from `intake.md`) + `## Tasks` + `## Acceptance` (skipped on resume when `plan.md` already exists)
+6. Apply entry: invoke the unified Plan Generation Procedure — co-generate `plan.md` `## Requirements` (from `intake.md`) + `## Tasks` + `## Acceptance` (skipped on resume when `plan.md` already has a `## Tasks` heading)
 7. Update `.status.yaml`
 
 **Behavior** (with stage argument — reset and regenerate):
@@ -518,7 +520,7 @@ User invokes /fab-continue [change-name] [stage]
 ├─ Before post-intake dispatch: sequencer reads _dispatch.md
 ├─ Dispatch on current stage:
 │  INTAKE (main session): regeneration reads _generation and _srad, then templates/memory → Write intake.md → advance; finish intake
-│  APPLY (dispatched): no plan.md → read _generation and _srad → Write plan.md; per unchecked task: Edit/Write sources → Bash: tests → check off plan.md → finish apply
+│  APPLY (dispatched): if Plan Generation runs → read _generation and _srad → Write plan.md; per unchecked task: Edit/Write sources → Bash: tests → check off plan.md → finish apply
 │  REVIEW (dispatched; worker reads _review.md, runs review inline): read diff/plan/source/memory → tests → unified findings
 │    pass → finish review + set-acceptance / fail → fail review + reset apply (rework options)
 │  HYDRATE: check existing hydrate record, then take due pane reaps per _dispatch.md § CLI-Adapter Dispatch → dispatch hydrate (Write/Edit docs/memory/** → set-summary → fab docs-index docs/memory) → finish hydrate
@@ -793,7 +795,7 @@ User invokes /fab-clarify [change-name]
 ```
 
 **Behavior**:
-1. **Entry sub-step (Plan Generation)**: If `plan.md` does not exist, run the unified Plan Generation Procedure — co-generate `## Requirements` (from `intake.md`), `## Tasks`, and `## Acceptance` in one pass, with required `<!-- R# -->` trace annotations. Skipped when `plan.md` already exists (resumability).
+1. **Entry sub-step (Plan Generation)**: If `plan.md` is missing or lacks a `## Tasks` heading, run the unified Plan Generation Procedure — co-generate `## Requirements` (from `intake.md`), `## Tasks`, and `## Acceptance` in one pass, with required `<!-- R# -->` trace annotations. Skipped when `plan.md` already has a `## Tasks` heading (resumability).
 2. **Main sub-step (Task Execution)**: Parse `plan.md` `## Tasks` for unchecked items `- [ ]`. The `## Acceptance` section is OUT OF SCOPE for apply.
 3. Execute tasks in dependency order
 4. Respect parallel markers `[P]`
@@ -801,7 +803,7 @@ User invokes /fab-clarify [change-name]
 6. Mark each task `[x]` immediately upon completion (not batched at the end)
 7. Update `.status.yaml` progress after each task
 
-**Resumability**: `/fab-continue` (apply) is inherently resumable. If the agent is interrupted mid-run, re-invoking `/fab-continue` picks up from the first unchecked item under `## Tasks`. Plan Generation is skipped when `plan.md` already exists. The markdown checklist *is* the progress state — no separate tracking needed.
+**Resumability**: `/fab-continue` (apply) is inherently resumable. If the agent is interrupted mid-run, re-invoking `/fab-continue` picks up from the first unchecked item under `## Tasks`. Plan Generation is skipped when `plan.md` already has a `## Tasks` heading. The markdown checklist *is* the progress state — no separate tracking needed.
 
 ---
 
