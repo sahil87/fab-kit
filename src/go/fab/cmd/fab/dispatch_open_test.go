@@ -56,13 +56,21 @@ func TestDispatchOpen_ReusePane(t *testing.T) {
 	repoRoot, id, gig := setupDispatchRepoGig(t, "", "")
 	dir := dispatch.DirFor(repoRoot, id)
 	tmux, source := reusePaneFixture(t)
+	source.Cli, source.Model, source.Effort, source.Kind = "codex", "gpt-6.2-sol", "xhigh", dispatch.KindFresh
 	if err := dispatch.Save(dir, "apply", source); err != nil {
 		t.Fatal(err)
 	}
-	mustWrite(t, dispatch.ResultPath(dir, "apply"), "status: success\n")
+	source.Run = seedDispatchHistory(t, repoRoot, "apply")
+	sourceResult := dispatch.ResultPath(dir, "apply")
+	mustWrite(t, sourceResult, "status: success\n")
+	sourceEnd := time.Now().Add(-35 * time.Second).UTC().Truncate(time.Second)
+	if err := os.Chtimes(sourceResult, sourceEnd, sourceEnd); err != nil {
+		t.Fatal(err)
+	}
 	if err := dispatch.Save(dir, "hydrate", &dispatch.Dispatch{PID: os.Getpid()}); err != nil {
 		t.Fatal(err)
 	}
+	targetRun := seedDispatchHistory(t, repoRoot, "hydrate")
 	stale := []string{
 		dispatch.ExitPath(dir, "hydrate"),
 		dispatch.ResultPath(dir, "hydrate"),
@@ -92,6 +100,15 @@ func TestDispatchOpen_ReusePane(t *testing.T) {
 	if rec.Pane != source.Pane || rec.Window != source.Window || rec.Server != source.Server || rec.PanePID != source.PanePID {
 		t.Errorf("hydrate pane identity = %+v, want identity from %+v", rec, source)
 	}
+	if rec.Cli != source.Cli || rec.Model != source.Model || rec.Effort != source.Effort || rec.Kind != dispatch.KindReuse {
+		t.Errorf("hydrate profile = %+v, want reused profile from %+v", rec, source)
+	}
+	historyPath := dispatchHistoryPath(repoRoot)
+	events := readDispatchEvents(t, historyPath)
+	if rec.Run != "" || len(events) != 4 || events[2]["action"] != "end" || events[2]["run"] != targetRun ||
+		events[3]["action"] != "end" || events[3]["run"] != source.Run || events[3]["ts"] != sourceEnd.Format(time.RFC3339) {
+		t.Fatalf("reuse should close prior target and source runs before delivery: %v", events)
+	}
 	record := readReuseFiles(t, dir)[filepath.Base(dispatch.YAMLPath(dir, "hydrate"))]
 	if rec.Delivered || strings.Contains(record, "delivered:") {
 		t.Errorf("new record should omit delivered: %s", record)
@@ -119,6 +136,12 @@ func TestDispatchOpen_ReusePane(t *testing.T) {
 	want = "delivered abcd/hydrate (pane " + source.Pane + ", prompt .fab-dispatch/abcd/hydrate-prompt.md)\n"
 	if err != nil || out != want {
 		t.Fatalf("deliver = %q, %v; want %q (stderr: %s)", out, err, want, stderr)
+	}
+	events = readDispatchEvents(t, historyPath)
+	if len(events) != 5 || events[4]["action"] != "start" || events[4]["stage"] != "hydrate" ||
+		events[4]["rung"] != "pane" || events[4]["kind"] != "reuse" || events[4]["cli"] != source.Cli ||
+		events[4]["model"] != source.Model || events[4]["effort"] != source.Effort {
+		t.Fatalf("want a hydrate start with the source profile, got %v", events)
 	}
 	mustWrite(t, dispatch.ResultPath(dir, "hydrate"), "status: success\n")
 	out, err = runStatus(t, id, "hydrate")
@@ -515,6 +538,9 @@ func readReuseFiles(t *testing.T, dir string) map[string]string {
 	}
 	files := make(map[string]string, len(entries))
 	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".yaml.lock") {
+			continue // Persistent flock sidecars are independent of attempt data.
+		}
 		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
 		if err != nil {
 			t.Fatal(err)
@@ -609,6 +635,12 @@ func TestDispatchOpen_Integration(t *testing.T) {
 	}
 	if rec.Delivered {
 		t.Error("an opened pane must record as NOT delivered — delivery is a separate step")
+	}
+	if rec.Cli != "codex" || rec.Model != "gpt-6-astra" || rec.Effort != "high" || rec.Kind != dispatch.KindFresh {
+		t.Errorf("unexpected fresh pane profile: %+v", rec)
+	}
+	if events := readDispatchEvents(t, dispatchHistoryPath(repoRoot)); len(events) != 0 {
+		t.Errorf("opening a pane recorded worker history before delivery: %v", events)
 	}
 	if rec.PID != 0 || rec.PGID != 0 {
 		t.Errorf("pane record must not carry pid/pgid, got %d/%d", rec.PID, rec.PGID)

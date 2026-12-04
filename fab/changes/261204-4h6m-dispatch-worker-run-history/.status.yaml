@@ -1,0 +1,58 @@
+id: 4h6m
+name: 261204-4h6m-dispatch-worker-run-history
+created: 2026-12-04T15:37:40Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 13
+    acceptance_count: 27
+    acceptance_completed: 27
+confidence:
+    certain: 7
+    confident: 11
+    tentative: 0
+    unresolved: 0
+    score: 3.8
+    fuzzy: true
+    dimensions:
+        signal: 70.8
+        reversibility: 80.3
+        competence: 82.2
+        disambiguation: 73.9
+stage_metrics:
+    intake: {started_at: "2026-12-04T15:37:40Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T15:42:56Z"}
+    apply: {started_at: "2026-12-04T15:42:56Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T15:52:16Z"}
+    review: {started_at: "2026-12-04T15:52:16Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T16:02:32Z"}
+    hydrate: {started_at: "2026-12-04T16:02:32Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T16:08:08Z"}
+    ship: {started_at: "2026-12-04T16:08:08Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T16:10:28Z"}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/740
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 2546
+    deleted: 193
+    net: 2353
+    excluding:
+        added: 1893
+        deleted: 152
+        net: 1741
+    tests:
+        added: 1061
+        deleted: 10
+        net: 1051
+    computed_at: "2026-12-04T16:10:28Z"
+    computed_at_stage: ship
+summary: Record dispatched worker profiles, timing, and outcomes in append-only change history
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-04T16:10:28Z

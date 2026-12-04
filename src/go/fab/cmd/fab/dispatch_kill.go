@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
@@ -13,6 +15,7 @@ func dispatchKillCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "kill <change> <stage>",
 		Short: "Kill the dispatch — the process group (headless) or the tmux pane (pane dispatch); idempotent",
+		Long:  "Terminate the headless process group or tmux pane. Record the run's end in .history.jsonl before terminating a running worker.",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runDispatchKill(cmd, args[0], args[1])
@@ -28,11 +31,18 @@ func dispatchKillCmd() *cobra.Command {
 // Neither path writes a marker: with no result file present, a killed dispatch
 // derives `orphaned` from the dead pid / dead pane on the next status read.
 func runDispatchKill(cmd *cobra.Command, changeArg, stage string) error {
-	dir, _, err := resolveDispatchDir(changeArg)
+	dir, id, err := resolveDispatchDir(changeArg)
 	if err != nil {
 		return err
 	}
-
+	unlock, err := lockDispatchRecord(dir, stage)
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("no dispatch for %s/%s", changeArg, stage)
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	rec, err := dispatch.Load(dir, stage)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -41,6 +51,20 @@ func runDispatchKill(cmd *cobra.Command, changeArg, stage string) error {
 		return err
 	}
 
+	// Close a live run before signaling. Once the worker dies, observers can
+	// report orphaned, and they must find its history end already recorded.
+	observed, observeErr := observeDispatch(dir, id, stage, rec)
+	if observeErr == nil {
+		if observed.history.state == dispatch.StateRunning {
+			observed.history.state = dispatch.StateKilled
+			observed.history.endTS = time.Now()
+		}
+		dispatchHistoryEnd(cmd, changeArg, dir, stage, observed.history)
+	}
+	return killDispatchWorker(cmd, changeArg, stage, rec)
+}
+
+func killDispatchWorker(cmd *cobra.Command, changeArg, stage string, rec *dispatch.Dispatch) error {
 	if rec.IsPane() {
 		// Killing the tmux pane takes the interactive worker down with it — the
 		// pane's process group is tmux's to reap, so there is no separate

@@ -202,11 +202,19 @@ fab log command <cmd> [change] [args]
 fab log confidence <change> <score> <delta> <trigger>
 fab log review <change> <result> [rework]
 fab log transition <change> <stage> <action> [from] [reason] [driver]
+fab log dispatch <change> <stage> start [--rung native] [--kind <fresh|continuation>] [--cli <cli>] [--model <model>] [--effort <effort>]
+fab log dispatch <change> <stage> end [--rung native] --state <done|failed>
 ```
 
 `command` is pure telemetry and **always exits 0** (given valid usage — cobra arg-count errors are usage errors that exit `2` before RunE) — it owns its best-effort contract. On any internal failure (no fab root, an explicit `[change]` that doesn't resolve, unwritable `.history.jsonl`) it prints a one-line `Warning: fab log command: …` to stderr and still exits 0, so call sites need no `2>/dev/null || true` guard and a telemetry hiccup can never become a pipeline failure mode. When `[change]` is omitted, the active change resolves from `.fab-status.yaml` (silent no-op if absent/dangling). `review`/`confidence`/`transition` keep fail-loud non-zero exits (they are auto-logged by `fab status`/`fab score` — skills never call them directly).
 
-**Common callers** — skills per `_preamble.md` Context Loading §2 (`fab log command "<skill>" "<change>"`); `finish/fail review` auto-log; `score` auto-logs confidence; `change new`/`change rename` auto-log.
+`dispatch` records native worker runs. The rung defaults to `native` and the start kind defaults to `fresh`. The end targets the stage's latest native start. A repeat end leaves earlier starts open. End calls ignore `--kind`, `--cli`, `--model`, and `--effort` and copy those values from the matched start.
+
+Both events carry `event: dispatch`, an RFC3339 UTC `ts`, `stage`, `action` (`start` or `end`), `rung`, `kind`, and `run` (an 8-character lowercase hex token). Empty `cli`, `model`, and `effort` fields are omitted. The end keeps the start's token and adds `state` and `duration_s` (elapsed whole seconds, clamped at zero).
+
+`dispatch` always exits 0 with valid Cobra usage. An unknown stage, action, or start kind, a rung other than `native`, a missing or invalid end state, an end with no matching open start, or an internal failure produces one `Warning: fab log dispatch: …` line on stderr and appends nothing. Cobra usage errors exit 2.
+
+**Common callers** — skills log invocations per `_preamble.md` § Context Loading. `finish` and `fail` log review outcomes, `score` logs confidence, and `change new` / `change rename` log change activity. Pipeline skills call `fab log dispatch` only on the native arm per `_dispatch.md` § Worker Run History.
 
 ---
 

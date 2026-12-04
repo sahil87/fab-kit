@@ -20,7 +20,8 @@ func dispatchReapCmd() *cobra.Command {
 			"at its prompt — so across a pipeline the carved worker column fills with dead\n" +
 			"panes. `reap` checks the addressed record. It fires when that record\n" +
 			"is pane-mode AND the derived state is `done` AND dispatch.reap_done is true.\n" +
-			"Every other case is a no-op that reports its reason and exits 0.\n\n" +
+			"Every other case leaves the worker alone, reports its reason and exits 0.\n" +
+			"A terminal observation records the run's end in .history.jsonl if still open.\n\n" +
 			"After `open --reuse-pane`, two records can name one pane. An eligible reap of the\n" +
 			"completed source ends the stage using that pane. Reap through the receiving record\n" +
 			"after that stage finishes. See the shared-pane rule in the dispatch reference.\n\n" +
@@ -49,7 +50,7 @@ func dispatchReapCmd() *cobra.Command {
 // record, non-`done` state, disabled knob, already-gone pane — is a one-line report
 // and exit 0, mirroring `kill`'s idempotent no-op contract.
 func runDispatchReap(cmd *cobra.Command, changeArg, stage string) error {
-	dir, _, err := resolveDispatchDir(changeArg)
+	dir, id, err := resolveDispatchDir(changeArg)
 	if err != nil {
 		return err
 	}
@@ -59,15 +60,12 @@ func runDispatchReap(cmd *cobra.Command, changeArg, stage string) error {
 		return err
 	}
 
-	// State is only meaningful for a pane record, and DecideReap short-circuits on
-	// the mode before it looks at either later argument — so a headless record needs
-	// neither its exit file read nor a pane-liveness probe.
-	var state dispatch.State
-	if rec.IsPane() {
-		state = dispatch.DerivePaneState(
-			dispatch.ResultPresent(dir, stage),
-			paneWorkerAlive(rec),
-		)
+	// Observe headless workers for history as well. A read failure there
+	// leaves the existing headless no-op intact.
+	observed, observeErr := observeDispatch(dir, id, stage, rec)
+	state := dispatch.State(observed.State)
+	if observeErr == nil {
+		dispatchHistoryEnd(cmd, changeArg, dir, stage, observed.history)
 	}
 
 	// The knob is the guard's THIRD condition, so it can only change the outcome once

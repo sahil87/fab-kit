@@ -252,7 +252,7 @@ In the **light lane**, run `/fab-continue` Hydrate Behavior for `{id}` inline pe
 
 In the **full lane**, attempt to hand `/fab-continue` Hydrate Behavior for `{id}` to the apply worker. Follow `_dispatch.md` § Worker Continuation for the prompt, profile, and result handling.
 
-- On the **native arm**, SendMessage to `apply-{id}` if the handle exists in this sequencer session.
+- On the **native arm**, follow the native continuation procedure in `_dispatch.md` § Worker Continuation.
 - On the **pane arm**, follow the hydrate handoff in `_dispatch.md` § Pane-arm continuation, including its Existing-record and stage-progress checks. On resume, an existing `.fab-dispatch/{id}/apply.yaml` with `pane:` identifies that arm when the landing is no longer in context.
 - If continuation is unavailable per `_dispatch.md` § Worker Continuation, fall back to the Stage Dispatch Procedure for `hydrate` with the same Behavior target.
 

@@ -19,7 +19,7 @@ import (
 // the foreground on a harness with no such seam, `--timeout 300` still trades ten
 // turns for one.
 //
-// The skill wiring is `_preamble.md` § CLI-Adapter Dispatch step 2; `--timeout`
+// The skill wiring is `_dispatch.md` § CLI-Adapter Dispatch step 2; `--timeout`
 // there carries the peek-on-suspicion cadence (300s = the former 10 polls × 30s),
 // not a poll interval.
 func dispatchWaitCmd() *cobra.Command {
@@ -34,6 +34,7 @@ func dispatchWaitCmd() *cobra.Command {
 			"`fab dispatch status` does. State is re-derived on an internal ~2s tick through\n" +
 			"the same loader and derivations `status` uses, so the two can never disagree.\n\n" +
 			"An already-terminal dispatch returns immediately (idempotent — safe to re-arm).\n" +
+			"A terminal observation records the run's end in .history.jsonl if still open.\n" +
 			"--timeout <secs> bounds the block: on expiry the still-current state (`running`)\n" +
 			"is printed and the exit code is 0, so the STATE STRING is the timeout\n" +
 			"discriminator. Only real errors (no dispatch record, unresolvable change) exit\n" +
@@ -54,18 +55,14 @@ func runDispatchWait(cmd *cobra.Command, changeArg, stage string, timeoutSecs in
 	if err != nil {
 		return err
 	}
-	// The record is loaded ONCE: {stage}.yaml is written by start/restart and is
-	// immutable for the lifetime of an attempt, so only the derived SIGNALS (exit
-	// file, result file, pid/pane liveness) need re-reading per tick.
-	rec, err := loadDispatchRecord(dir, changeArg, stage)
-	if err != nil {
-		return err
-	}
-
-	// The observation carried out of the loop, so the printed object is the one
-	// the terminal (or timed-out) observation produced — identity keys included.
-	var out dispatchStatusJSON
+	// Carry the complete observation out of the loop, including the run token
+	// that was current before reading the terminal signals.
+	var out dispatchObservation
 	observe := func() (dispatch.State, error) {
+		rec, err := loadDispatchRecord(dir, changeArg, stage)
+		if err != nil {
+			return "", err
+		}
 		observed, obsErr := observeDispatch(dir, id, stage, rec)
 		if obsErr != nil {
 			return "", obsErr
@@ -79,5 +76,6 @@ func runDispatchWait(cmd *cobra.Command, changeArg, stage string, timeoutSecs in
 		return err
 	}
 
-	return renderDispatchState(cmd, out, jsonFlag)
+	dispatchHistoryEnd(cmd, changeArg, dir, stage, out.history)
+	return renderDispatchState(cmd, out.dispatchStatusJSON, jsonFlag)
 }

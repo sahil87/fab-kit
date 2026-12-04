@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "`fab dispatch {resolve,start,open,ready,deliver,restart,status,wait,logs,kill,reap,clean}` resolves a stage's dispatch decision and manages headless and pane stage workers: pane launch, verified delivery and reuse across stages, headless start, pane → native → headless descent over one gig answer per launch, identity-checked pane liveness, state layout, observation, recovery, placement (the column invariant and its geometry floor), and reaping."
+description: "CLI stage dispatch: pane launch, verified delivery and reuse, detached headless launch, adapter selection, dispatch records and worker run history, observation and recovery, pane placement, and cleanup."
 ---
 # fab dispatch
 
@@ -58,7 +58,8 @@ Per-stage files under `.fab-dispatch/{id}/`:
 |------|-----------|----------|
 | `{stage}-prompt.md` | `start` / `open` (from stdin) | the stage prompt — piped to the dispatched command's stdin (headless) or **pointed at** by the one-line prompt `deliver` types into the pane worker. Written identically in both modes; only the hand-over differs. It is also `restart`'s **input**: `restart` reads it and leaves it byte-identical, never re-writing it |
 | `{stage}-continuation.md` *(convention)* | the sequencer | a rework-cycle continuation prompt for the pane-arm resume, handed over with `deliver --prompt-file`. fab neither writes nor requires it — the path is the wiring's convention (`_dispatch.md` § Pane-arm continuation), the record walker ignores non-`.yaml` files, and it is removed with the rest of the dir by the two cleanup paths |
-| `{stage}.yaml` | `start` / `open` (via `internal/atomicfile`), plus `deliver`'s marker flip | the `Dispatch` state struct — `spawn_cmd` (the resolved command, never the interactive-shell wrap) + `started_at`, plus the mode's identity: `pid`/`pgid`/`timeout` (headless) or `pane`/`window`/`server`/`pane_pid`/`delivered` (pane). `pane_pid` is the pane's shell pid recorded at open-time — the restart-alias liveness discriminator (§ Pane liveness is identity-checked). `window` holds the worker's `fab-{id}-{stage}` **identity string** in both pane shapes, so its meaning is *"tmux window name (new-window shape) or tmux pane title (split shape)"* — the string is identical either way, which is why it stayed one field with no schema change and no migration. See `_cli-fab-pane.md` § deliver for the meaning of `delivered`. Every mode-specific key is `omitempty`, and the mode is **derived** from which keys are present (no stored discriminator). File paths are **derived** from the dir convention, not stored |
+| `{stage}.yaml` | `start`, `open`, `restart`, `deliver` | Atomic `Dispatch` record with `spawn_cmd`, `started_at`, and the mode’s identity. Headless uses `pid`, `pgid`, and `timeout`. Pane uses `pane`, `window`, `server`, `pane_pid`, and `delivered`. The `window` value is `fab-{id}-{stage}`, the window name or split pane title. Optional `cli`, `model`, `effort`, `kind`, and `run` carry the worker profile and run identity. Empty optional keys are omitted. A nonempty `pane` field identifies pane mode. |
+| `{stage}.yaml.lock` | Record writers | Bounded exclusive lock for record-dependent operations. See § Per-stage record lock. |
 | `{stage}.log` | the wrapper | combined stdout+stderr of the dispatched command — **headless only** (a pane worker's output is tmux scrollback) |
 | `{stage}.exit` | the wrapper | the exit code (`echo $? > ...`) — its **presence** is the "process finished" signal; **headless only** |
 | `{stage}-result.yaml` | the **dispatched agent** | The YAML envelope mirrors the native block’s return and carries `stage`, `status`, and `summary`. Presence is required for `done` in both CLI modes and is the sole completion signal in pane mode. Apply adds `failed_task` and `reason` on failure. Review success adds `verdict` (`pass`\|`fail`) and `findings` (`must_fix`, `should_fix`, `nice_to_have`). A review result with `status: failure` supplies a `reason` and omits `verdict`. Hydrate can include a `reason` on failure. Ship adds `pr_url` on success or `reason` on failure. Review-pr adds `outcome` (`success`\|`failure`\|`no-reviews`) and a `reason` on `outcome: failure`. |
@@ -73,6 +74,22 @@ A completed source and a receiving stage can have separate records and result fi
 - **WHEN** `{stage}.yaml` is serialized
 - **THEN** it carries `pid`/`pgid`/`spawn_cmd`/`started_at` and **none** of `pane`/`window`/`server`/`pane_pid`/`delivered`
 - **AND** GIVEN a pane dispatch, the record carries `pane`/`window`/(`server` when set)/(`pane_pid` when the open-time pid read succeeded)/(`delivered` once true) and no `pid`/`pgid` — every addition is additive on disk, so no migration exists or is needed
+
+### Requirement: CLI Worker Run History
+
+The stage record holds the latest attempt. CLI worker runs are recorded in the change folder's append-only `.history.jsonl`. The event fields and correlation rules shared with native runs live in [Event History](/pipeline/change-lifecycle.md#event-history-historyjsonl).
+
+- **Profile and start.** `start` and fresh `open` save gig's resolved `cli`, `model`, and `effort` with `kind: fresh`. `restart` uses `kind: restart`. `open --reuse-pane` copies the source profile with `kind: reuse`. Headless `start` and `restart` append the start after launching and saving the record with its `run` token. Pane runs start at verified delivery (§ `fab dispatch deliver`). A pane record's `started_at` measures open time.
+- **Replacement.** Once the running-worker guard passes, `start`, fresh `open`, `restart`, and the receiving `open --reuse-pane` close the prior record's run before clearing its exit, result, or log files. Reuse also closes the source run as `done` using its result's mtime. Launch refusals append no events.
+- **Observation.** `status`, `wait`, and `reap` append an end on a terminal observation. The observer reads the record's token before reading the completion signals and reloads it before writing. Both reads must contain the same nonempty token. Repeated observations leave a closed run alone.
+- **End timestamps.** `done` uses the result file's mtime. Headless `failed` and `failed (no-result)` use the exit file's mtime. `orphaned` uses observation time, also the fallback when an mtime is unavailable. `kill` appends `killed` at kill time before terminating a running worker. For an already-terminal worker, it appends the observed outcome. A termination error is returned after the history write.
+- **Failure handling.** A history write failure warns on stderr and preserves the command's stdout and exit status. Records with no token remain readable.
+
+### Requirement: Per-Stage Record Lock
+
+An exclusive `{stage}.yaml.lock` guards a stage's dispatch record. `deliver` holds it from before input through verification, start logging, and reconciliation. Launch and restart hold it from the running-worker guard through closing and replacing the prior record. `kill` holds it from record load through termination. `ready` reloads the record and applies its mid-stage refusal under the lock before probing.
+
+Acquisition through `lockfile.LockWithTimeout` uses a bound derived from the delivery timing budget plus allowances for history writes and I/O. A timeout is a command error. The default `lockfile.Lock` bound is ten seconds. Observers bind terminal observations by token and `wait` holds no record lock across its blocking loop. Pane reuse acquires the receiving stage's lock and reads the source without acquiring a second stage lock.
 
 ### Requirement: `fab dispatch resolve <stage|role>` is the pure resolution query
 
@@ -224,9 +241,9 @@ Two properties of the echo check are load-bearing:
 
 With no flag the pointer names `{stage}-prompt.md`; **`--prompt-file <path>` points it at a continuation prompt instead** for same-stage rework. A receiving stage after `open --reuse-pane` uses its own persisted prompt by default. See [Worker continuation](/pipeline/execution-skills.md#shared-pipeline-bracket-_pipelinemd). A missing prompt file, either spelling, is a refusal before any keystroke: a pointer at a file that is not there would type cleanly, verify cleanly, and leave the worker reading nothing.
 
-**The previous attempt's `{stage}-result.yaml` and `{stage}.exit` are taken out of the way before the first send, and restored if no attempt verifies.** Clearing them is what makes a continuation read `running` again instead of letting the next `wait` return immediately on the last cycle's result; restoring them is what keeps a failed continuation recoverable — a record left at `delivered: true` with no result derives `running`, which both `deliver` (below) and `open` (refuse-if-running) reject, so the pane-arm resume's mandatory fresh-dispatch fallback would need an undocumented `kill` to be executable at all. A partial stash failure returns the entries already removed so the same restore path covers it.
+`deliver` sets aside the previous result and exit files under the stage's record lock and saves the new `run` before the first keystroke. It sets `delivered: true` immediately before sending Enter. Failed verification restores the prior record, including its token and marker, and restores the stashed files with their mtimes. See `_dispatch.md` § CLI-Adapter Dispatch for the existing-record check.
 
-**The `delivered` marker reflects the last recorded verification** (see `_cli-fab-pane.md` § deliver). See `_dispatch.md` § CLI-Adapter Dispatch for the existing-record check.
+Verified delivery closes the prior run if a stashed result records its completion, then appends the new start. The start uses the record's launch kind for fresh delivery or pane reuse. Delivery with `--prompt-file` records `kind: continuation`. If the new result already exists, `deliver` reconciles it by appending the end before returning.
 
 #### Scenario: a verified delivery flips the marker
 
@@ -403,7 +420,7 @@ A fresh pane launch composes only gig's `start` argv; native uses only `can.nati
 - **AND** GIVEN the same role, explicit `--headless` errors naming the missing `run` slot and `gig clis show <cli>`
 - **AND** GIVEN an answer with no `start` argv, fresh `open` errors while automatic selection continues to the next lower capability
 
-### Requirement: Refuse-if-running + last-attempt-only concurrency
+### Requirement: Refuse-if-Running and Attempt Replacement
 
 Every launch verb — `start`, `open`, and `restart` — SHALL refuse if a dispatch for the exact `(change, stage)` pair is already `running`: reporting the live identity (`pid N` or `pane %N`), directing to `fab dispatch kill`, and leaving the running dispatch untouched (they run one shared check, so they cannot diverge). The check SHALL apply the **prior record's own mode's finished signal** — the *same* signal `status` derives that mode's state from, so a launch verb and `status` can never disagree about whether an attempt is still going:
 
@@ -416,14 +433,14 @@ The pane row's "pane alive" is the identity-checked `paneWorkerAlive` (§ Pane l
 
 The pane row's result-presence precedence mirrors `DerivePaneState` and is load-bearing: an interactive worker never exits on task completion, it sits at its prompt, so a liveness-only refusal would fire forever after a successful pane run and make a `done` attempt permanently un-overwritable — `status` reporting `done` while the launch verb insisted it was still running.
 
-A launch verb over a **completed** prior attempt (done / failed / orphaned) SHALL overwrite its files — there is **no per-attempt history** (last-attempt-only: it removes the stale exit/result/log then re-saves `{stage}.yaml`), and the new attempt MAY use either mode regardless of the prior one's. Refuse-if-running checks the exact `(change, stage)` pair. Pane reuse and the input verbs also check for a running stage occupying the shared pane.
+After the running-worker guard passes, a launch replaces the prior attempt's dispatch files and can select either CLI mode. See § CLI Worker Run History for closing the prior run. Refuse-if-running checks the exact `(change, stage)` pair. Pane reuse and the input verbs also check for a running stage occupying the shared pane.
 
 #### Scenario: refuses a live dispatch, overwrites a completed one
 
 - **GIVEN** a `(change, stage)` dispatch whose pid is alive and `{stage}.exit` is absent
 - **WHEN** `fab dispatch start` runs again for the same pair
 - **THEN** it refuses with a clear error and leaves the running dispatch untouched
-- **AND** GIVEN a completed prior attempt, a new `start` overwrites the prior `{stage}.*` files with no history retained
+- **AND** GIVEN a completed prior attempt with an open run, a new `start` records its end before replacing the prior attempt’s files
 
 #### Scenario: a finished-but-still-alive pane worker is overwritable
 
@@ -443,7 +460,7 @@ A launch verb over a **completed** prior attempt (done / failed / orphaned) SHAL
 
 **A pane landing is HALF a relaunch.** When `restart` lands on headless it relaunches fully, as before. When it lands on **pane** it SHALL perform the `open` step alone: the pane is spawned, `delivered` stays unset, and stdout reports `opened …` rather than `dispatched …`. Go cannot run the readiness gate's judgment, so the missing half is handed back on **stderr** — a note naming `fab dispatch ready` and `fab dispatch deliver`. (`open` prints no such note; its own name says it.)
 
-The launch **mode — and the pane shape — SHALL be re-derived from the current environment**, never inherited from the prior attempt (the record carries no mode or shape discriminator to inherit from), so a restart issued from inside a tmux pane splits that pane's window even when the prior attempt opened a window. A restart **is** a fresh attempt under last-attempt-only, so it SHALL introduce **no new state string, no attempt counter, no attempt history, and no `restarted:` marker** — `status` cannot distinguish a restart from an initial launch, by design. The prompt file is the **input**: `restart` reads it and leaves it **byte-identical** (re-writing it with its own bytes would only risk corruption on a partial write), while the *prior attempt's* exit/result/log are still cleared. Refuse-if-running SHALL **precede** the prompt read, and an absent prompt SHALL be a clear error — `no persisted prompt at <path> — nothing to relaunch; run \`fab dispatch start\` (headless) or \`fab dispatch open\` (pane) with the prompt on stdin` — that launches nothing and leaves any prior record intact.
+`restart` derives the launch mode and pane shape from the current environment. It records `kind: restart` and preserves the persisted prompt byte-for-byte. The prior run closes before its exit, result, and log files are cleared. Refuse-if-running precedes the prompt read. An absent prompt produces `no persisted prompt at <path> — nothing to relaunch` with the appropriate launch command and leaves the prior record intact.
 
 The observation policy that *spends* a restart (one automatic restart on `orphaned`, peek-on-suspicion, escalation) is **skill-side**, not a CLI concern — see `_dispatch.md` § CLI-Adapter Dispatch → *Recovery policy* and [_shared/context-loading.md](/_shared/context-loading.md) § Per-Stage Model Resolution.
 
@@ -548,9 +565,9 @@ A **mismatch means the pane is an impostor and the worker is gone**, and each co
 
 ### Requirement: `fab dispatch wait <change> <stage> [--timeout <secs>] [--json]`
 
-`wait` SHALL be `status`'s **blocking sibling**: it blocks while the derived state is `running` and returns the moment that state becomes anything else, printing it — and, under `--json`, emitting the same object — **exactly as `status` does**, through the same render path. It SHALL re-derive state on a fixed in-process tick (the named constant `dispatch.TickInterval = 2s`, with no flag and no config field) using the **same loader and the same per-mode derivation** `status` uses (`DeriveState` / `DerivePaneState`, selected by `IsPane()`), so the two verbs **cannot disagree** about state by construction. It SHALL be purely additive — no existing subcommand, record schema, or state string changes — and it SHALL have **no side effects**: nothing is written and no signal is sent.
+`wait` blocks while the derived state is `running` and returns the first terminal state with the same text or JSON shape as `status`. Both use the same record loader and per-mode derivations (`DeriveState` and `DerivePaneState`). The in-process tick is `dispatch.TickInterval = 2s`. On a terminal observation, `wait` can append a history end under the token rule above.
 
-The per-observation logic lives in `internal/dispatch` as a pure control loop (`Wait(ctx, observe Observer, tick, timeout)`), where `Observer` is a function value the cobra layer fills with the same `observeDispatch` composition `status` runs — so the loop itself performs no I/O and is table-testable in milliseconds. The record is loaded **once** (`{stage}.yaml` is immutable for the lifetime of an attempt); only the derived signals — exit file, result file, pid/pane liveness — are re-read per tick.
+`internal/dispatch.Wait` takes the Cobra command's observer as a callback. Each tick reloads the record before reading the result, exit, and liveness signals, so a wait started before pane delivery can see the delivered run's token.
 
 - **Already-terminal returns immediately.** The first observation precedes any sleep, so a non-`running` state at entry costs no tick. This makes the verb idempotent and safe to re-arm after a `restart` or re-run after an interruption.
 - **`--timeout <secs>` bounds the block; expiry is not an error.** On expiry `wait` SHALL observe **once more** and print that still-current state — necessarily `running`, since any other would already have ended the wait — exiting **0**. Re-observing at the bound (rather than reporting the last tick's cached state) is what keeps a transition landing in the sub-tick window from going unreported. Absent, or `0`, waits indefinitely.
@@ -598,7 +615,7 @@ Both modes are observed identically: a pane dispatch's state comes from the same
 - **Headless** — `SIGTERM` then `SIGHUP` to the **process group** (`pgid` from `{stage}.yaml`, via `dispatch.KillGroup`: `syscall.Kill(-pgid, SIGTERM)` then `syscall.Kill(-pgid, SIGHUP)`) so the detached command and its children die together. Both signals are graceful (never SIGKILL); SIGHUP is load-bearing because the worker runs under the user's interactive shell, which ignores SIGTERM. Already dead (ESRCH on both) → an already-dead report. Known gap: a worker started with `--timeout` is not fully reached — GNU `timeout` moves itself into its own process group, so the group signals reach only the outer wrapper shell (backlog [13cw]).
 - **Pane** — kills the **tmux pane** (`tmux kill-pane -t <pane>`), taking the interactive worker down with it. Already gone → an already-dead report naming the pane. The liveness probe is identity-checked (§ Pane liveness is identity-checked): a restart-aliased pane — the ID exists but its `pane_pid` mismatches — is the SAME already-dead no-op, so no `kill-pane` is ever sent at the impostor.
 
-**No marker file is written in either mode**: with no result file present, a killed dispatch simply reads `orphaned` on the next `status`.
+See § CLI Worker Run History for the end written by `kill`. Without a result or exit signal, a killed worker subsequently derives `orphaned` from liveness. An end already recorded as `killed` stays closed.
 
 `kill` is the family's **recovery** verb, valid in any state and ungated by config. When records share a pane, `kill` through either ends the worker in that pane. It is distinct from `reap` (below), the **hygiene** verb, which fires only on `done`, only for a pane record, and only when `dispatch.reap_done` allows it.
 
@@ -627,7 +644,7 @@ It takes exactly two positional arguments and **no flags** — no `--json`, and 
 2. the **derived state is `done`** (`DerivePaneState`: `{stage}-result.yaml` present — pane liveness is irrelevant to the state), **and**
 3. **`dispatch.reap_done` resolves `true`** (default `true`) through the four-tier config cascade.
 
-Every other case SHALL be a **no-op with a one-line report naming its reason**, exiting 0:
+When the guard declines to reap, the command leaves the worker alone, prints the reason, and exits 0.
 
 | Case | Behavior |
 |------|----------|
@@ -639,7 +656,7 @@ Every other case SHALL be a **no-op with a one-line report naming its reason**, 
 
 **Exit codes**: 0 for the reap and for every no-op above; non-zero **only** for real errors — no dispatch record for the pair, or an unresolvable change — sharing `status`/`wait`'s message surface via the same `loadDispatchRecord` loader. An **unreadable `fab/project/config.yaml` is deliberately not in that set**, for any of the call sites in the timing paragraph above. The knob is resolved **lazily**, only once the mode and state conditions already hold (a headless or non-`done` no-op reads no config at all), and where it is read an unparseable file **warns on stderr and fails open** to `DefaultDispatchReapDone` — the same value an absent key resolves to.
 
-**Reap kills the pane only; it cleans no state.** The record (`{stage}.yaml`), the result (`{stage}-result.yaml`), the prompt file, and the log all remain. That is exactly why a reaped dispatch still derives `done` forever (result presence wins over pane liveness) and why reap is pane **hygiene**, not state cleanup — the no-automatic-GC posture and its two deterministic cleanup moments are untouched (§ Two cleanup paths). `reap` introduces **no new state string, no record-schema field, and no migration**, and `restart` after a reaped attempt needs no special handling: last-attempt-only overwrite already covers a completed attempt.
+`reap` preserves the record, result, prompt, and log, so a reaped pane still derives `done` from its result. Terminal observations can close a run even when the reap guard leaves the worker alone. Cleanup belongs to § Two cleanup paths.
 
 Because `KillPane` is pane-ID keyed, reap is **shape-blind**: killing a **split**-shape worker's pane leaves the dispatching agent's pane, its window, and any sibling worker intact, while killing the only pane of a **new-window**-shape worker takes the window with it (plain tmux semantics).
 
@@ -710,6 +727,26 @@ The sequencer may type directly only during a judgment round for a freshly opene
 - **THEN** only the orphaned dir is pruned; live dirs are left intact
 
 ## Design Decisions
+
+### CLI Run Timing Uses Delivery and Completion Signals
+
+**Decision**: Record pane starts on verified delivery and take completion timestamps from result or exit mtimes when those artifacts exist. Save the token before typing and reconcile a result already present at start logging.
+
+**Why**: Boot and readiness are outside worker run time. An observer can arrive well after an artifact is written, and a fast worker can return before delivery verification finishes.
+
+**Rejected**: Open time includes gate time. Observation time overstates runs when completion timestamps are available. Saving the token after verification lets a completion observer miss the run.
+
+*Introduced by*: 261204-4h6m-dispatch-worker-run-history
+
+### Record Writers Share a Per-Stage Lock
+
+**Decision**: Serialize delivery, relaunch, kill, and readiness with the record lock. Match terminal observations to the token captured across the signal reads.
+
+**Why**: The write lock keeps a relaunch from replacing the record during delivery and keeps readiness from typing into a worker that has already started. Token checks let observers detect replacement without blocking stage writers for the lifetime of a wait.
+
+**Rejected**: Lock-free record updates leave race windows between record reads and pane I/O. Holding the record lock while waiting would block delivery and recovery. Raising the shared lock timeout would affect unrelated callers.
+
+*Introduced by*: 261204-4h6m-dispatch-worker-run-history
 
 ### A done pane worker's column space is reclaimed by default, with the knob as the opt-out
 
@@ -835,19 +872,19 @@ The sequencer may type directly only during a judgment round for a freshly opene
 
 **Decision**: `fab dispatch restart` shares `start`'s entire launch path (`runDispatchLaunch`) and differs only through a `promptSource` function — `promptFromStdin` vs `promptFromStateDir`. The source also reports whether the shared path should persist the bytes: `start` does, `restart` does not (the file it read *is* the input).
 
-**Why**: Every semantic a restart needs is already `start`'s — prompt persistence, refuse-if-running, last-attempt-only overwrite, the mode ladder, the output shape. Copying that tail would have created two places to change every one of them, and the byte-shape parity the design promises would have been an assertion rather than a structural fact. Threading **bytes** (not an `io.Reader` or a strategy interface) keeps the seam minimal: both sources are fully read into memory before the launch anyway, since the file must exist on disk by the time a pane worker follows its pointer.
+**Why**: Every semantic a restart needs is already `start`'s — prompt persistence, the running-worker guard, prior-run closure and record replacement, the mode ladder, the output shape. Copying that tail would have created two places to change every one of them, and the byte-shape parity the design promises would have been an assertion rather than a structural fact. Threading **bytes** (not an `io.Reader` or a strategy interface) keeps the seam minimal: both sources are fully read into memory before the launch anyway, since the file must exist on disk by the time a pane worker follows its pointer.
 
 **Rejected**: A `--from-prompt-file` flag on `start` (overloads one command with two contradictory input contracts and makes the recovery verb unnameable in a poll loop); a duplicated `runDispatchRestart` tail (the drift the shared prologue was extracted to prevent).
 
 *Introduced by*: 260806-mnri-dispatch-worker-lifecycle-supervision
 
-### A restart re-derives its mode and leaves no trace of itself
+### Restart Resolves from the Current Environment
 
-**Decision**: A restart resolves its launch mode from the *current* environment through the same ladder, and adds nothing to the record — no attempt counter, no history, no `restarted:` marker. `status` cannot tell a restart from a `start`.
+**Decision**: Restart uses the shared launch ladder to resolve the current mode and records `kind: restart` in the launch record and run history. The five-state CLI vocabulary stays common to every launch.
 
-**Why**: Capabilities and reachability may have changed when a worker died, so inheriting the prior attempt's mode would reproduce the failure. Re-running the configured descent ladder can land on native or headless after a pane server dies. A restart is still a fresh last-attempt-only run; counters and history remain outside the state model.
+**Why**: A worker may die when its adapter becomes unusable. Reconsidering capabilities lets a dispatch descend when a tmux server is unreachable.
 
-**Rejected**: Persisting the prior mode and reusing it (re-fails on the condition that killed the worker); a `restarts:` key in `{stage}.yaml` (breaks last-attempt-only and invites a supervisor-shaped design); a `--same-mode` flag (no demonstrated need, and no stored discriminator to read).
+**Rejected**: Reusing the recorded mode can reproduce the failure. A persisted restart counter would add reset semantics to the transient record.
 
 *Introduced by*: 260806-mnri-dispatch-worker-lifecycle-supervision
 
@@ -1012,9 +1049,9 @@ The sequencer may type directly only during a judgment round for a freshly opene
 *Introduced by*: 260809-3oz7-pane-readiness-gate-sendkeys-delivery
 
 ### The delivery marker is bookkeeping, never a state
-**Decision**: `delivered` is an additive `omitempty` bool on the existing `Dispatch` record, written by `deliver` only after verification succeeds. The five-state machine and the pane three-state derivation are untouched; `status --json` exposes it for pane records only.
+**Decision**: `deliver` sets the pane-only `delivered` flag immediately before Enter and restores the prior value if verification fails. Readiness refusals use the flag with result presence under the record lock. Both mode-specific state derivations rely on their usual completion and liveness signals.
 **Why**: Takeover also uses pane evidence per the existing-record check in `_dispatch.md` § CLI-Adapter Dispatch. An undelivered pane still derives `running` from liveness and result presence. A separate state would fork the byte-stable cross-adapter string set for a bookkeeping fact.
-**Rejected**: A `delivering`/`undelivered` state string (forks the cross-adapter contract every consumer reads). Inferring delivery from the screen at read time (a capture is not durable, and `status` performs no tmux work beyond a liveness probe). Writing the marker before the choreography (a failed delivery would then read as a mid-stage worker, which every recovery verb refuses).
+**Rejected**: Additional delivery states would fork the cross-adapter status vocabulary. A marker saved after verification would leave a submitted worker temporarily looking undelivered to an observer. Inferring the marker from pane output would lose persisted evidence.
 *Introduced by*: 260809-3oz7-pane-readiness-gate-sendkeys-delivery
 
 ### The Sequencer Owns Reap Timing for Shared Panes

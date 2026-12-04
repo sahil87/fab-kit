@@ -127,7 +127,7 @@ Use the full-lane worker handoff and fallback from `_pipeline.md` Step 3. Adopti
 
 ### Step 5 — Ship (refresh Meta on the existing PR)
 
-Dispatch `/git-pr {name}` with the change folder name per `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). Because the PR is OPEN (or `none`), `/git-pr` takes its existing-PR path (or creates the PR fresh when `pr_state == none`). Its **Step 3d Meta sync** delegates to `fab pr-sync`, which refreshes the open PR's `## Meta` block in place — splicing between the markers, or adopting a pre-marker bare `## Meta` section rather than duplicating it (idempotent — a no-op when the block is already current). `/git-pr` runs `finish ship` itself (best-effort) — ship is the terminal stage, so the adoption is complete there.
+Dispatch `/git-pr {name}` with the change folder name per `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). Because the PR is OPEN (or `none`), `/git-pr` takes its existing-PR path (or creates the PR fresh when `pr_state == none`). Its **Step 3d Meta sync** delegates to `fab pr-sync`, which refreshes the open PR's `## Meta` block in place — splicing between the markers, or adopting a pre-marker bare `## Meta` section rather than duplicating it (idempotent — a no-op when the block is already current). `/git-pr` runs `finish ship` itself (best-effort). Complete the self-managed dispatch procedure before moving to Step 6.
 
 ### Step 6 — Land at ship done
 

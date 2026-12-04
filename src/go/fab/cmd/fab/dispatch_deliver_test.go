@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,6 +35,115 @@ func runDeliver(t *testing.T, args ...string) (stdout, stderr string, err error)
 	cmd.SetArgs(args)
 	err = cmd.Execute()
 	return out.String(), errb.String(), err
+}
+
+// pauseDispatchDelivery holds the final verification capture after tmux has
+// processed Enter. Optionally the worker publishes a result on submission.
+func pauseDispatchDelivery(t *testing.T, dir, id, stage, resultOnSubmit string, args ...string) (string, func() error) {
+	t.Helper()
+	tmuxBinary, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Skip("tmux not available")
+	}
+	control := t.TempDir()
+	t.Setenv("FAB_TEST_DELIVER_TMUX", tmuxBinary)
+	t.Setenv("FAB_TEST_DELIVER_CONTROL", control)
+	t.Setenv("FAB_TEST_DELIVER_RECORD", dispatch.YAMLPath(dir, stage))
+	t.Setenv("FAB_TEST_DELIVER_RESULT", dispatch.ResultPath(dir, stage))
+	t.Setenv("FAB_TEST_DELIVER_RESULT_CONTENT", resultOnSubmit)
+	// The wrapper runs tmux under the ORIGINAL PATH. The resolved tmux may be a
+	// shim (e.g. run-kit's) that looks tmux up on PATH again; with the control
+	// dir first it would find this wrapper and recurse forever.
+	t.Setenv("FAB_TEST_TMUX_PATH", os.Getenv("PATH"))
+	t.Setenv("PATH", control+string(os.PathListSeparator)+os.Getenv("PATH"))
+	const tmuxWrapper = `#!/bin/sh
+set -e
+control="$FAB_TEST_DELIVER_CONTROL"
+tmux="$FAB_TEST_DELIVER_TMUX"
+PATH="$FAB_TEST_TMUX_PATH"
+export PATH
+case "$*" in
+  *'send-keys -t '*)
+    if [ ! -e "$control/first-key.yaml" ]; then
+      cp "$FAB_TEST_DELIVER_RECORD" "$control/first-key.yaml"
+    fi
+    printf '%s\n' "$*" >> "$control/keys" ;;
+esac
+case "$*" in
+  *'send-keys -t '*' Enter')
+    "$tmux" "$@"
+    if [ -n "$FAB_TEST_DELIVER_RESULT_CONTENT" ]; then
+      printf '%s' "$FAB_TEST_DELIVER_RESULT_CONTENT" > "$FAB_TEST_DELIVER_RESULT"
+    fi
+    : > "$control/submitted" ;;
+  *'capture-pane '*)
+    if [ -e "$control/submitted" ] && mkdir "$control/paused" 2>/dev/null; then
+      "$tmux" "$@" > "$control/capture"
+      : > "$control/verifying"
+      while [ ! -e "$control/release" ]; do sleep 0.01; done
+      cat "$control/capture"
+    else
+      exec "$tmux" "$@"
+    fi ;;
+  *) exec "$tmux" "$@" ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(control, "tmux"), []byte(tmuxWrapper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	finished := make(chan struct{})
+	var deliveryErr error
+	var stderr string
+	go func() {
+		defer close(finished)
+		_, stderr, deliveryErr = runDeliver(t, append([]string{id, stage}, args...)...)
+	}()
+	finish := func() error {
+		mustWriteAsync(filepath.Join(control, "release"), "")
+		<-finished
+		if deliveryErr != nil {
+			return fmt.Errorf("%w (%s)", deliveryErr, stderr)
+		}
+		return nil
+	}
+	t.Cleanup(func() { _ = finish() })
+	deadline := time.After(8 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(control, "verifying")); err == nil {
+			return control, finish
+		}
+		select {
+		case <-finished:
+			t.Fatalf("delivery stopped before verification: %v (%s)", deliveryErr, stderr)
+		case <-deadline:
+			t.Fatal("delivery did not reach the verification capture")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+// contendWithDelivery starts a competing verb and verifies it waits while the
+// delivery capture is paused. Cleanup releases delivery even on test failure.
+func contendWithDelivery(t *testing.T, finish func() error, run func() error) func() error {
+	t.Helper()
+	started, done := make(chan struct{}), make(chan struct{})
+	var err error
+	go func() {
+		defer close(done)
+		close(started)
+		err = run()
+	}()
+	t.Cleanup(func() { _ = finish(); <-done })
+	<-started
+	select {
+	case <-done:
+		t.Fatalf("competing command returned before delivery finalized: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	return func() error {
+		<-done
+		return err
+	}
 }
 
 // newTmuxPane starts a PRIVATE tmux server (its socket dir isolated per test),
@@ -448,6 +558,42 @@ func TestDispatchDeliver_Integration(t *testing.T) {
 	if strings.Contains(captured, "line two") {
 		t.Errorf("pane received prompt BODY content (%q); only the pointer is delivered", captured)
 	}
+
+	historyPath := dispatchHistoryPath(repoRoot)
+	events := readDispatchEvents(t, historyPath)
+	if len(events) != 1 || events[0]["action"] != "start" || events[0]["rung"] != "pane" || events[0]["kind"] != "fresh" ||
+		len(rec.Run) != 8 || events[0]["run"] != rec.Run {
+		t.Fatalf("want one fresh pane start, got %v", events)
+	}
+	resultPath := dispatch.ResultPath(dir, "apply")
+	mustWrite(t, resultPath, "status: success\n")
+	resultTS := time.Now().Add(-40 * time.Second).UTC().Truncate(time.Second)
+	if err := os.Chtimes(resultPath, resultTS, resultTS); err != nil {
+		t.Fatal(err)
+	}
+	continuation := filepath.Join(dir, "apply-continuation.md")
+	mustWrite(t, continuation, "rework the reported finding\n")
+	if _, stderr, err := runDeliver(t, id, "apply", "--prompt-file", continuation); err != nil {
+		t.Fatalf("deliver continuation: %v (stderr: %s)", err, stderr)
+	}
+	events = readDispatchEvents(t, historyPath)
+	continued, err := dispatch.Load(dir, "apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 3 || events[1]["action"] != "end" || events[1]["kind"] != "fresh" || events[1]["state"] != "done" ||
+		events[1]["ts"] != resultTS.Format(time.RFC3339) || events[1]["run"] != rec.Run || events[2]["action"] != "start" ||
+		events[2]["kind"] != "continuation" || events[2]["run"] != continued.Run || continued.Run == rec.Run {
+		t.Fatalf("want prior run closed at the result time, then continuation started: %v", events)
+	}
+	mustWrite(t, resultPath, "status: success\n")
+	if _, err := runReap(t, id, "apply"); err != nil {
+		t.Fatal(err)
+	}
+	events = readDispatchEvents(t, historyPath)
+	if len(events) != 4 || events[3]["action"] != "end" || events[3]["kind"] != "continuation" || events[3]["state"] != "done" {
+		t.Fatalf("want reap to close the continuation: %v", events)
+	}
 }
 
 // TestDispatchDeliver_FailedContinuationStaysRecoverable is the fallback path the
@@ -460,6 +606,44 @@ func TestDispatchDeliver_Integration(t *testing.T) {
 //
 // A pane parked behind a wall (echo off, stable screen) is the failure: the
 // readiness precondition refuses both attempts, so nothing is ever submitted.
+func TestDispatchDeliver_ReconcilesResultDuringVerification(t *testing.T) {
+	repoRoot, id := setupDispatchRepo(t, "")
+	const stage, server = "apply", "fabtest-deliver-fast-result"
+	_, paneID := newTmuxPane(t, server, readyPaneCommand, 200)
+	dir := seedPaneDispatch(t, repoRoot, id, stage, paneID, server)
+	mustWrite(t, dispatch.PromptPath(dir, stage), "apply the change\n")
+	control, finish := pauseDispatchDelivery(t, dir, id, stage, "status: success\n")
+	beforeSend, err := dispatch.Load(control, "first-key")
+	if err != nil || len(beforeSend.Run) != 8 || beforeSend.Delivered {
+		t.Fatalf("first keystroke saw record %+v, %v; want a token with delivery unset", beforeSend, err)
+	}
+	resultTime := time.Now().Add(-5 * time.Second).UTC().Truncate(time.Second)
+	if err := os.Chtimes(dispatch.ResultPath(dir, stage), resultTime, resultTime); err != nil {
+		t.Fatal(err)
+	}
+	historyPath := dispatchHistoryPath(repoRoot)
+	if events := readDispatchEvents(t, historyPath); len(events) != 0 {
+		t.Fatalf("unverified delivery recorded history: %v", events)
+	}
+	if err := finish(); err != nil {
+		t.Fatalf("deliver: %v", err)
+	}
+	// Check history before status can append the end. Removing reconciliation
+	// leaves only the start and fails this assertion.
+	events := readDispatchEvents(t, historyPath)
+	if len(events) != 2 || events[0]["action"] != "start" || events[1]["action"] != "end" ||
+		events[0]["run"] != beforeSend.Run || events[1]["run"] != beforeSend.Run ||
+		events[1]["state"] != "done" || events[1]["ts"] != resultTime.Format(time.RFC3339) {
+		t.Fatalf("want verified start followed by one end at the result mtime, got %v", events)
+	}
+	if state, err := runStatus(t, id, stage); err != nil || state != "done\n" {
+		t.Fatalf("status after verification = %q, %v; want done", state, err)
+	}
+	if after := readDispatchEvents(t, historyPath); !reflect.DeepEqual(after, events) {
+		t.Fatalf("status changed history: before %v, after %v", events, after)
+	}
+}
+
 func TestDispatchDeliver_FailedContinuationStaysRecoverable(t *testing.T) {
 	repoRoot, id := setupDispatchRepoWithCommands(t, "", "claude")
 	server := "fabtest-deliver-fail"
@@ -477,7 +661,13 @@ func TestDispatchDeliver_FailedContinuationStaysRecoverable(t *testing.T) {
 	// The previous cycle's result — what makes this a CONTINUATION (state `done`,
 	// the sanctioned case) rather than an initial delivery.
 	const priorResult = "stage: apply\nstatus: success\nsummary: cycle 1\n"
-	mustWrite(t, dispatch.ResultPath(dir, "apply"), priorResult)
+	resultPath := dispatch.ResultPath(dir, "apply")
+	mustWrite(t, resultPath, priorResult)
+	resultTS := time.Now().Add(-time.Minute).Truncate(time.Second)
+	if err := os.Chtimes(resultPath, resultTS, resultTS); err != nil {
+		t.Fatal(err)
+	}
+	priorToken := seedDispatchHistory(t, repoRoot, "apply")
 	continuation := filepath.Join(dir, "apply-continuation.md")
 	mustWrite(t, continuation, "rework: fix the thing\n")
 
@@ -498,12 +688,21 @@ func TestDispatchDeliver_FailedContinuationStaysRecoverable(t *testing.T) {
 	if string(got) != priorResult {
 		t.Errorf("restored result = %q, want the untouched %q", got, priorResult)
 	}
+	if info, err := os.Stat(resultPath); err != nil || !info.ModTime().Equal(resultTS) {
+		t.Errorf("result timestamp not restored: %v, %v", info, err)
+	}
+	if events := readDispatchEvents(t, dispatchHistoryPath(repoRoot)); len(events) != 1 || events[0]["action"] != "start" {
+		t.Errorf("failed delivery altered worker history: %v", events)
+	}
 
 	// Which is what keeps the fallback executable: the dispatch reads `done`, not
 	// `running`, so a fresh `fab dispatch open` is not refused.
 	after, err := dispatch.Load(dir, "apply")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if after.Run != priorToken || !after.Delivered {
+		t.Errorf("failed delivery did not restore the prior record: %+v", after)
 	}
 	running, err := priorRunning(dir, "apply", after)
 	if err != nil {

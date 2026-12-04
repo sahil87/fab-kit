@@ -15,6 +15,7 @@ metadata:
 - [Subagent Dispatch (Driver Skills)](#subagent-dispatch-driver-skills)
   - [Standard Subagent Context](#standard-subagent-context)
   - [Per-Stage Model Resolution](#per-stage-model-resolution)
+  - [Worker Run History](#worker-run-history)
   - [Worker Continuation (native and pane arms)](#worker-continuation-native-and-pane-arms)
     - [Pane-arm continuation](#pane-arm-continuation-the-dispatch-present-branch)
   - [CLI-Adapter Dispatch](#cli-adapter-dispatch)
@@ -50,6 +51,20 @@ User-directed overrides are per invocation and ride the same single `fab dispatc
 
 A stage skill genuinely run without dispatch MAY report the configured profile but MUST NOT attempt to switch the session model.
 
+### Worker Run History
+
+On the native branch (`dispatch:` absent), the sequencer records every Agent-tool stage dispatch and every SendMessage continuation. Immediately before the tool call, run:
+
+```sh
+fab log dispatch <change> <stage> start --rung native --kind <fresh|continuation> [--cli <cli>] [--model <model>] [--effort <effort>]
+```
+
+Use `fresh` for an Agent call, with the surfaced `fab dispatch resolve <stage> -o yaml` values `result.cli`, `result.model` and `result.effort`. Omit flags whose values are empty. Use `continuation` for SendMessage and reuse the original worker's values from its launch. Log the receiving stage, such as `hydrate` for a handoff to `apply-{id}`.
+
+When the stage result arrives, run `fab log dispatch <change> <stage> end --rung native --state done`. A returned `verdict: fail` or `status: failure` still counts as `done`. If the tool call itself errors, log the end with `--state failed`. A SendMessage acknowledgement leaves the run open until the receiving worker returns its stage result.
+
+On a CLI landing (`dispatch:` present), `fab dispatch` records both events. The sequencer calls `fab log dispatch` only on the native branch. Inline stages in the light lane have no worker run to record.
+
 ### Worker Continuation (native and pane arms)
 
 An auto-rework-capable driver continues its **apply** and **review** workers across rework cycles when reachable. In the full lane it also hands hydrate to the apply worker. See `_pipeline.md` § Auto-Rework Loop and Step 3.
@@ -57,7 +72,7 @@ An auto-rework-capable driver continues its **apply** and **review** workers acr
 The native arm reaches the worker by its named handle in the current sequencer session. The pane arm reaches the worker through its still-live tmux pane (§ Pane-arm continuation). Both arms use the same prompt rules, fallback, and profile fixity.
 
 - **Naming.** On a native dispatch from an auto-rework-capable driver (`/fab-ff`, `/fab-fff`, and `/fab-adopt` when it consumes the loop), pass `name: "apply-{id}"` for apply in the full lane and `name: "review-{id}"` for review in both lanes. `{id}` is the 4-char change ID (e.g. `apply-tv3g`, `review-tv3g`).
-- **Continuation.** On the native arm, use SendMessage to send the new instructions to the named worker. Build the prompt for the receiving stage.
+- **Continuation.** On the native arm, use SendMessage to send the new instructions to the named worker and follow § Worker Run History. Build the prompt for the receiving stage.
   - **Apply.** Carry the **triaged findings** and the chosen **rework action**. Instruct the worker to re-read from disk every artifact the sequencer edited at that item, including `plan.md` each time, since its in-context copies predate the edits.
   - **Review.** Use the `pass: re-review` prompt inputs from `_pipeline.md` § Auto-Rework Loop item 4 and direct the worker to `_review.md` § Re-Review Pass.
   - **Hydrate (in the apply worker).** Target `apply-{id}` on the native arm. Instruct the worker to run `/fab-continue` Hydrate Behavior for this change and re-read `plan.md` and every memory file it will edit from disk.
@@ -146,7 +161,7 @@ When `dispatch:` is present:
 | `failed (no-result)` | Never | Escalate; a contract violation needs eyes |
 | Parked/dead-ended `running` worker | Kill, then restart | Spend the same single restart |
 
-The budget is exactly ONE restart per stage dispatch, tracked only in THIS sequencer's context: no disk counter or attempt history. After context loss, at worst one extra restart occurs.
+The budget is exactly ONE restart per stage dispatch. Track it exclusively in this sequencer's context and never read it back from disk or worker history. After context loss, at worst one extra restart occurs.
 
 On every timeout-return of `fab dispatch wait`, take a read-only peek (`fab dispatch logs <change> <stage> --tail 40` for headless; the pane command below for pane mode) and classify:
 
@@ -270,7 +285,7 @@ Use this procedure for each fresh post-intake stage dispatch, including continua
 
 1. Resolve the stage per `_preamble.md` § Subagent Dispatch (core). The surfaced YAML must show at least `result.cli`, `result.model`, `model_alias`, `result.effort`, and whether `dispatch:` is present. See `_cli-fab-pane.md` § fab dispatch resolve for the preference ladder, capability checks, descent reasons, and no-rung errors.
 2. Run the existing-record check and re-read stage progress per § CLI-Adapter Dispatch, including for a native launch.
-3. Branch only on the presence of the `dispatch:` key. If absent, use the native Agent tool through the model and effort seams in § Per-Stage Model Resolution. If present, use the CLI adapter in § CLI-Adapter Dispatch and select the launch verb by `dispatch.rung`. The mapping already carries the composed command with the resolved model and effort. Apply neither native seam, never execute `dispatch.command`, and do not resolve again for this dispatch.
+3. Branch only on the presence of the `dispatch:` key. If absent, use the native Agent tool through the model and effort seams in § Per-Stage Model Resolution and follow § Worker Run History. If present, use the CLI adapter in § CLI-Adapter Dispatch and select the launch verb by `dispatch.rung`. The mapping already carries the composed command with the resolved model and effort. Apply neither native seam, never execute `dispatch.command`, and do not resolve again for this dispatch.
 4. Name the specific `/fab-continue` Behavior section in the worker prompt and carry § Dispatch-Prompt Obligations. For ship and review-pr, use § Self-Managed Stage Dispatch (ship/review-pr).
 5. For review, use the one resolution for the single review worker. Include `change_type` from the change's `.status.yaml` in its prompt (preflight does not emit it; the reviewer uses it for the parsimony and deletion-candidate skip condition).
 6. Read the result. The sequencer owns the stage transitions, with the ship and review-pr exceptions in § Self-Managed Stage Dispatch (ship/review-pr).
@@ -291,6 +306,13 @@ Pass the change's full folder name, as the caller already holds it, as `{name}`.
 On the native arm, prompt a `general-purpose` subagent to invoke the skill with that argument. On the CLI arm, follow § CLI-Adapter Dispatch: launch with `fab dispatch start` on a headless landing or `open` → readiness gate → `deliver` on a pane landing, then follow its blocking wait and state handling. These stages are never named or continued (see § Worker Continuation). The "every other stage" row in § CLI-Adapter Dispatch step 3 reaps at done-read.
 
 Carry § Dispatch-Prompt Obligations 1–3, including the `ship-result.yaml` or `review-pr-result.yaml` result (structural return value on native) and terminal refresh. Omit the block-contract transition prohibition. On every adapter the worker performs its own stage's `fab status` start, finish, or fail as applicable under the invoked skill. The sequencer uses its caller's only-if-still-active guard where specified to reconcile a transition the worker left outstanding. A pane worker still owes its result file and terminal refresh if steered mid-stage.
+
+**Publish the dispatch end.** After the worker returns and the end is recorded by § Worker Run History (native) or by `fab dispatch wait` / `status` (CLI), the sequencer publishes history only when both conditions hold:
+
+- Ship returned `status: success` with a nonempty `pr_url`, or review-pr returned `outcome: success` or `outcome: no-reviews`.
+- `git branch --show-current` returns `{name}` or a branch containing `{name}` as a literal substring.
+
+Check `git status --porcelain -- "fab/changes/{name}/.history.jsonl"`. If it reports a change, run `git add -- "fab/changes/{name}/.history.jsonl"`, then `git commit --only -m "Record {stage} dispatch end" -- "fab/changes/{name}/.history.jsonl"`, then plain `git push`. A clean file needs no commit or push. Unsuccessful outcomes and mismatched branches leave the end local. If a Git check, add, commit or push fails, warn and preserve the worker's outcome. Inline ship skips this step.
 
 ---
 

@@ -29,8 +29,7 @@ import (
 // relaunched worker stacks under the newest live recorded sibling, or carves a
 // column at the configured width when it is the first), the same refuse-if-running
 // check, and the same output/record shape. A restart is a fresh attempt under the
-// existing last-attempt-only semantics, so it introduces no new state string, no
-// attempt history, and no `restarted:` marker.
+// dispatch directory's last-attempt-only semantics, and its run kind is restart.
 func dispatchRestartCmd() *cobra.Command {
 	// The flag surface is shared with `start` via addLaunchFlags (dispatch_start.go)
 	// so the two subcommands cannot drift on flags, the --pane/--timeout guard, or
@@ -64,7 +63,7 @@ func dispatchRestartCmd() *cobra.Command {
 			return runDispatchLaunch(cmd, args[0], args[1], f, promptFromStateDir)
 		},
 	}
-	f = addLaunchFlags(cmd, paneDerived)
+	f = addLaunchFlags(cmd, paneDerived, dispatch.KindRestart)
 	return cmd
 }
 
