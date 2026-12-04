@@ -35,7 +35,7 @@ var skillToGroupMap = map[string]string{
 	"fab-proceed":         "Planning",
 	"fab-clarify":         "Planning",
 	"fab-adopt":           "Planning",
-	"fab-archive":         "Completion",
+	"fab-archive":         "Maintenance",
 	"fab-issue":           "Completion",
 	"git-pr":              "Completion",
 	"git-pr-review":       "Completion",
@@ -155,8 +155,8 @@ func runFabHelp(cmd *cobra.Command, args []string) error {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "TYPICAL FLOW")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "  Quick change:  /fab-new \u2192 /fab-ff \u2192 /fab-archive")
-	fmt.Fprintln(w, "  Careful change: /fab-new \u2192 /fab-continue (repeat) \u2192 /fab-archive")
+	fmt.Fprintln(w, "  Quick change:  /fab-new \u2192 /fab-ff")
+	fmt.Fprintln(w, "  Careful change: /fab-new \u2192 /fab-continue (repeat)")
 	fmt.Fprintln(w, "  Maintain docs:  /docs-hydrate-memory, /docs-hydrate-specs, /docs-reorg-specs, /docs-reorg-memory, /docs-distill-memory")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "PACKAGES")
@@ -175,7 +175,7 @@ func runFabHelp(cmd *cobra.Command, args []string) error {
 func renderWorkflow(w io.Writer) {
 	fmt.Fprintln(w, "WORKFLOW")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "  /fab-new ─→ /fab-continue (or /fab-ff) ─→ /fab-archive")
+	fmt.Fprintln(w, "  /fab-new ─→ /fab-continue (or /fab-ff)")
 	fmt.Fprintln(w, "               ↕ /fab-clarify")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "  Pipeline stages: intake → apply → review → hydrate → ship (terminal) → review-pr (manual, /git-pr-review)")

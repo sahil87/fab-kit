@@ -65,15 +65,20 @@ All commands accept the unified `<change>`: a 4-character ID, case-insensitive f
 
 ## fab change (extended subcommand details)
 
-Use `fab change <subcommand> --help` for flags. `new --slug <slug>` and `rename --folder <folder> --slug <slug>` require 2–6 lowercase kebab-case words. New can take an explicit `--change-id <4char>`, `--skill <name>`, and `--log-args <desc>`. Rename preserves the folder's date and ID. See § fab resolve for the flag-free `fab change resolve [<override>]`. `switch <name> | --none` sets or clears the active symlink. `list [--archive] [--show-stats]` prints stage information and optionally the net true impact. `archive-list` prints archived folder names.
+Use `fab change <subcommand> --help` for flags. `new --slug <slug>` and `rename --folder <folder> --slug <slug>` require 2–6 lowercase kebab-case words. New can take an explicit `--change-id <4char>`, `--skill <name>`, and `--log-args <desc>`. Rename preserves the folder's date and ID. See § fab resolve for the flag-free `fab change resolve [<override>]`. `switch <name> | --none` sets or clears the active symlink. `list [--show-stats]` prints stage information and optionally the net true impact.
 
-`fab change archive <change> [--description "<text>"] [--report]` moves the change, updates the archive index, marks the backlog item done, and clears its active pointer. An absent description uses the intake title, falling back to the humanized slug. It also removes `.fab-dispatch/{id}/` best-effort. `fab change restore <change> [--switch] [--report]` reverses the move and archive entry, optionally activates the change, and leaves dispatch state absent.
+`fab change archive <change> [--description "<text>"] [--report]` checks that the change folder is tracked and that it has no untracked files or staged or working-tree changes outside `.status.yaml`. It appends a record to `fab/changes/archive.jsonl` and stages the folder deletion and ledger. The record contains `id`, `name`, `title`, `summary`, `prs`, and the repo-relative deletion `path`. The title defaults to the intake heading, then the humanized slug. Archive marks the exact-ID backlog item and stages the backlog file if tracked, clears a matching active pointer, and removes `.fab-dispatch/{id}/` best-effort.
 
-Default output is YAML with `action`, `name`, `move`, `index`, and `pointer`. Archive adds the `backlog` outcome (`marked`, `already`, or `not_found` on success). With `--report`, display stdout verbatim. It starts with `Archive: {name}` or `Restore: {name}`, shows `✓`, `—`, or `✗` for Moved, Index, Backlog (archive only), and Pointer, and prints `Archive complete.` or `Restore complete.` only on success. Parse the YAML form in scripts.
+`fab change archive --migrate-legacy [--report]` converts the former archive directory to the ledger. It stages deletions only for clean, tracked folders and reports skipped folders. It takes no change argument and appends each name only once.
 
-- An already-archived change prints exactly `already archived: {change}` and exits `0` in either output mode, including a previous partial move with the destination present. A re-run still retries the backlog mark silently. An ambiguous reference remains an error.
-- A successful move followed by a failed backlog mark or index write prints the partial result and exits non-zero with the error on stderr. An index failure shows `index: failed` in YAML. After a failed archive mark the folder is already archived and a re-run takes the soft-skip path.
-- Restore reports the pointer as `switched` or `failed` when activation was requested and `skipped` when it was omitted. On `failed`, the folder is restored and can be activated with `/fab-switch {name}`.
+`fab change restore <change> [--switch] [--report]` matches the ledger by exact four-character ID, full name, or case-insensitive name substring. It recovers the folder from Git history at the recorded path, using HEAD to undo a staged deletion. It stages the folder and ledger update, optionally activates the change, and leaves dispatch state absent. If the ledger has no match and the folder is active in the worktree, restore reports it as already restored.
+
+Archive, restore, and legacy migration leave changes staged for the caller to commit. `fab change list --archive` and `fab change archive-list` print folder names in ledger order. `--show-stats` applies to active changes.
+
+Default archive output is YAML with `action`, `name`, `delete`, `ledger`, `pointer`, and `backlog`. Successful deletion reports `delete: deleted` and `ledger: appended`. Restore replaces `delete` with `restore` and omits `backlog`. Use `--report` for a human-readable summary ending in `Archive complete.` or `Restore complete.` on success. Parse YAML in scripts.
+
+- An already-archived change prints `already archived: {name}` and exits 0 in either output mode. The command retries the backlog mark. Ambiguous references are errors.
+- A guard refusal exits 1 before changing tracked files or the ledger and identifies the paths to commit or discard. If a later step fails, the command prints the partial result and exits 1 with the error on stderr.
 
 ---
 
@@ -265,7 +270,7 @@ Use `fab batch archive --quiet --yes` to archive all eligible changes non-intera
 - Running with both `--dry-run` and `--yes` exits `1` with `ERROR: --dry-run and --yes are mutually exclusive`.
 - An empty archivable set exits 0 before the prompt or TTY check.
 - With a nonempty set, archive-all prompts on a TTY with a default of No. If archive-all would prompt on non-TTY stdin, it refuses and asks callers to pass `--yes`. `--dry-run` lists the set without prompting.
-- Explicitly named targets skip the prompt and TTY check. If none resolves to an active or archived change, the command exits 1.
+- Explicitly named targets skip the prompt and TTY check. If none resolves to an active or archived change, the command exits 1. A per-change data-loss guard refusal is reported as a skip while the batch continues.
 
 See `fab batch <sub> --help` for flags.
 

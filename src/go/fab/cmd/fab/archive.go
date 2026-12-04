@@ -7,6 +7,7 @@ import (
 	archivePkg "github.com/sahil87/fab-kit/src/go/fab/internal/archive"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/resolve"
 	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
 )
 
 // reportFlagUsage is shared by `fab change archive` and `fab change restore`.
@@ -14,7 +15,7 @@ const reportFlagUsage = "Print a human-readable report instead of YAML"
 
 func changeArchiveCmd() *cobra.Command {
 	var description string
-	var report bool
+	var report, migrateLegacy bool
 
 	// render picks the output form. complete is false on the partial-failure
 	// path, where the human report must not claim completion; the YAML form
@@ -27,36 +28,47 @@ func changeArchiveCmd() *cobra.Command {
 	}
 
 	cmd := &cobra.Command{
-		Use:   "archive <change>",
-		Short: "Archive a change",
-		Args:  cobra.ExactArgs(1),
+		Use:   "archive <change> | archive --migrate-legacy",
+		Short: "Stage a change folder deletion and record it in the archive ledger",
+		Long: "Stage a change folder deletion and record it in the archive ledger. " +
+			"Archive refuses folders with untracked files or local changes outside .status.yaml. " +
+			"Use --migrate-legacy without a change to convert the legacy archive tree.",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if migrateLegacy {
+				if cmd.Flags().Changed("description") {
+					return fmt.Errorf("--description cannot be used with --migrate-legacy")
+				}
+				return cobra.NoArgs(cmd, args)
+			}
+			return cobra.ExactArgs(1)(cmd, args)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			fabRoot, err := resolve.FabRoot()
 			if err != nil {
 				return err
 			}
+			if migrateLegacy {
+				return runLegacyMigration(cmd, fabRoot, report)
+			}
 			result, err := archivePkg.ArchiveWithBacklog(fabRoot, args[0], description)
 			if err != nil {
 				if errors.Is(err, archivePkg.ErrAlreadyArchived) {
-					fmt.Printf("already archived: %s\n", args[0])
+					fmt.Fprintln(cmd.OutOrStdout(), err)
 					return nil
 				}
-				// A non-nil result means the archive move succeeded but a
-				// post-archive step (index update or backlog mark) failed.
-				// Emit the report so the success is visible, then surface
-				// the failure as the command error.
 				if result != nil {
-					fmt.Println(render(result, false))
+					fmt.Fprintln(cmd.OutOrStdout(), render(result, false))
 				}
 				return err
 			}
-			fmt.Println(render(result, true))
+			fmt.Fprintln(cmd.OutOrStdout(), render(result, true))
 			return nil
 		},
 	}
 
-	cmd.Flags().StringVar(&description, "description", "", "Description for archive index (optional; defaults to intake title)")
+	cmd.Flags().StringVar(&description, "description", "", "Title for the archive ledger (optional; defaults to intake title)")
 	cmd.Flags().BoolVar(&report, "report", false, reportFlagUsage)
+	cmd.Flags().BoolVar(&migrateLegacy, "migrate-legacy", false, "Convert the legacy archive tree to the ledger and stage clean folder deletions")
 
 	return cmd
 }
@@ -75,7 +87,8 @@ func changeRestoreCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "restore <change>",
-		Short: "Restore an archived change",
+		Short: "Restore an archived change from Git history and stage it",
+		Long:  "Restore an archived change from Git history (or HEAD for a staged deletion), and stage the folder and ledger update.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			fabRoot, err := resolve.FabRoot()
@@ -84,16 +97,12 @@ func changeRestoreCmd() *cobra.Command {
 			}
 			result, err := archivePkg.Restore(fabRoot, args[0], doSwitch)
 			if err != nil {
-				// A non-nil result means the restore move succeeded but the
-				// index update failed. Emit the report so the partial
-				// success is visible, then surface the index failure as the
-				// command error.
 				if result != nil {
-					fmt.Println(render(result, false))
+					fmt.Fprintln(cmd.OutOrStdout(), render(result, false))
 				}
 				return err
 			}
-			fmt.Println(render(result, true))
+			fmt.Fprintln(cmd.OutOrStdout(), render(result, true))
 			return nil
 		},
 	}
@@ -119,9 +128,25 @@ func changeArchiveListCmd() *cobra.Command {
 				return err
 			}
 			for _, r := range results {
-				fmt.Println(r)
+				fmt.Fprintln(cmd.OutOrStdout(), r)
 			}
 			return nil
 		},
 	}
+}
+
+func runLegacyMigration(cmd *cobra.Command, fabRoot string, report bool) error {
+	result, err := archivePkg.MigrateLegacy(fabRoot)
+	if result == nil {
+		return err
+	}
+	if report || result.Absent {
+		fmt.Fprintln(cmd.OutOrStdout(), archivePkg.FormatMigrationReport(result))
+		return err
+	}
+	out, marshalErr := yaml.Marshal(result)
+	if marshalErr == nil {
+		fmt.Fprint(cmd.OutOrStdout(), string(out))
+	}
+	return errors.Join(err, marshalErr)
 }

@@ -15,7 +15,6 @@ flowchart TD
     R -->|"document learnings"| H[hydrate]
     H -->|"commit & push"| SH[ship]
     SH -.->|"process feedback (manual)"| RP[review-pr]
-    RP -->|"close"| AR[archive]
 
     %% Rework
     R -.->|"fix issues"| A
@@ -28,14 +27,13 @@ flowchart TD
     style H fill:#fff3e0,stroke:#FF9800
     style SH fill:#e8f5e9,stroke:#4CAF50
     style RP fill:#e8f5e9,stroke:#4CAF50
-    style AR fill:#f0f0f0,stroke:#999
 ```
 
 ---
 
 ## 2. The Same Flow, With Fab
 
-Each transition is now a `/fab-*` command. `/fab-ff` fast-forwards from intake through hydrate; `/fab-fff` fast-forwards further through ship (the terminal stage of the automatic pipeline). `/fab-archive` is a separate housekeeping step after the pipeline completes. `/fab-adopt` is the **alternate entry point** for work that bypassed the pipeline: a branch authored without fab (with an OPEN or not-yet-created PR) enters *late* — intake is reconstructed from the diff, **apply is `skipped`**, and review (diff-only) → hydrate → ship run for real. `/fab-issue` is an optional side step — it links the change to a Linear issue (find-or-create) any time before ship so `/git-pr` renders the issue ID into the PR title; `/fab-fff` runs it automatically as its pre-ship Step 3.5.
+Each transition is now a `/fab-*` command. `/fab-ff` fast-forwards from intake through hydrate; `/fab-fff` fast-forwards further through ship (the terminal stage of the automatic pipeline). `/fab-adopt` is the **alternate entry point** for work that bypassed the pipeline: a branch authored without fab (with an OPEN or not-yet-created PR) enters *late* — intake is reconstructed from the diff, **apply is `skipped`**, and review (diff-only) → hydrate → ship run for real. `/fab-issue` is an optional side step — it links the change to a Linear issue (find-or-create) any time before ship so `/git-pr` renders the issue ID into the PR title; `/fab-fff` runs it automatically as its pre-ship Step 3.5.
 
 ```mermaid
 flowchart TD
@@ -50,10 +48,6 @@ flowchart TD
     %% Optional Linear linking (any time before ship; automatic in /fab-fff Step 3.5)
     H -.->|"/fab-issue
     (optional — find-or-create Linear issue)"| SH
-
-    %% Post-pipeline housekeeping
-    SH -->|"/fab-archive"| AR[archive]
-    RP -->|"/fab-archive"| AR
 
     %% Shortcuts
     B -->|"/fab-ff
@@ -86,8 +80,10 @@ flowchart TD
     style H fill:#fff3e0,stroke:#FF9800
     style SH fill:#e8f5e9,stroke:#4CAF50
     style RP fill:#e8f5e9,stroke:#4CAF50
-    style AR fill:#f0f0f0,stroke:#999
 ```
+
+After merging the PR, `/fab-archive` is optional housekeeping. It stages the
+folder deletion and records the change in the archive ledger.
 
 ---
 
@@ -116,8 +112,8 @@ stateDiagram-v2
 
     hydrate --> ship: /git-pr
     ship --> review_pr: /git-pr-review (manual)
-    ship --> [*]: /fab-archive
-    review_pr --> [*]: /fab-archive
+    ship --> [*]
+    review_pr --> [*]
 
     state "review-pr" as review_pr
 

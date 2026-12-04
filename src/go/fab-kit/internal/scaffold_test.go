@@ -600,6 +600,10 @@ func TestScaffoldDirectories_FreshProject(t *testing.T) {
 		t.Fatalf("scaffoldDirectories failed: %v", err)
 	}
 
+	if _, err := os.Stat(filepath.Join(fabDir, "changes", "archive")); !os.IsNotExist(err) {
+		t.Errorf("fresh project should have no legacy archive directory: %v", err)
+	}
+
 	got, err := os.ReadFile(filepath.Join(fabDir, ".kit-migration-version"))
 	if err != nil {
 		t.Fatalf("expected .kit-migration-version to be created: %v", err)

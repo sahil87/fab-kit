@@ -96,7 +96,7 @@ func runDispatchClean(cmd *cobra.Command, changeArg string, orphans bool) error 
 }
 
 // isOrphanedID reports whether the change ID no longer resolves to a
-// non-archived change. resolve.ToFolder scans fab/changes/ (excluding archive/),
+// non-archived change. resolve.ToFolder scans active change folders,
 // so any resolution failure — not-found (archived/deleted) or ambiguous — makes
 // the dir orphaned. A dir whose ID still resolves to an active change is kept.
 func isOrphanedID(fabRoot, id string) bool {

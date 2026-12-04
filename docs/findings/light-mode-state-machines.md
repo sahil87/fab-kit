@@ -209,7 +209,7 @@ Rework risk is a clean gradient over plan size — task count is the signal, cha
 
 The ≤5 cut: 210 light-eligible at plan time; **195 (21% of all) finish with zero rework**, 137
 with recorded PRs. Analysis script: session scratchpad `loom_light_analysis.py` over
-`fab/changes/archive/**/.status.yaml` + `.history.jsonl` review-failed events.
+the legacy archive's `.status.yaml` files and review-failed events from `.history.jsonl`.
 
 ## Adjacent optimizations (independently adoptable)
 

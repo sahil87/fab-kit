@@ -12,19 +12,13 @@ func TestAllChangeNames(t *testing.T) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "260401-ab12-add-feature"), 0o755)
 	os.MkdirAll(filepath.Join(dir, "260401-cd34-fix-bug"), 0o755)
-	os.MkdirAll(filepath.Join(dir, "archive"), 0o755)
+	os.MkdirAll(filepath.Join(dir, "miscellaneous"), 0o755)
 
 	names := allChangeNames(dir)
 	if len(names) != 2 {
 		t.Fatalf("expected 2 changes, got %d", len(names))
 	}
 
-	// Should not include "archive"
-	for _, name := range names {
-		if name == "archive" {
-			t.Error("archive should be excluded")
-		}
-	}
 }
 
 func TestAllChangeNames_EmptyDir(t *testing.T) {
@@ -134,7 +128,7 @@ func TestRunBatchSwitch_UnresolvableWarnsAndSkips(t *testing.T) {
 func TestListChanges(t *testing.T) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "260401-ab12-add-feature"), 0o755)
-	os.MkdirAll(filepath.Join(dir, "archive"), 0o755)
+	os.MkdirAll(filepath.Join(dir, "miscellaneous"), 0o755)
 
 	var buf bytes.Buffer
 	listChanges(&buf, dir)
@@ -143,8 +137,8 @@ func TestListChanges(t *testing.T) {
 	if !bytes.Contains([]byte(output), []byte("260401-ab12-add-feature")) {
 		t.Error("expected change name in output")
 	}
-	if bytes.Contains([]byte(output), []byte("archive")) && !bytes.Contains([]byte(output), []byte("Available changes")) {
-		t.Error("archive should not appear in list")
+	if strings.Contains(output, "miscellaneous") {
+		t.Error("an unrelated directory should not appear in the list")
 	}
 }
 

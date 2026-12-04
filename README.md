@@ -253,10 +253,11 @@ Then type the commands below in the agent's prompt. Each command runs one pipeli
 /git-pr
 # Review-PR - triage and fix PR review comments
 /git-pr-review
-
-# Archive - move the change folder out of active changes
-/fab-archive
 ```
+
+After merging the PR, `/fab-archive` is optional housekeeping. It stages the
+change folder deletion and records the change in `fab/changes/archive.jsonl`.
+Restore mode recovers archived files from Git history.
 
 At any point, run `/fab-status` to see where you are.
 
@@ -285,7 +286,7 @@ Run `fab doctor` to check all prerequisites (git, yq, direnv hook, etc.) and dia
 - **After cloning a repo that uses Fab Kit** - run `fab sync` once. Fab's deployed skill copies in `.agents/skills/` (always), `.claude/skills/` (when `claude` is available), and the other agent targets are ignored via a generated per-target `.gitignore`, so each developer needs to deploy them locally. The same sync removes stale fab-generated `fab-operator` pointers from user-level skill directories.
 - **A stage fails mid-way** - run `/fab-continue` to resume from the last checkpoint. All stage artifacts are persisted, so no progress is lost.
 - **AI produces bad code** - the review sub-agent catches it. `/fab-ff` and `/fab-fff` auto-loop between apply and review (up to 3 cycles) before escalating to you.
-- **Abandon a change** - delete the change folder, or run `/fab-archive` to move it to the archive.
+- **Abandon a change** - delete the change folder and deactivate it with `/fab-switch --none` if it was active.
 - **You built something without Fab and opened a PR** - run `/fab-adopt` on the branch to bring it into the pipeline mid-flight. It reconstructs the intake and plan from the diff, runs review and hydrate (so `docs/memory/` stays the source of truth), and syncs the PR's `## Meta` block — only `apply` is marked skipped, since the code already exists.
 
 ## Why Fab Kit
@@ -432,7 +433,7 @@ Grades aggregate into a **confidence score** that gates `/fab-ff`. If ambiguity 
 | `/fab-fff` | Fast-forward further through ship + PR review — same gates as ff |
 | `/fab-clarify` | Refine the current artifact — resolve gaps without advancing |
 | `/fab-adopt` | Adopt an off-pipeline change — reconstruct intake + plan from an open PR's branch diff, then run review, hydrate, and PR decoration retroactively |
-| `/fab-archive` | Archive a completed change (or restore an archived one) |
+| `/fab-archive` | Optional post-merge housekeeping. Stage a completed change's deletion or restore its files from Git. |
 | `/fab-proceed` | Context-aware entry point — detects state, runs setup steps, then delegates to `/fab-fff` |
 
 ### Setup & Status

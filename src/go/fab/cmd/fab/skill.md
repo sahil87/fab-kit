@@ -31,8 +31,8 @@ shape; this tells you *which* command to reach for and how the pieces compose.
 
 One line per capability, keyed to its command:
 
-- **Change lifecycle** — `fab change {new,switch,rename,list,archive,restore,…}` creates and
-  moves changes; `fab preflight [<change>]` validates init and resolves the active change to
+- **Change lifecycle** — `fab change {new,switch,rename,list,archive,restore,…}` manages active changes and
+  the archive ledger. `fab preflight [<change>]` validates init and resolves the active change to
   a YAML state block (id, stage, progress, plan, confidence).
 - **State machine** — `fab status {finish,advance,start,reset,skip,fail,refresh,set-*,…}`
   drives `.status.yaml`; its read-only queries (`progress-map`, `confidence`, `plan`, …)
@@ -62,7 +62,7 @@ One line per capability, keyed to its command:
   roots (default `docs/memory`); FKF logs are opt-in. Accepted README landings preserve prose
   outside generated blocks. Advisories: 5/kind; JSON `warnings_total` counts before sampling.
   `memory-index` is a deprecated memory-only alias (stderr notice).
-- **Batch** — `fab batch {new,switch,archive}` fans changes out across worktree tmux tabs.
+- **Batch** — `fab batch {new,switch}` fans changes out across worktree tmux tabs. `fab batch archive` stages completed change deletions.
 - **Workspace lifecycle** — `fab {init,sync,upgrade-repo,update,doctor,migrations-status}`
   (these route to the `fab-kit` binary — see Gotchas).
 - **Introspection** — `fab kit-path`, `fab impact <base> <head>`, `fab fab-help`,
@@ -89,7 +89,8 @@ fab is one member of the [shll toolkit](https://shll.ai) and composes with its s
 
 Typical flow: `/fab-new <desc>` → `/fab-continue` (repeat per stage) or `/fab-fff` (run
 unattended through `ship`, gated on the single intake confidence gate; `review-pr` is then
-entered manually via `/git-pr-review`).
+entered manually via `/git-pr-review`). After merge, `/fab-archive` is optional housekeeping. It stages
+the change folder deletion and records it in the archive ledger.
 
 ## Output & exit-code contracts
 

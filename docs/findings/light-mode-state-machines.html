@@ -709,8 +709,8 @@ flowchart LR
     9–12, 29% at 13+. The &le;5 cut leaves 210 changes light-eligible at plan time; 195 (21% of all)
     finish with zero rework, 137 of them with recorded PRs. Only ~7% of light runs would see any
     rework at all — handled inline, bounded by the same cycle budget as full. Analysis:
-    <code>loom_light_analysis.py</code> over <code>fab/changes/archive/**/.status.yaml</code> +
-    <code>.history.jsonl</code> review-failed events.
+    <code>loom_light_analysis.py</code> over the legacy archive's <code>.status.yaml</code> files and review-failed
+    events from <code>.history.jsonl</code>.
   </div>
 
   <div class="callout animate" style="--i:19">

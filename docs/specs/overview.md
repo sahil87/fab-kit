@@ -97,14 +97,14 @@ For detailed visual maps of how commands connect — including shortcuts, rework
 | `/fab-adopt` | Adopt a completed off-pipeline change (OPEN/not-yet-created PR) — reconstruct intake + plan from the diff, run review (diff-only) → hydrate → ship with apply `skipped` | Reconstructed intake + thin plan; pipeline entered late |
 | `/git-pr` | Ship — commit, push, create draft PR | Draft PR, `ship` done |
 | `/git-pr-review` | Manually process PR review comments (fix/defer/skip + replies; clean no-op when no reviews) | Fix commits + replies, `review-pr` done |
-| `/fab-archive` | Archive completed change | Folder moved to archive/ |
+| `/fab-archive` | Optional post-merge housekeeping | Folder deletion and ledger entry staged |
 | `/fab-switch` | Change active change | Updated pointer file |
 | `/fab-status` | Check progress | Status display |
 | `/fab-discuss` | Prime agent with project context for discussion | — (read-only) |
 | `/fab-incognito` | Prime agent with fab process knowledge for a redesign discussion, skipping memory/specs | — (read-only) |
 | `fab batch new` | Create changes from backlog items | Worktree + tmux tab per item |
 | `fab batch switch` | Switch to existing changes | Worktree + tmux tab per change |
-| `fab batch archive` | Archive completed changes | Folder(s) moved to archive/, backlog marked |
+| `fab batch archive` | Archive completed changes in a batch | Folder deletions and ledger entries staged, backlog marked |
 
 ---
 
@@ -138,11 +138,10 @@ For detailed visual maps of how commands connect — including shortcuts, rework
 # 7. Process PR feedback
 /git-pr-review
 # → Triages review comments, applies fixes, posts replies
-
-# 8. Archive
-/fab-archive
-# → Moves change folder to archive/
 ```
+
+After the PR merges, `/fab-archive` is optional housekeeping. It stages the
+change folder deletion and records the change in `fab/changes/archive.jsonl`.
 
 ### Fast Track (small changes)
 ```bash

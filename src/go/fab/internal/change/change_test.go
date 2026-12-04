@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/kitpath"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/resolve"
 	sf "github.com/sahil87/fab-kit/src/go/fab/internal/statusfile"
 )
 
@@ -908,7 +909,7 @@ func TestSetActivePointer_FreshCreate(t *testing.T) {
 	fabRoot := setupChangeFixture(t)
 	repoRoot := filepath.Dir(fabRoot)
 
-	if err := setActivePointer(repoRoot, "fab/changes/260310-abcd-my-change/.status.yaml"); err != nil {
+	if err := resolve.SetActivePointer(repoRoot, "fab/changes/260310-abcd-my-change/.status.yaml"); err != nil {
 		t.Fatalf("setActivePointer failed: %v", err)
 	}
 	target, err := os.Readlink(filepath.Join(repoRoot, ".fab-status.yaml"))

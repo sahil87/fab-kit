@@ -4,7 +4,7 @@
 // then replaces the target in one step. It mirrors the statusfile.Save
 // pattern; statusfile.Save keeps its own inline variant because it carries a
 // deliberately different fsync posture (mz4q F03) — this always-fsync helper
-// serves cold-path writers like the archive index and the operator state
+// serves cold-path writers like the archive ledger and the operator state
 // file where durability is wanted and the path is not hot.
 package atomicfile
 

@@ -1,0 +1,7 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-04T18:16:12Z"}
+{"args":"Archive deletes change folders from HEAD into a JSONL ledger, plus drop residual archive nudges","cmd":"fab-new","event":"command","ts":"2026-12-04T18:16:12Z"}
+{"delta":"+0.0","event":"confidence","score":4.3,"trigger":"calc-score","ts":"2026-12-04T18:17:52Z"}
+{"delta":"+0.0","event":"confidence","score":4.3,"trigger":"calc-score","ts":"2026-12-04T18:17:59Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-04T18:36:15Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T18:38:10Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T18:58:31Z"}

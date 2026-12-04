@@ -55,7 +55,11 @@ func GatherRoot(repo, fabRoot string, cfg config.DocsIndexRoot, rebuild bool) ([
 	}
 	w := docWalk{repo: repo, root: filepath.Join(repo, filepath.FromSlash(cfg.Path)), cfg: cfg}
 	if cfg.Log {
-		w.reg = gatherChangeRegistry(fabRoot)
+		reg, err := gatherChangeRegistry(fabRoot)
+		if err != nil {
+			return nil, nil, err
+		}
+		w.reg = reg
 	}
 	tree, err := w.walk(w.root, false, 0)
 	if err != nil {

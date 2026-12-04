@@ -133,14 +133,14 @@ func changeListCmd() *cobra.Command {
 				return err
 			}
 			for _, r := range results {
-				fmt.Println(r)
+				fmt.Fprintln(cmd.OutOrStdout(), r)
 			}
 			return nil
 		},
 	}
 
-	cmd.Flags().BoolVar(&archive, "archive", false, "List archived changes")
-	cmd.Flags().BoolVar(&showStats, "show-stats", false, "Append true_impact net column")
+	cmd.Flags().BoolVar(&archive, "archive", false, "List archived change names from the ledger")
+	cmd.Flags().BoolVar(&showStats, "show-stats", false, "Append true_impact net column for active changes")
 
 	return cmd
 }

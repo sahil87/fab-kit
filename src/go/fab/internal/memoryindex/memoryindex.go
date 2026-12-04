@@ -15,6 +15,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/sahil87/fab-kit/src/go/fab/internal/archive"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/frontmatter"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/lines"
@@ -369,7 +370,11 @@ func RenderDomain(d DomainData) string {
 // Gather is the memory-shaped compatibility API over the root-aware walker.
 func Gather(repoRoot string) (RootData, []DomainData, []Warning, error) {
 	cfg := config.DefaultDocsIndexRoots()[0]
-	w := docWalk{repo: repoRoot, root: filepath.Join(repoRoot, "docs", "memory"), cfg: cfg, reg: gatherChangeRegistry(filepath.Join(repoRoot, "fab"))}
+	reg, err := gatherChangeRegistry(filepath.Join(repoRoot, "fab"))
+	if err != nil {
+		return RootData{}, nil, nil, err
+	}
+	w := docWalk{repo: repoRoot, root: filepath.Join(repoRoot, "docs", "memory"), cfg: cfg, reg: reg}
 	tree, err := w.walk(w.root, false, 0)
 	if err != nil {
 		return RootData{}, nil, nil, fmt.Errorf("docs/memory not found under %s: %w", repoRoot, err)
@@ -552,41 +557,46 @@ type changeMeta struct {
 	Summary string
 }
 
-// gatherChangeRegistry enumerates every change under fab/changes/* and
-// fab/changes/archive/** to build the canonical {id → changeMeta} map the log
-// generator joins commits against. The change owns its own identity (the folder
-// IS the registry — FKF/intake assumption #12), so this is authoritative. Each
-// change's `.status.yaml` summary: is read here (the C-lite "what"). A missing
-// fab/changes dir yields an empty (non-nil) registry — the log then degrades to
-// id-less / slug-less entries rather than erroring.
-func gatherChangeRegistry(fabRoot string) map[string]changeMeta {
+// gatherChangeRegistry joins active status files and archived ledger records to
+// the change IDs used by the log generator.
+func gatherChangeRegistry(fabRoot string) (map[string]changeMeta, error) {
 	reg := map[string]changeMeta{}
 	if fabRoot == "" {
-		return reg
+		return reg, nil
+	}
+	records, err := archive.ReadLedger(fabRoot)
+	if err != nil {
+		return nil, err
 	}
 	changesDir := filepath.Join(fabRoot, "changes")
-
-	// Active changes: direct children of fab/changes/ (skip the archive dir).
 	if entries, err := os.ReadDir(changesDir); err == nil {
 		for _, e := range entries {
-			if e.IsDir() && e.Name() != "archive" {
+			if e.IsDir() {
 				registerChange(reg, changesDir, e.Name())
 			}
 		}
 	}
-	// Archived changes: fab/changes/archive/{YYYY}/{MM}/{folder} (walk for any
-	// folder holding a .status.yaml, so the bucketing layout is not hard-coded).
-	archiveDir := filepath.Join(changesDir, "archive")
-	_ = filepath.Walk(archiveDir, func(p string, info os.FileInfo, err error) error {
-		if err != nil || !info.IsDir() {
+	for _, record := range records {
+		if id, slug := extractIDSlug(record.Name); id != "" {
+			reg[id] = changeMeta{Folder: record.Name, Slug: slug, Summary: record.Summary}
+		}
+	}
+	// Preserve summaries from projects that have yet to migrate the legacy tree.
+	_ = filepath.WalkDir(filepath.Join(changesDir, "archive"), func(p string, entry os.DirEntry, err error) error {
+		if err != nil || !entry.IsDir() {
 			return nil
 		}
-		if _, statErr := os.Stat(filepath.Join(p, ".status.yaml")); statErr == nil {
-			registerChange(reg, filepath.Dir(p), filepath.Base(p))
+		id, _ := extractIDSlug(entry.Name())
+		if _, exists := reg[id]; id == "" || exists {
+			return nil
+		}
+		if _, err := os.Stat(filepath.Join(p, ".status.yaml")); err == nil {
+			registerChange(reg, filepath.Dir(p), entry.Name())
+			return filepath.SkipDir
 		}
 		return nil
 	})
-	return reg
+	return reg, nil
 }
 
 // registerChange adds one folder (under parentDir) to the registry, keyed by its
