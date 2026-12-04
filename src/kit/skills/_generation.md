@@ -22,7 +22,7 @@ At apply entry, generate requirements, tasks, and acceptance in one pass before 
 
 | Entry | Required format |
 |-------|-----------------|
-| Task | `- [ ] T{NNN} [{markers}] {description with file paths} <!-- R# -->` |
+| Task | `- [ ] T{NNN} [{markers}] {description with exact file paths} <!-- R# -->` |
 | Acceptance | `- [ ] A-{NNN} R#: {declarative outcome}` |
 
 1. Read the template from `$(fab kit-path)/templates/plan.md`
@@ -63,8 +63,9 @@ At apply entry, generate requirements, tasks, and acceptance in one pass before 
      - Deprecated requirements → **Removal Verification** items
      - Key scenarios from `## Requirements` → **Scenario Coverage** items
      - Edge cases identified in `## Requirements` → **Edge Cases & Error Handling** items
-     - **Code Quality** always checks pattern consistency and unnecessary duplication. Add one item
-       per applicable principle and anti-pattern when `fab/project/code-quality.md` exists.
+     - **Code Quality** always checks pattern consistency and unnecessary duplication. When
+       `fab/project/code-quality.md` exists, add one item per applicable rule in `## Principles`
+       and `## Anti-Patterns`.
      - Security-relevant changes → **Security** items (only if applicable)
      - Additional categories from `fab/project/config.yaml` `checklist.extra_categories` (if
        any)

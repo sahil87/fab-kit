@@ -140,9 +140,9 @@ For the pipeline handoff, see § fab-fff Terminal Delegation.
 
 Run immediately before § Create-Intake Dispatch for create-new rows only.
 
-Read and apply `fab-new.md` § Step -1: Micro-Change Backstop to the described change.
+Evaluate the described change using only the micro-change criteria and tie-breaker in `fab-new.md` § Step -1: Micro-Change Backstop.
 
-- **Suppressed** when the conversation already carries an explicit user go-ahead (e.g., "use fab anyway", or the user explicitly asked to run the pipeline for this work) — see § Arguments.
+- **Suppressed** when the conversation already carries an explicit user go-ahead, such as "use fab anyway" or a request to run the pipeline for this work.
 - **Triggered** (all three criteria hold, no go-ahead): STOP with exactly:
 
   ```

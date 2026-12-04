@@ -4,3 +4,11 @@
 {"cmd":"fab-fff","event":"command","ts":"2026-12-04T15:54:04Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T15:55:38Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T16:08:53Z"}
+{"event":"review","result":"failed","ts":"2026-12-04T16:16:38Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T16:16:38Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T16:21:47Z"}
+{"event":"review","result":"failed","ts":"2026-12-04T16:23:39Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T16:23:39Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T16:25:28Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-04T16:26:37Z"}
+{"event":"review","result":"passed","ts":"2026-12-04T16:26:37Z"}

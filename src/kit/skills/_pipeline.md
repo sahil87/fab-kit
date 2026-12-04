@@ -174,7 +174,7 @@ If capture fails, surface the error and stop before dispatching. Keep the OIDs i
 
 1. Check `status` first. Handle `status: failure` per `_dispatch.md` § Dispatch-Prompt Obligations (obligation 1).
 2. For a successful result, check that each `must_fix` string starts with `basis: {basis} — ` using an exact label allowed by `_review.md` § Findings & Verdict for the current mode. Move any entry that fails this check to `should_fix`. Append unrecorded downgrades to `plan.md` when present, following `_review.md` § Deferred Findings. Deduplicate by finding content and preserve any earlier entry for the same finding.
-3. Apply `_review.md` § Findings & Verdict to the adjusted findings. Use those findings and the resulting verdict for triage and output.
+3. Apply the verdict rule in `_review.md` § Findings & Verdict to the adjusted findings. Use those findings and the resulting verdict for triage and output.
 
 #### Auto-Rework Loop (up to `{max_cycles}` cycles)
 

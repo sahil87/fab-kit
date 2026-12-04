@@ -209,55 +209,73 @@ Memory content updates are hydrate's job, not apply's.
 
 ### Functional Completeness
 
-- [ ] A-001 R1: No rule from the in-scope files is lost — every removed sentence is either a duplicate whose owner still states it, narration/rationale with no operative content, or listed under "Kept (uncertain)"
-- [ ] A-002 R2: `git diff --stat` touches only the in-scope skill files, `src/kit/templates/memory.md`, sibling-sweep fixes in `docs/`, and this change's folder
-- [ ] A-003 R4: `## Notes` lists before/after bytes for all 11 in-scope files
-- [ ] A-004 R5: `templates/memory.md` states every FKF writer rule; `fab-continue.md` Hydrate Behavior points at it and states the ≤500/change-id-free rule at most once
-- [ ] A-005 R6: `_review.md` has no "restated here"/sequencer-owner framing for pass/fail or triage; `_pipeline.md` and `fab-continue.md` point at it instead of restating
-- [ ] A-006 R7: "does not emit" (change_type reason) appears only in `_dispatch.md` among in-scope files
-- [ ] A-007 R8: `fab-continue.md` has no "Path A"/"Paths B/C/D"; the dispatch posture is stated once in Normal Flow Step 1; the legacy reset string appears once
-- [ ] A-008 R9: `_preamble.md` Confidence Scoring is a pointer; "Section 2 above" is fixed; Worktree Directory and the Not-allowed line are gone
-- [ ] A-009 R10: `_pipeline.md` has no "v1 is skill-prose", "today's bracket verbatim", "exactly as before"; § Stop points at fab-continue's rework menu
-- [ ] A-010 R11: `fab-ff.md`/`fab-fff.md` carry no bracket recap rows and stay in parity; fab-proceed/fab-adopt/_generation Brief items handled or recorded as already done
+- [x] A-001 R1: No rule from the in-scope files is lost — every removed sentence is either a duplicate whose owner still states it, narration/rationale with no operative content, or listed under "Kept (uncertain)"
+  - Rework restored per-task test writing and its default strategy, the scope of hydrate cleanup, the prompt-supplied review format, and the rule for deriving context exceptions. The micro-change path keeps its local zero-prompt decision.
+- [x] A-002 R2: `git diff --stat` touches only the in-scope skill files, `src/kit/templates/memory.md`, sibling-sweep fixes in `docs/`, and this change's folder
+  - Compared the current snapshot with the merge base. It contains the 11 in-scope kit files, three memory reference updates, and this change folder.
+- [x] A-003 R4: `## Notes` lists before/after bytes for all 11 in-scope files
+  - Verified all 11 byte counts against the merge base and the current worktree. The totals are 182,901 bytes before and 128,311 after.
+- [x] A-004 R5: `templates/memory.md` states every FKF writer rule; `fab-continue.md` Hydrate Behavior points at it and states the ≤500/change-id-free rule at most once
+  - Hydrate step 4 reads the memory template. Step 5 applies its body rules to this run’s writes and checks each touched description before regenerating the index.
+- [x] A-005 R6: `_review.md` has no "restated here"/sequencer-owner framing for pass/fail or triage; `_pipeline.md` and `fab-continue.md` point at it instead of restating
+  - The worker and sequencer both use Findings & Verdict. The pipeline and manual Verdict sections point there.
+- [x] A-006 R7: "does not emit" (change_type reason) appears only in `_dispatch.md` among in-scope files
+  - The only matching reason clause is in _dispatch.md, Stage Dispatch Procedure item 5.
+- [x] A-007 R8: `fab-continue.md` has no "Path A"/"Paths B/C/D"; the dispatch posture is stated once in Normal Flow Step 1; the legacy reset string appears once
+  - Normal Flow Step 1 holds the block contract. The old path labels have zero matches and the reset error has one.
+- [x] A-008 R9: `_preamble.md` Confidence Scoring is a pointer; "Section 2 above" is fixed; Worktree Directory and the Not-allowed line are gone
+  - Confidence Scoring now points to the CLI reference for the gate. The Gate row in that reference supplies the threshold.
+- [x] A-009 R10: `_pipeline.md` has no "v1 is skill-prose", "today's bracket verbatim", "exactly as before"; § Stop points at fab-continue's rework menu
+  - The narration is gone, the intake-missing message appears once, and Stop points to the manual Verdict menu.
+- [x] A-010 R11: `fab-ff.md`/`fab-fff.md` carry no bracket recap rows and stay in parity; fab-proceed/fab-adopt/_generation Brief items handled or recorded as already done
+  - Both wrappers bind the same shared bracket with their own terminal stages. The per-file cuts and prior work are accounted for.
 
 ### Behavioral Correctness
 
-- [ ] A-011 R1: P1/P2 semantics (review continuation, hydrate in apply worker, deferred reaps, shared-pane rule, fallback rule) read identically in meaning after the sweep
-- [ ] A-012 R3: `git-pr.md` step numbers cited from `_pipeline.md` § PR Boundary Procedure still exist
+- [x] A-011 R1: P1/P2 semantics (review continuation, hydrate in apply worker, deferred reaps, shared-pane rule, fallback rule) read identically in meaning after the sweep
+  - Traced initial review, re-review, and hydrate through native and pane continuation, fresh fallback, shared-pane protection, and deferred reaps.
+- [x] A-012 R3: `git-pr.md` step numbers cited from `_pipeline.md` § PR Boundary Procedure still exist
+  - Verified git-pr Steps 0, 0b, 1, 2, 3a, 3a-bis, 3a-ter, 3b, and 3c against the boundary procedure.
 
 ### Scenario Coverage
 
-- [ ] A-013 R1: Every `§ X` pointer added by this change resolves to an existing section that states the claim
-- [ ] A-014 R3: `go test ./src/go/fab-kit/cmd/fab/ ./src/go/fab/cmd/fab/` passes
+- [x] A-013 R1: Every `§ X` pointer added by this change resolves to an existing section that states the claim
+  - The new micro-change pointer selects only the criteria and tie-breaker in fab-new Step -1. The go-ahead stays local. Verified the scoring, caller-format, and verdict pointers against their targets.
+- [x] A-014 R3: `go test ./src/go/fab-kit/cmd/fab/ ./src/go/fab/cmd/fab/` passes
+  - Reran both specified Go packages with -count=1 using a temporary external go.work. Both passed.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-015 R12: No spec or memory file (excluding logs) cites a label/section this change removed
-- [ ] A-016 R3: No new `src/go/`, `docs/memory/`, `docs/specs/`, `docs/site/` citation in `src/kit/**`
+- [x] A-015 R12: No spec or memory file (excluding logs) cites a label/section this change removed
+  - The three updated memory files point to the current scoring section, wrapper bindings, and inline error paths. The retired references have been removed.
+- [x] A-016 R3: No new `src/go/`, `docs/memory/`, `docs/specs/`, `docs/site/` citation in `src/kit/**`
+  - Inspected added kit lines and ran the portability guards. The docs/memory/ reference in Hydrate Behavior identifies the host project's memory directory.
 
 ### Code Quality
 
-- [ ] A-017 Pattern consistency: edited prose follows the surrounding skill style (pointer form `{file} § {section}`, owner-or-pointer)
-- [ ] A-018 No unnecessary duplication: no rule is both stated and pointed at in the same file (code-quality.md § Anti-Patterns "Stating an owned rule AND pointing at its owner")
-- [ ] A-019 Sibling sweeps: fab-ff ↔ fab-fff twins and aggregate specs swept per code-quality.md § Sibling Sweeps
+- [x] A-017 Pattern consistency: edited prose follows the surrounding skill style (pointer form `{file} § {section}`, owner-or-pointer)
+  - Hydrate step 5 refers to the body rules in the template identified in step 4. It retains the scope and timing of the self-check.
+- [x] A-018 No unnecessary duplication: no rule is both stated and pointed at in the same file (code-quality.md § Anti-Patterns "Stating an owned rule AND pointing at its owner")
+  - The memory template states the heading rule at line 35. The self-check at fab-continue.md:163 now refers to that template without repeating the rule.
+- [x] A-019 Sibling sweeps: fab-ff ↔ fab-fff twins and aggregate specs swept per code-quality.md § Sibling Sweeps
+  - Verified both wrapper bindings against the revised execution and planning memory. The sweep across the named aggregate specs and current memory found no remaining reference to the removed sections.
 
 ## Notes
 
 | File under `src/kit/` | Before (bytes) | After (bytes) | Main changes |
 |---|---:|---:|---|
-| `skills/_preamble.md` | 20,903 | 14,222 | Shortened context, scoring, and output conventions. Removed worktree naming. |
+| `skills/_preamble.md` | 20,903 | 14,313 | Shortened context, scoring, and output conventions. Removed worktree naming. |
 | `skills/_dispatch.md` | 34,304 | 30,923 | Consolidated dispatch prompts, native fallback, and adapter references. |
-| `skills/_pipeline.md` | 27,458 | 20,008 | Removed duplicate errors and lane narration. Linked verdict and manual recovery rules. |
-| `skills/fab-continue.md` | 29,859 | 16,083 | Consolidated dispatch and reset instructions. Linked the memory template and review rules. |
+| `skills/_pipeline.md` | 27,458 | 20,028 | Removed duplicate errors and lane narration. Linked verdict and manual recovery rules. |
+| `skills/fab-continue.md` | 29,859 | 16,102 | Consolidated dispatch and reset instructions. Linked the memory template and review rules. |
 | `skills/fab-ff.md` | 2,659 | 1,357 | Kept driver bindings and output header. Removed bracket recap. |
 | `skills/fab-fff.md` | 4,703 | 2,525 | Kept Linear and ship behavior. Removed bracket recap and repeated recovery guidance. |
-| `skills/fab-proceed.md` | 18,334 | 11,082 | Condensed relevance, prefix dispatch, and recovery. Kept output literals. |
+| `skills/fab-proceed.md` | 18,334 | 11,092 | Condensed relevance, prefix dispatch, and recovery. Kept output literals. |
 | `skills/fab-adopt.md` | 18,679 | 11,029 | Condensed guards, stage descriptions, and both from-diff procedures. |
-| `skills/_review.md` | 15,508 | 11,830 | Centralized the verdict and shortened initial, parsimony, and delta instructions. |
-| `skills/_generation.md` | 6,988 | 5,258 | Removed rationale and retained generation formats and acceptance rules. |
+| `skills/_review.md` | 15,508 | 11,887 | Centralized the verdict and shortened initial, parsimony, and delta instructions. |
+| `skills/_generation.md` | 6,988 | 5,292 | Removed rationale and retained generation formats and acceptance rules. |
 | `templates/memory.md` | 3,506 | 3,763 | Added legacy stamping, description re-checking, and topic-level merge guidance. |
-
-| **Total** | **182,901** | **128,080** | **30.0% reduction** |
+| **Total** | **182,901** | **128,311** | **29.8% reduction** |
 
 `fab-adopt.md` is slightly above its pre-L2 target because it now owns both from-diff procedures.
 `_review.md` is above the estimate because it retains the delta review rules, untracked-file checks,
@@ -287,6 +305,27 @@ and exact findings and bookkeeping contracts.
   `fab status set-acceptance <change> <field> <value>` (valid fields: `generated`, `task_count`,
   `acceptance_count`, `acceptance_completed`).” Kept the explicit metadata route alongside automatic recompute.
 
+- `fab-adopt.md`: “Adopted change — code authored off-pipeline. Apply was skipped; this plan is
+  reverse-engineered from the branch diff to feed hydrate.” Kept the plan header text because
+  its verbatim-intent instruction may carry a stable output contract.
+
+### Rework cycle 1
+
+- Restored the per-task test-writing step, the fallback test strategy, this-run scope for hydrate
+  cleanup, and the dispatch prompt's authority over the review format.
+- Limited the micro-change pointer to the criteria and tie-breaker. Kept the conversational
+  go-ahead local and pointed deactivation to `/fab-switch --none`.
+- Restored the rule against enumerating context exceptions and left the numeric gate with the
+  CLI reference. Retargeted memory references to the driver bindings and inline error paths.
+- The wider audit also restored exact paths in generated tasks, the source sections for Code
+  Quality checks, and the full diff-only untracked-file exclusion. The sequencer uses only the
+  review verdict rule when it evaluates adjusted findings.
+
+### Rework cycle 2
+
+- Hydrate's self-check uses the memory template's body rules for cleanup of this run's writes and
+  checks the routing of each touched description.
+
 ### Structural checks
 
 All skills over 100 lines have a contents block. Nested references observed include
@@ -297,12 +336,18 @@ these chains without restructuring them.
 
 ### Verification
 
-- Both required Go packages passed with the specified root-level test command. The checkout has
-  separate modules and no root workspace, so the test used a temporary external `go.work`.
-- `fab docs-index --check` passed with advisory warnings. The sibling sweep fixed the retired
-  path labels and the removed Key Properties reference in pipeline memory.
+- Both required Go packages passed uncached after cycle 2.
+- Both required Go packages passed with `-count=1` after rework. The checkout has separate
+  modules, so the root-level test used a temporary external `go.work`.
+- `fab docs-index --check docs/memory` passed with advisory warnings. The sibling sweep fixed
+  the retired path labels and stale section references in memory.
 - Reviewed pointer destinations and the existing `git-pr.md` step targets. Scope, portability,
   frontmatter, protected literals, and `git diff --check` passed.
+
+## Deletion Candidates
+
+- None. The sweep consolidates prose. The review found no additional unused file, command, or procedure.
+
 
 ## Assumptions
 

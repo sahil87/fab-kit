@@ -72,7 +72,7 @@ Judge the diff on its merits against the repository as well as checking plan con
 
   On diff-preparation failure, return `status: failure` with stderr as the reason. See `_dispatch.md` § Dispatch-Prompt Obligations for the failure result contract.
 
-  In `diff-only` mode, exclude the untracked change artifacts under `fab/changes/{name}/`. Before opening other untracked files, apply `git-pr.md` Step 3a item 1. Report out-of-area paths together in one finding and leave them unopened. Add in-area files to the changed-file list. Before reading a file, check `test -L`. For symlinks, review only the path printed by `readlink` and leave the target unopened regardless of its location or existence. Read other in-area files directly.
+  In `diff-only` mode, exclude all untracked files under `fab/changes/{name}/`. Before opening other untracked files, apply `git-pr.md` Step 3a item 1. Report out-of-area paths together in one finding and leave them unopened. Add in-area files to the changed-file list. Before reading a file, check `test -L`. For symlinks, review only the path printed by `readlink` and leave the target unopened regardless of its location or existence. Read other in-area files directly.
 - Use full tool access per `_dispatch.md` § Subagent Dispatch (Driver Skills). In `plan.md`, edit only acceptance checkmarks and verification annotations, `## Deletion Candidates`, and `## Deferred Findings`. Preserve the requirements, task, and acceptance item text.
 
 ### Plan-Conformance Steps (`full` mode only)
@@ -90,7 +90,7 @@ Check `plan.md` (Requirements, Tasks, Acceptance), touched source, and target me
    - Existing utilities reused where applicable
    - If `fab/project/code-quality.md` exists, check each applicable principle from `## Principles`
    - If `fab/project/code-quality.md` exists, check for violations listed in `## Anti-Patterns`
-6. **Parsimony pass.** Skip for `docs`, `chore`, or `ci` changes, or when `## Parsimony Pass` sets `Enabled: false` in `fab/project/code-review.md`. Ask *"Could the plan's `## Requirements` be satisfied with less code?"* Review the apply diff at any size, with stricter scrutiny from **100 net added lines** (fixed advisory threshold). Cite file paths and line ranges and assign each finding exactly one category.
+6. **Parsimony pass.** Skip when `change_type` is `docs`, `chore`, or `ci`, or when `## Parsimony Pass` sets `Enabled: false` in `fab/project/code-review.md`. Ask *"Could the plan's `## Requirements` be satisfied with less code?"* Review the apply diff at any size, with stricter scrutiny from **100 net added lines** (fixed advisory threshold). Cite file paths and line ranges and assign each finding exactly one category.
 
    | Category | Finding shape | Severity |
    |----------|---------------|----------|
@@ -157,7 +157,7 @@ Include a description and a file:line reference where applicable. A finding whos
 
 **Verdict.** Any must-fix finding means `fail`. An empty `must_fix` list means `pass`, including an empty `diff-only` result. The worker uses its findings, and the sequencer uses the findings after `_pipeline.md` § Review Result Handling.
 
-Return the findings and verdict in the format from `_dispatch.md` § Dispatch-Prompt Obligations.
+Return the findings and verdict in the format supplied by the dispatch prompt, within the result contract in `_dispatch.md` § Dispatch-Prompt Obligations.
 
 ### Deferred Findings
 

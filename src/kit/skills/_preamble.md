@@ -38,7 +38,7 @@ Load the relevant layers before generating or validating artifacts.
 
 ### 1. Always Load
 
-Read this layer unless the skill overrides it in its Context Loading section or header.
+Read this layer unless the skill overrides it in its Context Loading section or header. Derive exceptions from those declarations and never enumerate the exception set here.
 
 - **`fab/project/config.yaml`** — project identity and workflow configuration
 - **`fab/project/constitution.md`** — project principles and constraints (MUST/SHOULD/MUST NOT rules)
@@ -236,5 +236,5 @@ See `_srad.md` for decision grades, autonomy, artifact markers, and assumption s
 
 ## Confidence Scoring
 
-Use `fab score` for intake confidence. See `_cli-fab.md` § fab score (extended) for scoring, persistence, and the single **3.0** gate.
+Compute intake confidence only through `fab score`. See `_cli-fab.md` § fab score (extended) for scoring, persistence, and the intake gate.
 For bulk confirmation of Confident assumptions, see `fab-clarify.md` Step 2 (Suggest Mode).

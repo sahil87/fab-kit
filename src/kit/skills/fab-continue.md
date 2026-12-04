@@ -25,7 +25,7 @@ description: "Advance the active change one pipeline stage — intake, apply, re
 
 Advance through the 6-stage Fab pipeline one step at a time. Each invocation handles the current stage's work and transitions to the next. When called with a stage argument, resets to that stage and re-runs from there.
 
-Use `/fab-archive` to move the change folder or clear its active pointer.
+Use `/fab-switch --none` to deactivate the change and `/fab-archive` to archive it.
 
 ---
 
@@ -106,13 +106,13 @@ Apply runs Plan Generation followed by Task Execution in the same dispatch.
 
 ### Pattern Extraction
 
-Before the first task, read neighboring source to identify naming, error handling, structure, and reusable utilities. Apply those patterns throughout the run, along with `fab/project/code-quality.md` § Principles and § Test Strategy when defined (default `test-alongside`). When tasks are already checked, derive the patterns from each task's relevant files as you resume.
+Before the first task, read neighboring source to identify naming, error handling, structure, and reusable utilities. Apply those patterns throughout the run, along with `fab/project/code-quality.md` § Principles when the file exists. Use its § Test Strategy when defined. Default to `test-alongside` if the file or section is absent. When tasks are already checked, derive the patterns from each task's relevant files as you resume.
 
 ### Task Execution (main sub-step)
 
 1. Read `## Tasks` and optional `## Execution Order` in `plan.md`, each through the next top-level `##` heading. Leave `## Acceptance` to review.
 2. Skip checked tasks. Run unchecked tasks in phase order and obey the Execution Order. Within each phase, run unmarked tasks sequentially. `[P]` tasks may run in parallel.
-3. For each unchecked task, read its source files and implement against the requirements, constitution, and extracted patterns. Reuse utilities and keep functions focused. Follow the test strategy from § Pattern Extraction, run the tests, fix failures, and mark the task `[x]` immediately.
+3. For each unchecked task, read its source files and implement against the requirements, constitution, and extracted patterns. Reuse utilities and keep functions focused. Write tests per the strategy in § Pattern Extraction, run them, fix failures, and mark the task `[x]` immediately.
 4. Return completion once all tasks are checked or return failure with the task ID and reason.
 
 ### Resumability
@@ -159,8 +159,8 @@ Address every must-fix finding during rework. Should-fix and scope entries remai
 1. Validate § Preconditions.
 2. Concurrent change check: warn on overlap with other changes referencing same memory paths
 3. **Read `## Deletion Candidates`** from `plan.md` when present — informational only. Hydrate MAY reference candidates in memory updates (e.g., a Design Decision noting follow-up cleanup). Hydrate MUST NOT generate or modify the section (generation is review's responsibility) and MUST treat an absent section as "no findings" without error
-4. Hydrate `docs/memory/` (including new domains as needed). Read `$(fab kit-path)/templates/memory.md` for the canonical shape and FKF writer rules. Apply them when creating a file or updating Requirements and Design Decisions. Record the change once via `fab status set-summary {change} "<one-line what-changed>"`, the hydrate-authored C-lite source that the indexer joins with git history for each folder's generated `log.md` (FKF §6.3).
-5. **Post-hydrate self-check**: Before index regeneration, re-read only the files touched this run. Strip transition narration and change-keyed entries per the template's body rules, and confirm each touched `description:` still routes accurately. Use `/docs-distill-memory` for existing debt across the tree.
+4. Hydrate `docs/memory/` (including new domains as needed). Read `$(fab kit-path)/templates/memory.md` for the canonical shape and FKF writer rules. Follow those rules for every new or edited memory file. Record the change once via `fab status set-summary {change} "<one-line what-changed>"`, the hydrate-authored C-lite source that the indexer joins with git history for each folder's generated `log.md` (FKF §6.3).
+5. **Post-hydrate self-check**: Before index regeneration, re-read each file touched this run. Use the template's body rules to clean up only this run's writes. Confirm each touched `description:` still routes accurately. Use `/docs-distill-memory` for existing debt across the tree.
 6. **Regenerate indexes**: run `fab docs-index docs/memory` to regenerate the root (domains-only), domain, and sub-domain indexes — never hand-edit index rows. The hand-managed `manual` block in generated primary landings is likewise preserved verbatim, not edited; its rule is owned by `_cli-fab-docs.md` § fab docs-index. On any merge conflict in a generated `docs/memory/**/index.md` or `log.md`, do **not** hand-merge: resolve the topic files, re-run `fab docs-index docs/memory`, take its output wholesale (FKF §5, `$(fab kit-path)/reference/fkf.md`).
    - **Refuse-before-regen guard (defense-in-depth)**: before that regen, consult `fab docs-index docs/memory --check`; on **exit 2** (destructive loss) refuse to regenerate and surface the pointer `→ run /docs-reorg-memory to remediate ...` (the coordinating skill that relocates tombstone rows and dispatches `/docs-hydrate-memory` backfill mode for descriptions; backfill alone does not relocate tombstones). For first-run adoption semantics, consult `_cli-fab-docs.md` § fab docs-index; retain the guard for subsequent navigation losses.
    - **Shape SHOULD guidance**: aim for ~5–12 files/folder, depth ≤3, introduce a sub-domain only for a cohesive ≥8-file cluster; `_shared/` and `_unsorted/` are width-exempt. Heed any non-fatal shape warnings `fab docs-index docs/memory` prints (advisory only).
