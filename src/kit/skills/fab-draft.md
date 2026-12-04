@@ -27,7 +27,7 @@ Read `.agents/skills/_intake/SKILL.md` and execute the **Create-Intake Procedure
 - **`{questioning-mode} = interactive`** (see `_intake.md` Step 8).
 - Pass `--skill fab-draft` in Step 3.
 
-**STOP after Step 9** with intake at `ready`. Leave `.fab-status.yaml` and git state untouched. The user activates the draft later with `/fab-switch {name}`.
+**STOP after Step 9** with intake at `ready`. Leave `.fab-status.yaml` and git state untouched. Run no `fab change switch` and no `git` commands. The user activates the draft later with `/fab-switch {name}`.
 
 ### Output
 

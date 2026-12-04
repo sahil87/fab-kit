@@ -82,13 +82,13 @@ Using the match query material from Step 1, search Linear via the MCP: issue sea
 
 ### Step 4: Three-Branch Outcome
 
-Take exactly one branch:
+Take exactly one branch. In promptless runs, apply § Autonomous Carve-Out before taking a branch.
 
 - **(a) Issue match** → link it: `fab status add-issue {name} {ID}`. Report `Linked: {ID} — {title}`.
 - **(b) Project match, no issue match** → create an issue in that project via the MCP (content per § Created-Issue Content), then `fab status add-issue {name} {ID}`. Report `Created + linked: {ID} in project {project}`. No user confirmation — this branch proceeds unprompted.
-- **(c) No match** → present the proposed issue (title / description / team) and **ask the user to confirm** before creating an issue with no project, assigned to the current user, then `add-issue`. In a promptless context this branch defers instead — see § Autonomous Carve-Out.
+- **(c) No match** → present the proposed issue (title / description / team) and **ask the user to confirm** before creating an issue with no project, assigned to the current user, then `add-issue`.
 
-**Multiple plausible candidates** (several issues could match): present the candidates and let the user pick one or decline. Declining all candidates falls to branch (c). In a promptless context, multiple-candidate ambiguity resolves like branch (c) — defer per § Autonomous Carve-Out.
+**Multiple plausible candidates** (several issues could match): present the candidates and let the user pick one or decline. Declining all candidates falls to branch (c).
 
 ---
 
@@ -108,7 +108,7 @@ Issues created by branches (b) and (c) use:
 
 ## Autonomous Carve-Out
 
-Ask only for multiple-candidate selection or branch (c) confirmation, and only in interactive use. When invoked from a driver (e.g., `/fab-fff` Step 3.5) or any promptless context:
+When invoked from a driver (e.g., `/fab-fff` Step 3.5) or any promptless context:
 
 - Branch (c) — and the multiple-candidate ambiguity case — MUST NOT prompt. Report `No Linear match — issue creation deferred (run /fab-issue to create one)` and exit cleanly.
 - Branches (a) and (b) proceed unprompted.

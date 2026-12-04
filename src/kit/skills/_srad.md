@@ -61,7 +61,7 @@ Each decision is labelled with an **indicative grade** derived from its composit
 
 - For `/fab-new` and `/fab-draft`, follow the interactive path in `_intake.md` Steps 7–8.
 - For `/fab-continue`, follow Step 3 (SRAD + Generation) and include the Key Decisions block with the Assumptions summary.
-- For `/fab-ff` and `/fab-fff`, follow each driver's Output and the shared gate and rework rules in `_pipeline.md`. After the rework cap, the recovery paths are `/fab-clarify` at intake or `/fab-continue` to resume.
+- For `/fab-ff` and `/fab-fff`, follow each driver's Output and the shared gate and rework rules in `_pipeline.md`, including § Stop for recovery after the rework cap.
 - For `/fab-clarify`, follow its Suggest Mode for question ordering, regrading, and rescoring.
 
 ## Worked Examples

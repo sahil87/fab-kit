@@ -54,7 +54,7 @@ This section **overrides** the always-load layer, per `_preamble.md` §1 ("the s
    If `.agents/skills/` is missing or empty, STOP with: `Deployed skills not found — run fab sync.`
 4. **Kit version** — `cat "$(fab kit-path)/VERSION"`; fall back to `unknown` when the file is missing (the same source and fallback `fab fab-help` uses). Deployed skills are the *released* kit, which can lag the binary and the repository; the version line is how the user notices when that matters.
 5. **Lazy loads — on demand, never up front** — full skill bodies (`.agents/skills/<name>/SKILL.md`) and the seven CLI reference partials `_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-agents`, and `_cli-external`. Open one only when the discussion turns to that skill or command family. The full skill bodies and CLI references are large, so loading them on demand leaves room for the discussion.
-6. **Active change** — run `fab resolve --folder --or-none`. If it prints `(none)`, note "No active change". Otherwise run `fab status display-stage <change>` with the returned folder name to get `stage:state`. Surface any non-zero exit per `_preamble.md`'s failure rule. Skip preflight and leave change artifacts unopened.
+6. **Active change** — run `fab resolve --folder --or-none`. If it prints `(none)`, note "No active change". Otherwise run `fab status display-stage <change>` with the returned folder name to get `stage:state`. If it returns `review-pr:done` or `review-pr:skipped`, use `fab status progress-map <change>` to check that every stage is `done` or `skipped` before reporting completion. Surface any non-zero exit per `_preamble.md`'s failure rule. Skip preflight and leave change artifacts unopened.
 
 ---
 
@@ -118,7 +118,7 @@ Ready to discuss the system, incognito. What would you like to rethink?
 The summary:
 - Takes the catalog counts from the frontmatter scan and `Kit:` from `$(fab kit-path)/VERSION`
 - Carries the `Memory and specs: NOT loaded …` line verbatim — it is the skill's defining property and the user's cue that the Standing Session Rule is in force
-- Shows the active change name and display stage if one exists. Include the state so a parked review or review-pr reads as failed. Report `review-pr:done` or `review-pr:skipped` as complete.
+- Shows the active change name and display stage with its state. Use "complete" for the stage only when the progress check confirms completion.
 - Ends with the ready signal, not a `Next:` pipeline command — a documented opt-out per `_preamble.md` § Next Steps Convention (the skill file wins, like `/fab-discuss`'s ready signal)
 
 ---

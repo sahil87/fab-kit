@@ -387,4 +387,4 @@ All paths are safe to re-run. Structural artifacts are created once (skipped on 
 
 ## Next Steps Reference
 
-Use `_preamble.md` § Next Steps Convention. Bootstrap and create flows use the initialized row. Migrations use the active change's row, or initialized when no change is active. Config and constitution updates require no further action after validation.
+Use `_preamble.md` § Next Steps Convention for command selection and order. Bootstrap and create flows use the initialized row. Migrations use the active change's row, or initialized when no change is active. When rendering the initialized row, add `<description>` to `/fab-new` and `<sources>` to `/docs-hydrate-memory`. Config and constitution updates require no further action after validation.

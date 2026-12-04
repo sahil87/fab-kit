@@ -42,7 +42,7 @@ fab log command "fab-discuss"
 ## Behavior
 
 1. Load the project context above.
-2. Run `fab resolve --folder --or-none`. If it prints `(none)`, note "No active change". Otherwise run `fab status display-stage <change>` with the returned folder name to get `stage:state`. Surface any non-zero exit per `_preamble.md`'s failure rule.
+2. Run `fab resolve --folder --or-none`. If it prints `(none)`, note "No active change". Otherwise run `fab status display-stage <change>` with the returned folder name to get `stage:state`. If it returns `review-pr:done` or `review-pr:skipped`, use `fab status progress-map <change>` to check that every stage is `done` or `skipped` before reporting completion. Surface any non-zero exit per `_preamble.md`'s failure rule.
 3. Log the invocation and show the orientation summary.
 
 ---
@@ -73,5 +73,5 @@ The summary:
 - Lists memory domains and file counts from `docs/memory/index.md`
 - Lists specs and descriptions from `docs/specs/index.md`
 - Notes which optional project files were loaded or not found
-- Shows the active change name and display stage if one exists. Include the state so a parked review or review-pr reads as failed. Report `review-pr:done` or `review-pr:skipped` as complete.
+- Shows the active change name and display stage with its state. Use "complete" for the stage only when the progress check confirms completion.
 - Ends with the ready signal, not a `Next:` pipeline command

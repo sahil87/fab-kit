@@ -208,14 +208,14 @@ MUST still resolve. `go test ./...` MUST pass in `src/go/fab` and `src/go/fab-ki
 ### Phase 2: Core Implementation
 
 - [x] T002 Delete the 13 Key Properties sections (and their `## Contents` entries) in `src/kit/skills/{fab-archive,fab-draft,fab-help,fab-clarify,fab-incognito,fab-switch,fab-setup,fab-issue,fab-status,fab-discuss,git-branch,fab-new,git-pr}.md`, folding each row with no body counterpart into the body; edit `src/kit/skills/_preamble.md` Next Steps Convention to "Output section" only <!-- R3, R4 -->
-- [x] T003 Trim `src/kit/skills/git-pr.md` per R5 (3a-bis list + rationale, 3a-ter/3b lease once, 3c legacy/degrades passages, 3d pointer, detached-HEAD once, Rules restatements) and make 3a-bis's never-hand-merge a one-line rule + `$(fab kit-path)/reference/fkf.md` §5 pointer; keep every step number <!-- R5, R6 -->
-- [x] T004 [P] `src/kit/skills/git-pr-review.md`: never-hand-merge one-liner + FKF §5 pointer; prose-only optimize pass (repeated rules, dangling pointers) <!-- R6, R11 -->
+- [x] T003 Trim `src/kit/skills/git-pr.md` per R5 (3a-bis list + rationale, 3a-ter/3b lease once, 3c legacy/degrades passages, 3d pointer, detached-HEAD once, Rules restatements) and make 3a-bis's never-hand-merge a one-line rule + `$(fab kit-path)/reference/fkf.md` §5 pointer; keep every step number <!-- R5, R6 --> <!-- rework: never-hand-merge one-liner dropped the docs/memory qualifier -->
+- [x] T004 [P] `src/kit/skills/git-pr-review.md`: never-hand-merge one-liner + FKF §5 pointer; prose-only optimize pass (repeated rules, dangling pointers) <!-- R6, R11 --> <!-- rework: never-hand-merge one-liner dropped the docs/memory qualifier -->
 - [x] T005 [P] `src/kit/skills/fab-new.md` Step 11 and `src/kit/skills/git-branch.md` Step 4: ID-free sync notes, compressed derivation/record-the-base prose, all six rows and both bash forms kept, `--default-branch` kept <!-- R7 -->
-- [x] T006 [P] `src/kit/skills/fab-setup.md`: 1c/1d → display `fab sync` output; test_paths table → JS/TS, .NET, never bare `*test*`; Next Steps Reference → pointer; single context-loading statement <!-- R8 -->
-- [x] T007 [P] `src/kit/skills/fab-archive.md`, `src/kit/skills/fab-switch.md`: drop binary-output tables, keep display-stdout + archive dirty-tree sentence; fab-switch single `fab change list` source <!-- R9 -->
-- [x] T008 [P] `src/kit/skills/fab-discuss.md`, `src/kit/skills/fab-incognito.md`: `fab status display-stage` replaces hand derivation; incognito "read-blind, not trace-free" once in body <!-- R10 -->
-- [x] T009 [P] `src/kit/skills/_srad.md`, `src/kit/skills/_intake.md`, `src/kit/skills/fab-issue.md`: Critical Rule stated once (heading + carve-out kept), autonomy-table restatements, header mode table vs Step 8, Step 6 regex narration, fab-issue gate-copy error rows <!-- R11 -->
-- [x] T010 [P] `src/kit/skills/{fab-draft,fab-clarify,fab-status,fab-help}.md`: `/internal-skill-optimize` signals, prose-only cuts <!-- R11 -->
+- [x] T006 [P] `src/kit/skills/fab-setup.md`: 1c/1d → display `fab sync` output; test_paths table → JS/TS, .NET, never bare `*test*`; Next Steps Reference → pointer; single context-loading statement <!-- R8 --> <!-- rework: initialized Next: line lost the <description>/<sources> argument hints -->
+- [x] T007 [P] `src/kit/skills/fab-archive.md`, `src/kit/skills/fab-switch.md`: drop binary-output tables, keep display-stdout + archive dirty-tree sentence; fab-switch single `fab change list` source <!-- R9 --> <!-- rework: (should-fix) empty-list message differs between no-argument flow and error table -->
+- [x] T008 [P] `src/kit/skills/fab-discuss.md`, `src/kit/skills/fab-incognito.md`: `fab status display-stage` replaces hand derivation; incognito "read-blind, not trace-free" once in body <!-- R10 --> <!-- rework: review-pr:done alone treated as complete; confirm every stage done/skipped -->
+- [x] T009 [P] `src/kit/skills/_srad.md`, `src/kit/skills/_intake.md`, `src/kit/skills/fab-issue.md`: Critical Rule stated once (heading + carve-out kept), autonomy-table restatements, header mode table vs Step 8, Step 6 regex narration, fab-issue gate-copy error rows <!-- R11 --> <!-- rework: fab-issue repeats Step 4 rules in the carve-out; _srad restates _pipeline § Stop recovery -->
+- [x] T010 [P] `src/kit/skills/{fab-draft,fab-clarify,fab-status,fab-help}.md`: `/internal-skill-optimize` signals, prose-only cuts <!-- R11 --> <!-- rework: fab-draft lost the explicit no fab change switch / no git command prohibition -->
 
 ### Phase 3: Integration & Edge Cases
 
@@ -235,40 +235,40 @@ MUST still resolve. `go test ./...` MUST pass in `src/go/fab` and `src/go/fab-ki
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Every command, flag, STOP condition, report string and step number in the 16 files survives the sweep in meaning; uncertain sentences are kept and listed in `## Notes`
-- [ ] A-002 R2: No added line in `src/kit/skills/` cites `src/go/`, `docs/specs/`, `docs/site/`, or a change ID
-- [ ] A-003 R3: None of the 13 files has a `## Key Properties` section or Contents entry; the unique facts (archive dirty tree, fab-issue prompts, discuss/incognito ending, idempotency) appear in the bodies
-- [ ] A-004 R4: `_preamble.md` Next Steps Convention says "Output section" with no "Key Properties", and no other `_preamble.md` line changed
-- [ ] A-005 R5: `git-pr.md` keeps all 16 step headings with unchanged numbers and is ≤ ~21,000 bytes, or `## Notes` explains the shortfall
-- [ ] A-006 R6: Both never-hand-merge sites are one-line rules pointing at `$(fab kit-path)/reference/fkf.md` §5
-- [ ] A-007 R7: Both twins carry six rows with identical commands and report strings, ID-free sync notes, and `fab resolve --default-branch`
-- [ ] A-008 R8: `fab-setup.md` trims applied without changing any command or written config value
-- [ ] A-009 R9: `fab-archive.md`/`fab-switch.md` no longer restate binary output; fab-switch lists via `fab change list` in one place
-- [ ] A-010 R10: `fab-discuss.md` and `fab-incognito.md` use `fab status display-stage`; incognito's read-blind statement appears once in the body
-- [ ] A-011 R11: `_srad.md` keeps `## Critical Rule` with the carve-out and states the no-override rule once; `_intake.md` and `fab-issue.md` trims applied
-- [ ] A-012 R12: `docs/specs/skills.md` no longer requires or cites Key Properties as an ending site
+- [x] A-001 R1: Every command, flag, STOP condition, report string and step number in the 16 files survives the sweep in meaning; uncertain sentences are kept and listed in `## Notes` <!-- Review: Verified the restored draft command restriction, setup argument hints, and memory conflict rules. Both orientation flows confirm every stage is done or skipped before reporting completion. -->
+- [x] A-002 R2: No added line in `src/kit/skills/` cites `src/go/`, `docs/specs/`, `docs/site/`, or a change ID <!-- Review: A zero-context diff scan of added skill lines found no forbidden path or change ID. I also checked the new memory paths against their use as host-project paths. -->
+- [x] A-003 R3: None of the 13 files has a `## Key Properties` section or Contents entry; the unique facts (archive dirty tree, fab-issue prompts, discuss/incognito ending, idempotency) appear in the bodies <!-- Review: Compared the 13 deleted tables to the resulting procedures. The archive disclosure, issue prompt cases, ready signals, and guarded re-runs survive. The shared `_intake.md` Step 3 carries the ID-versus-natural-language re-run distinction. -->
+- [x] A-004 R4: `_preamble.md` Next Steps Convention says "Output section" with no "Key Properties", and no other `_preamble.md` line changed <!-- Review: Compared `_preamble.md` to the merge base. Its sole change removes “or Key Properties” from the Output exception. -->
+- [x] A-005 R5: `git-pr.md` keeps all 16 step headings with unchanged numbers and is ≤ ~21,000 bytes, or `## Notes` explains the shortfall <!-- Review: The 16 step headings match the original numbering. The revised file is 18,250 bytes. -->
+- [x] A-006 R6: Both never-hand-merge sites are one-line rules pointing at `$(fab kit-path)/reference/fkf.md` §5 <!-- Review: Each recovery rule names generated memory indexes and logs, resolves topic and seed inputs, and takes the regeneration output wholesale. Both FKF §5 references resolve. -->
+- [x] A-007 R7: Both twins carry six rows with identical commands and report strings, ID-free sync notes, and `fab resolve --default-branch` <!-- Review: Compared all six commands and reports after substituting the local branch-name placeholder. Both ID-free notes name the three differences, and both files retain the two base-write forms. -->
+- [x] A-008 R8: `fab-setup.md` trims applied without changing any command or written config value <!-- Review: Checked the initialized command list against the preamble and the rendered argument hints against `docs/specs/skills.md`. The rework changes only setup output guidance. -->
+- [x] A-009 R9: `fab-archive.md`/`fab-switch.md` no longer restate binary output; fab-switch lists via `fab change list` in one place <!-- Review: Switch uses `fab change list` once. The error table points to the same empty-list message as the no-argument flow. Archive and switch still display the command output. -->
+- [x] A-010 R10: `fab-discuss.md` and `fab-incognito.md` use `fab status display-stage`; incognito's read-blind statement appears once in the body <!-- Review: Both skills retain `display-stage`, query `progress-map` for a done or skipped PR review, and require every stage to be terminal before reporting completion. Incognito states its logging policy once in the body. -->
+- [x] A-011 R11: `_srad.md` keeps `## Critical Rule` with the carve-out and states the no-override rule once; `_intake.md` and `fab-issue.md` trims applied <!-- Review: Verified the Critical Rule heading, no-override sentence, deferred-row rationale, Step 8 mode fork, and the surviving issue gate and failure messages. -->
+- [x] A-012 R12: `docs/specs/skills.md` no longer requires or cites Key Properties as an ending site <!-- Review: Checked the Next Steps wording and the new-skill checklist in `docs/specs/skills.md`, along with the two updated SRAD references. -->
 
 ### Behavioral Correctness
 
-- [ ] A-013 R5: The lease is captured before `git fetch`, the push uses `--force-with-lease=<branch>:<oid>`, the divergence STOP and conflict classification are intact
-- [ ] A-014 R5: The detached-HEAD STOP still fires before Step 0a on the `{has_fab}` path and at Step 2 on the no-fab path
+- [x] A-013 R5: The lease is captured before `git fetch`, the push uses `--force-with-lease=<branch>:<oid>`, the divergence STOP and conflict classification are intact <!-- Review: Traced Step 3a-ter through 3b. The saved upstream OID precedes fetch. A changed tip stops the rebase, conflict handling retains all three classes, and a rewritten branch uses the explicit saved lease. -->
+- [x] A-014 R5: The detached-HEAD STOP still fires before Step 0a on the `{has_fab}` path and at Step 2 on the no-fab path <!-- Review: Step 0 item 4 applies the Step 2 guard to the current branch before 0a. The no-fab path still reaches the same detached-HEAD message at Step 2. -->
 
 ### Scenario Coverage
 
-- [ ] A-015 R7: Walking fab-new Step 11 for a disposable local-only branch reaches row 5 (rename) with the same report string
-- [ ] A-016 R10: For a change with `review: failed`, the new discuss/incognito instruction yields the failed stage
+- [x] A-015 R7: Walking fab-new Step 11 for a disposable local-only branch reaches row 5 (rename) with the same report string <!-- Review: With neither target ref present, a disposable non-default branch with empty upstream and a `(none)` rename probe selects row 5 and reports `Branch: {name} (renamed from {old_branch})`. -->
+- [x] A-016 R10: For a change with `review: failed`, the new discuss/incognito instruction yields the failed stage <!-- Review: Verified seven isolated status fixtures. Parked failures display `review:failed` and `review-pr:failed`. A pending ship keeps the change incomplete even when PR review is done or skipped. -->
 
 ### Edge Cases & Error Handling
 
-- [ ] A-017 R13: Every inbound pointer recorded in T001 still resolves to an existing section/step
-- [ ] A-018 R13: `go test ./...` passes in `src/go/fab` and `src/go/fab-kit`
+- [x] A-017 R13: Every inbound pointer recorded in T001 still resolves to an existing section/step <!-- Review: Re-scanned kit references to the edited skills and removed headings. The recorded external targets resolve, including Step 3a item 1, the twins, shared intake sections, and the Critical Rule carve-out. -->
+- [x] A-018 R13: `go test ./...` passes in `src/go/fab` and `src/go/fab-kit` <!-- Review: Re-ran `go test ./...` in `src/go/fab` and `src/go/fab-kit` on the reviewed worktree. Both commands exited 0. -->
 
 ### Code Quality
 
-- [ ] A-019 Pattern consistency: Edited skills keep the surrounding structure (Contents lists match headings, table formats unchanged)
-- [ ] A-020 No unnecessary duplication: No rule trimmed here is restated elsewhere in the same file
-- [ ] A-021 Owner-or-pointer: Each trimmed rule has exactly one owner; other sites point at it (`fab/project/code-quality.md` § Anti-Patterns)
-- [ ] A-022 Canonical source only: No edit under `.claude/skills/` or `.agents/skills/`
+- [x] A-019 Pattern consistency: Edited skills keep the surrounding structure (Contents lists match headings, table formats unchanged) <!-- Review: Checked the edited Contents entries against their headings and inspected the converted branch table, setup tables, and remaining step structure. -->
+- [x] A-020 No unnecessary duplication: No rule trimmed here is restated elsewhere in the same file <!-- Review: Step 4 owns issue-selection and confirmation prompts. It points promptless callers to the Autonomous Carve-Out, which retains the exact deferral report. -->
+- [x] A-021 Owner-or-pointer: Each trimmed rule has exactly one owner; other sites point at it (`fab/project/code-quality.md` § Anti-Patterns) <!-- Review: `_srad.md` now points directly to `_pipeline.md` § Stop. That section owns recovery after the rework cap, including the change-qualified intake reset. -->
+- [x] A-022 Canonical source only: No edit under `.claude/skills/` or `.agents/skills/` <!-- Review: The merge-base diff and untracked-file list contain no deployed skill edits. -->
 
 ## Notes
 
@@ -277,24 +277,24 @@ MUST still resolve. `go test ./...` MUST pass in `src/go/fab` and `src/go/fab-ki
 | Skill | Before (bytes) | After (bytes) |
 |---|---:|---:|
 | `_intake.md` | 12,984 | 12,139 |
-| `_srad.md` | 10,814 | 9,267 |
+| `_srad.md` | 10,814 | 9,220 |
 | `fab-new.md` | 10,468 | 8,573 |
-| `fab-draft.md` | 2,119 | 1,147 |
+| `fab-draft.md` | 2,119 | 1,197 |
 | `fab-clarify.md` | 8,582 | 7,551 |
-| `fab-switch.md` | 4,852 | 2,973 |
+| `fab-switch.md` | 4,852 | 2,969 |
 | `fab-status.md` | 4,314 | 3,799 |
 | `fab-archive.md` | 6,746 | 5,088 |
-| `fab-issue.md` | 8,244 | 7,092 |
+| `fab-issue.md` | 8,244 | 6,865 |
 | `fab-help.md` | 1,341 | 754 |
-| `fab-discuss.md` | 3,035 | 2,314 |
-| `fab-incognito.md` | 8,474 | 7,465 |
-| `fab-setup.md` | 23,670 | 20,468 |
+| `fab-discuss.md` | 3,035 | 2,439 |
+| `fab-incognito.md` | 8,474 | 7,590 |
+| `fab-setup.md` | 23,670 | 20,613 |
 | `git-branch.md` | 8,974 | 6,774 |
-| `git-pr.md` | 25,825 | 18,206 |
-| `git-pr-review.md` | 15,503 | 13,954 |
-| **Total** | **155,945** | **127,564** |
+| `git-pr.md` | 25,825 | 18,250 |
+| `git-pr-review.md` | 15,503 | 13,998 |
+| **Total** | **155,945** | **127,819** |
 
-The 16 files are 28,381 bytes smaller (18.2%). The single `_preamble.md` wording edit is outside this total.
+The 16 files are 28,126 bytes smaller (18.0%). The single `_preamble.md` wording edit is outside this total.
 
 ### Inbound section and step targets
 
@@ -326,12 +326,17 @@ Keep all six cases in both skills. Re-created backlog changes and pre-made workt
 ### Verification and follow-up
 
 - `go test ./...` passed in both `src/go/fab` and `src/go/fab-kit`. The stage tests cover parked review failures. The scope, Contents, inbound targets, explicit lease, report strings, and forbidden-pattern checks passed.
+- Rework cycle 1 checked seven isolated status fixtures with `display-stage` and the conditional `progress-map` check. When ship was pending, a done or skipped PR review did not count as complete. All-terminal changes counted as complete, and ongoing apply and parked review failures retained their display states. Both Go suites passed again after rework.
 - Hydrate should reconcile the Key Properties and ready-signal references in `_shared/context-loading.md`, `pipeline/planning-skills.md`, and `pipeline/execution-skills.md` with the edited skill bodies and shared intake procedure.
 - Optional PR follow-up. Consider shortening the micro-change anti-trigger sentence in the four skill descriptions to “Not for micro changes (see /fab-new).” The current trigger text was preserved for this sweep.
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None. Rework removed both previously identified passages.
 
 ## Assumptions
 

@@ -83,6 +83,6 @@ Tip: run /git-branch to create or switch to the matching branch
 
 | Condition | Action |
 |-----------|--------|
-| No changes exist | "No active changes found. Run /fab-new or /fab-draft." |
+| No changes exist | Use the empty-list message in § No Argument Flow. |
 | Matched folder missing `.status.yaml` | Switch anyway, warn: "Warning: .status.yaml not found — change may be corrupted." |
 | `fab/changes/` doesn't exist | "fab/changes/ not found. Run /fab-setup." |

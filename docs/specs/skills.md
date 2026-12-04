@@ -1065,12 +1065,12 @@ User invokes /fab-status [change-name]
 ```text
 User invokes /fab-discuss
 ├─ Read: always-load layer (per _preamble.md §1)
-├─ Bash: fab resolve --folder --or-none; fab status display-stage <change> if active
+├─ Bash: fab resolve --folder --or-none; fab status display-stage <change> if active, then fab status progress-map <change> if review-pr is done/skipped
 ├─ Bash: fab log command "fab-discuss"
 └─ Output: orientation summary
 ```
 
-**Tools**: Read (always-load files), Bash (`fab resolve --folder --or-none`, `fab status display-stage`, `fab log command`).
+**Tools**: Read (always-load files), Bash (`fab resolve --folder --or-none`, `fab status display-stage`, `fab status progress-map`, `fab log command`).
 
 **Sub-agents**: None.
 
@@ -1100,12 +1100,12 @@ User invokes /fab-incognito
 ├─ Read: .agents/skills/{_pipeline,_intake,_srad,_generation,_review,_dispatch}/SKILL.md (via helpers:, including intake generation in _intake and plan generation in _generation)
 ├─ Bash: frontmatter scan of .agents/skills/*/SKILL.md → skill catalog (STOP "run fab sync" if missing)
 ├─ Bash: cat "$(fab kit-path)/VERSION" (fallback unknown)
-├─ Bash: fab resolve --folder --or-none; fab status display-stage <change> if active
+├─ Bash: fab resolve --folder --or-none; fab status display-stage <change> if active, then fab status progress-map <change> if review-pr is done/skipped
 ├─ Bash: fab log command "fab-incognito"
 └─ Output: orientation summary; then hold the Standing Session Rule
 ```
 
-**Tools**: Read (`fab/project/*`, helper partials), Bash (frontmatter scan, `fab kit-path`, `fab resolve --folder --or-none`, `fab status display-stage`, `fab log command`).
+**Tools**: Read (`fab/project/*`, helper partials), Bash (frontmatter scan, `fab kit-path`, `fab resolve --folder --or-none`, `fab status display-stage`, `fab status progress-map`, `fab log command`).
 
 **Sub-agents**: None.
 
