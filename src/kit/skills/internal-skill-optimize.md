@@ -7,15 +7,11 @@ description: "Condense a skill to its core — remove verbosity and redundancy w
 
 Condense a skill (or all skills) to their core — remove verbosity, redundant examples, and re-explained concepts without losing any critical functionality — and apply two structural health checks (table-of-contents on long files, one-level reference depth).
 
-This skill runs two distinct kinds of pass with **different scoping rules**:
-
-- **Content optimization** (the bloat-signal trim) — operates on the requested skill. A consumer-skill pass treats every `_*.md` partial as read-only reference context and never trims one as a side effect; a dedicated pass invoked explicitly with a partial's name (e.g. `/internal-skill-optimize _preamble`) legitimately applies the same content signals to that partial. In batch mode, content optimization likewise skips partials (structural checks below still cover them).
-- **Structural checks** (TOC + reference depth) — operate on **all** skill files **including `_*.md` partials**, because a long partial with no TOC (e.g. a 700+ line `_cli-fab.md`) or a partial that chains references more than one level deep is a real structural defect the content rule would wrongly exempt. Structural checks only add a Contents block or report a depth finding — they never trim a partial's prose.
-
 ---
 
 ## Contents
 
+- Pass Scoping
 - Arguments
 - Pre-flight
 - Analysis (per skill)
@@ -23,17 +19,33 @@ This skill runs two distinct kinds of pass with **different scoping rules**:
 - Execution
 - Constraints
 
+## Pass Scoping
+
+The skill runs two kinds of pass with **different scoping rules**. This section is the single statement of which files each pass touches.
+
+| Pass | Targets | `_*.md` partials |
+|------|---------|------------------|
+| **Content optimization** (the bloat-signal trim) | The named skill(s); with no argument, every non-partial skill | Read-only reference context — never trimmed as a side effect. A partial is a target only when named explicitly (e.g. `/internal-skill-optimize _preamble`); the same content signals then apply to it |
+| **Structural checks** (TOC + reference depth) | All skill files | Included — a long partial with no TOC (e.g. a 700+ line `_cli-fab.md`), or one that chains references more than one level deep, is a real structural defect the content rule would wrongly exempt. These checks only add a `## Contents` block or report a depth finding — they never trim a partial's prose |
+
+---
+
 ## Arguments
 
-- **`<skill-name>`** *(optional)* — name of a single skill to optimize (e.g., `fab-new`, `fab-continue`, `_preamble`). Resolves to `src/kit/skills/{skill-name}.md`. Naming a `_*.md` partial explicitly requests a dedicated partial-optimization pass.
-- If omitted, process **all** `.md` files in `src/kit/skills/` except the `_*.md` partials. The rule, not a list: in batch mode, every `_*.md` file is read-only shared reference context.
+`/internal-skill-optimize [<skill-name>...]` — each name (e.g., `fab-new`, `fab-continue`, `_preamble`) resolves to `src/kit/skills/{skill-name}.md`.
+
+| Names given | Mode |
+|-------------|------|
+| None | **Batch** — all `.md` files in `src/kit/skills/` |
+| One | **Single skill** |
+| Two or more | **Named set** — each named file is analyzed as in single skill mode, then the cross-skill comparison runs across the set (e.g. `/internal-skill-optimize fab-ff fab-fff`) |
 
 ---
 
 ## Pre-flight
 
-1. Read the `_*.md` partials (deployed to `.agents/skills/`) — derive the set by globbing `src/kit/skills/_*.md`, never from a hardcoded list (it drifts as partials are added). In a consumer or batch pass they are read-only shared reference context; in a dedicated partial pass, the explicitly named partial is the target and the others remain reference context. Anything fully defined in a partial does NOT need re-explaining inside individual skills.
-2. If a specific skill was requested, verify the file exists. If not, STOP with: `Skill not found: src/kit/skills/{skill-name}.md`
+1. Read the `_*.md` partials (deployed to `.agents/skills/`) — derive the set by globbing `src/kit/skills/_*.md`, never from a hardcoded list (it drifts as partials are added). Anything fully defined in a partial does NOT need re-explaining inside individual skills.
+2. Verify that every named skill's file exists. If one does not, STOP before any analysis with: `Skill not found: src/kit/skills/{skill-name}.md`
 
 ---
 
@@ -41,7 +53,7 @@ This skill runs two distinct kinds of pass with **different scoping rules**:
 
 For each skill file, read it fully and evaluate against these bloat signals.
 
-**Content signals** (apply to individual skills and to an explicitly named partial; in consumer and batch passes partials are read-only context — content signals never apply to them, though the structural signals below do):
+**Content signals**:
 
 | Signal | What to look for |
 |--------|-----------------|
@@ -54,8 +66,12 @@ For each skill file, read it fully and evaluate against these bloat signals.
 | **Verbose step narration** | Steps that could be a single sentence but are expanded into paragraphs with sub-bullets. Compress. |
 | **Duplicate examples** | Multiple examples illustrating the same point. Keep the most illustrative one. |
 | **Sibling duplication** | In any content pass, compare the analyzed file with the already-loaded `_*.md` partials for the same rule, guard, or procedure. Ownership rule: a file may state a rule it owns or point at the file that owns it — never both; across the deploy boundary (the owner does not deploy), the deployed file restates the rule and owns it. Report the owner/consumer pair and recommend reducing the consumer to a pointer, or report an extraction candidate; do not rewrite either file under this signal. |
+| **In-file repetition** | The same rule stated more than once in the file — the intro, a step, a Rules or Constraints list, an error row. **Test**: search the file for the rule's key phrase; a second full statement is a hit. Keep the copy in the section that owns the rule (or at its point of use) and delete the others, leaving at most an in-file `§` pointer. |
+| **Key Properties restating the body** | A `## Key Properties` (or similar summary) table whose rows repeat what the body already says. **Test**: for each row, find the body sentence that states the same fact; a row that has one is a restatement. Delete restating rows. A row with no body counterpart holds a unique fact (e.g. the only statement of how the skill's output ends, or of whether it prompts) — move that fact into the body first. Drop the table when no rows remain. |
+| **Dangling pointer** | A `see {file} § {X}` pointer whose target does not carry the claim. **Test**: open the target section — it must exist and state what the pointer says it states (when the target file is not already loaded, read that one section). Retarget the pointer when a loaded file is the real owner; otherwise report it — the owner needs the sentence, or the pointing file must own the rule. Never write the owner file under this signal. |
+| **Unreachable version-skew fallback** | A branch for a `fab` binary older than the skill ("older binary", "if `fab {cmd}` is unavailable", "predates the flag"). Skills synced to the current pin come from that pinned binary's own kit tree, so they are never newer than their `fab`. **Test**: does the guarded command or flag ship in the same kit as this file? If yes, the branch cannot run in a synced project — propose deleting it. Skew stays reachable in two states: a `FAB_KIT_PATH` override serving a newer kit, and a pin moved back without re-running `fab sync`. A fallback that serves only those states is still a hit, but every proposed removal is listed in the approval report as a **fallback removal** — the file, the fallback, and those two states — so the user can keep it. An approved fallback removal is the one exception to the "never remove error handling" rule (Optimization Rule 1, § Constraints). Fallbacks for independently versioned tools (`rk`, `gig`, `wt`, `gh`, agent CLIs) are reachable and stay. |
 
-**Structural signals** (apply to **all** files **including `_*.md` partials** — these add/report structure, never trim prose):
+**Structural signals**:
 
 | Signal | What to look for | Fix |
 |--------|-----------------|-----|
@@ -84,17 +100,17 @@ For each skill file, read it fully and evaluate against these bloat signals.
 ### Single skill mode
 
 1. Read the skill file
-2. Run the content bloat-signal analysis on the named skill (including an explicitly named `_*.md` partial) AND both structural checks (TOC, reference depth — these run on partials too)
-3. Produce a **before/after line count**, a **summary of content changes** (what was cut and why, 1 line per change), a **TOC action** (added / already present / not needed under 100 lines), and any **duplication findings** or **depth findings** (both report-only)
+2. Run the content bloat-signal analysis on the named skill AND both structural checks (TOC, reference depth)
+3. Produce a **before/after line count**, a **summary of content changes** (what was cut and why, 1 line per change), a **TOC action** (added / already present / not needed under 100 lines), any **fallback removals** (the version-skew signal's disclosure), and any **duplication findings**, **pointer findings** (dangling pointers that could not be retargeted) or **depth findings** (all report-only). Add one line saying the cross-skill comparison did not run and that naming the peer skills runs it
 4. Present the summary to the user with `AskUserQuestion`: "Apply these optimizations to {skill-name}?"
-5. On approval, write the optimized file (content trim + TOC insertion). Duplication and depth findings are reported, never auto-applied.
+5. On approval, write the optimized file (content trim + TOC insertion), leaving in place any fallback the user asked to keep. Duplication, pointer and depth findings are reported, never auto-applied.
 
 ### Batch mode (no argument)
 
 1. Read all skill files, sorted by line count descending (biggest bloat first)
-2. **Content** optimization skips files under 80 lines ("Already lean — skipped") AND skips `_*.md` partials. **Structural** checks (TOC > 100 lines; depth) run on **every** file regardless — including partials and sub-80-line files
-3. For each file, produce the before/after line count, content change summary, TOC action, consumer↔partial duplication findings, and depth findings
-4. After per-file analysis, compare the analyzed non-partial skill files with one another for cross-skill/twin duplication (for example, `fab-ff` ↔ `fab-fff`) and report duplicated-rule clusters. Together with the consumer↔partial findings from the per-file passes, all duplication findings are report-only; extraction or pointer reduction is a separate content-moving change.
+2. **Content** optimization skips files under 80 lines ("Already lean — skipped"). **Structural** checks (TOC > 100 lines; depth) run on **every** file regardless — sub-80-line files included
+3. For each file, produce the before/after line count, content change summary, TOC action, fallback removals, consumer↔partial duplication findings, pointer findings, and depth findings
+4. After per-file analysis, run the cross-skill comparison (below)
 5. Present a single consolidated summary table to the user:
 
 ```
@@ -102,9 +118,19 @@ For each skill file, read it fully and evaluate against these bloat signals.
 |-------|--------|-------|-----------|-----|----------------|
 ```
 
-6. Below the table, list every report-only duplication finding and depth chain (`{file} → {mid} → {leaf}`) as follow-up candidates — these are NOT applied by this skill.
+6. Below the table, list every proposed fallback removal, so the user can keep one before approving. Then list every report-only duplication finding, pointer finding and depth chain (`{file} → {mid} → {leaf}`) as follow-up candidates — these are NOT applied by this skill.
 7. Ask: "Apply all optimizations, or select specific skills?"
-8. On approval, write all approved files (content trims + TOC insertions; duplication findings and depth chains left for the maintainer)
+8. On approval, write all approved files (content trims + TOC insertions, leaving in place any fallback the user asked to keep; duplication findings, pointer findings and depth chains left for the maintainer)
+
+### Named set mode (two or more names)
+
+1. For each named file, run single skill mode steps 1–3, without the line about the cross-skill comparison
+2. Run the cross-skill comparison (below)
+3. Report and apply as batch mode steps 5–8: the consolidated table, the fallback removals and report-only findings below it, the "apply all or select" question, then the approved writes
+
+### Cross-skill comparison
+
+Runs in every pass that has two or more content targets (§ Pass Scoping): batch mode and named set mode. Compare the content targets with one another for cross-skill/twin duplication (for example, `fab-ff` ↔ `fab-fff`) and report duplicated-rule clusters, naming each cluster's owner and the files that can point at it (the ownership rule of the **Sibling duplication** signal). Together with the consumer↔partial findings from the per-file passes, all duplication findings are report-only; extraction or pointer reduction is a separate content-moving change.
 
 ---
 
@@ -113,6 +139,5 @@ For each skill file, read it fully and evaluate against these bloat signals.
 - DO NOT change the logical behavior of any skill
 - DO NOT remove error handling or edge case coverage
 - DO NOT merge skills or move content between skills (beyond referencing `_preamble.md`)
-- **Content optimization** DO NOT trim a `_*.md` partial as a side effect of optimizing a consumer skill or running batch mode — partials are read-only reference context in those passes. A dedicated partial-optimization pass invoked explicitly with the partial's name is legitimate and applies the same content signals. **Structural checks always include partials**: a TOC insertion may add a `## Contents` block to a partial, and the depth check may *report* on a partial.
 - The reference-depth check is **report-only** — it never restructures or moves content (flattening a deep chain is a separate, content-moving change).
 - If a skill is already under 80 lines, report it as "Already lean — skipped" for **content** optimization — but still run the **structural** checks on it. (The TOC check is a no-op below 100 lines — it adds nothing — while the depth check applies at any length; so a sub-80-line file is only ever flagged for a deep reference chain, never for a missing TOC.)
