@@ -2,8 +2,11 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +25,192 @@ func runWait(t *testing.T, args ...string) (string, error) {
 	cmd.SetArgs(args)
 	err := cmd.Execute()
 	return out.String(), err
+}
+
+func TestDispatchWait_RecordsResultTimeOnce(t *testing.T) {
+	repoRoot, id := setupDispatchRepo(t, "sh -c 'exit 0'")
+	dir := seedDispatch(t, repoRoot, id, "apply", os.Getpid())
+	seedDispatchHistory(t, repoRoot, "apply")
+	mustWrite(t, dispatch.ExitPath(dir, "apply"), "0\n")
+	result := dispatch.ResultPath(dir, "apply")
+	mustWrite(t, result, "status: success\n")
+	resultTS := time.Now().Add(-40 * time.Second).UTC().Truncate(time.Second)
+	if err := os.Chtimes(result, resultTS, resultTS); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runWait(t, id, "apply", "--timeout", "1"); err != nil || out != "done\n" {
+		t.Fatalf("wait = %q, %v; want done", out, err)
+	}
+	if out, err := runStatus(t, id, "apply"); err != nil || out != "done\n" {
+		t.Fatalf("status = %q, %v; want done", out, err)
+	}
+	events := readDispatchEvents(t, dispatchHistoryPath(repoRoot))
+	if len(events) != 2 || events[1]["action"] != "end" || events[1]["state"] != "done" || events[1]["ts"] != resultTS.Format(time.RFC3339) {
+		t.Fatalf("want one end at the result mtime, got %v", events)
+	}
+}
+
+func TestDispatchWait_ArmedBeforeDeliveryClosesPaneRun(t *testing.T) {
+	tmuxBinary, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Skip("tmux not available")
+	}
+	repoRoot, id := setupDispatchRepo(t, "")
+	const stage, server = "apply", "fabtest-wait-deliver"
+	_, paneID := newTmuxPane(t, server, readyPaneCommand, 200)
+	dir := seedPaneDispatch(t, repoRoot, id, stage, paneID, server)
+	mustWrite(t, dispatch.PromptPath(dir, stage), "apply the change\n")
+
+	// The first liveness probe confirms wait has loaded the undelivered record.
+	bin := t.TempDir()
+	probed := filepath.Join(bin, "probed")
+	t.Setenv("FAB_TEST_WAIT_TMUX", tmuxBinary)
+	t.Setenv("FAB_TEST_WAIT_PROBE", probed)
+	// The wrapper runs tmux under the ORIGINAL PATH, so a tmux shim that looks
+	// tmux up on PATH again cannot find this wrapper and recurse.
+	t.Setenv("FAB_TEST_TMUX_PATH", os.Getenv("PATH"))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	const tmuxWrapper = `#!/bin/sh
+PATH="$FAB_TEST_TMUX_PATH"
+export PATH
+case "$*" in
+  *'display-message -t '*' -p #{pane_id}') : > "$FAB_TEST_WAIT_PROBE" ;;
+esac
+exec "$FAB_TEST_WAIT_TMUX" "$@"
+`
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(tmuxWrapper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	cmd := dispatchWaitCmd()
+	var out, stderr bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{id, stage})
+	finished := make(chan struct{})
+	var waitErr error
+	go func() {
+		defer close(finished)
+		waitErr = cmd.ExecuteContext(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-finished
+	}()
+	for {
+		if _, err := os.Stat(probed); err == nil {
+			break
+		}
+		select {
+		case <-finished:
+			t.Fatalf("wait exited before polling the undelivered pane: %q, %v", out.String(), waitErr)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if _, deliveryWarnings, err := runDeliver(t, id, stage); err != nil {
+		t.Fatalf("deliver: %v (%s)", err, deliveryWarnings)
+	}
+	mustWrite(t, dispatch.ResultPath(dir, stage), "status: success\n")
+	<-finished
+	if out.String() != "done\n" || waitErr != nil {
+		t.Fatalf("wait = %q, %v (stderr: %s); want done", out.String(), waitErr, stderr.String())
+	}
+	events := readDispatchEvents(t, dispatchHistoryPath(repoRoot))
+	if len(events) != 2 || events[0]["action"] != "start" || events[1]["action"] != "end" ||
+		events[1]["state"] != "done" || events[1]["run"] != events[0]["run"] {
+		t.Fatalf("want wait to close the run started by delivery, got %v", events)
+	}
+}
+
+func TestDispatchWait_DelayedObservationDoesNotCloseContinuation(t *testing.T) {
+	tmuxBinary, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Skip("tmux not available")
+	}
+	repoRoot, id := setupDispatchRepo(t, "")
+	const stage, server = "apply", "fabtest-wait-continuation"
+	_, paneID := newTmuxPane(t, server, readyPaneCommand, 200)
+	dir := seedPaneDispatch(t, repoRoot, id, stage, paneID, server)
+	mustWrite(t, dispatch.PromptPath(dir, stage), "apply the change\n")
+	continuation := filepath.Join(dir, "apply-continuation.md")
+	mustWrite(t, continuation, "continue the work\n")
+
+	// Pause the first probe after it loads the undelivered record. Pause the
+	// next wait probe after it has seen the first run's result file.
+	control := t.TempDir()
+	t.Setenv("FAB_TEST_WAIT_TMUX", tmuxBinary)
+	t.Setenv("FAB_TEST_WAIT_CONTROL", control)
+	// The wrapper runs tmux under the ORIGINAL PATH, so a tmux shim that looks
+	// tmux up on PATH again cannot find this wrapper and recurse.
+	t.Setenv("FAB_TEST_TMUX_PATH", os.Getenv("PATH"))
+	t.Setenv("PATH", control+string(os.PathListSeparator)+os.Getenv("PATH"))
+	const tmuxWrapper = `#!/bin/sh
+PATH="$FAB_TEST_TMUX_PATH"
+export PATH
+control="$FAB_TEST_WAIT_CONTROL"
+case "$*" in
+  *'display-message -t '*' -p #{pane_id}')
+    if mkdir "$control/initial" 2>/dev/null; then
+      while [ ! -e "$control/release-initial" ]; do sleep 0.01; done
+    elif [ -e "$control/arm-terminal" ] && mkdir "$control/terminal" 2>/dev/null; then
+      while [ ! -e "$control/release-terminal" ]; do sleep 0.01; done
+    fi ;;
+esac
+exec "$FAB_TEST_WAIT_TMUX" "$@"
+`
+	if err := os.WriteFile(filepath.Join(control, "tmux"), []byte(tmuxWrapper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	finished := make(chan struct{})
+	var out string
+	var waitErr error
+	go func() {
+		defer close(finished)
+		out, waitErr = runWait(t, id, stage, "--timeout", "15")
+	}()
+	defer func() {
+		mustWriteAsync(filepath.Join(control, "release-initial"), "")
+		mustWriteAsync(filepath.Join(control, "release-terminal"), "")
+		<-finished
+	}()
+	awaitProbe := func(name string) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if _, err := os.Stat(filepath.Join(control, name)); err == nil {
+				return
+			}
+			select {
+			case <-finished:
+				t.Fatalf("wait exited before %s probe: %q, %v", name, out, waitErr)
+			default:
+			}
+		}
+		t.Fatalf("wait did not reach %s probe", name)
+	}
+	awaitProbe("initial")
+	if _, stderr, err := runDeliver(t, id, stage); err != nil {
+		t.Fatalf("deliver first run: %v (%s)", err, stderr)
+	}
+	mustWrite(t, dispatch.ResultPath(dir, stage), "status: success\n")
+	mustWrite(t, filepath.Join(control, "arm-terminal"), "")
+	mustWrite(t, filepath.Join(control, "release-initial"), "")
+	awaitProbe("terminal")
+	if _, stderr, err := runDeliver(t, id, stage, "--prompt-file", continuation); err != nil {
+		t.Fatalf("deliver continuation: %v (%s)", err, stderr)
+	}
+	mustWrite(t, filepath.Join(control, "release-terminal"), "")
+	<-finished
+	if waitErr != nil || out != "done\n" {
+		t.Fatalf("delayed wait = %q, %v; want the observed done state", out, waitErr)
+	}
+	if state, err := runStatus(t, id, stage); err != nil || state != "running\n" {
+		t.Fatalf("continuation status = %q, %v; want running", state, err)
+	}
+	events := readDispatchEvents(t, dispatchHistoryPath(repoRoot))
+	if len(events) != 3 || events[0]["action"] != "start" || events[1]["action"] != "end" || events[1]["run"] != events[0]["run"] ||
+		events[2]["action"] != "start" || events[2]["kind"] != "continuation" || events[2]["run"] == events[0]["run"] {
+		t.Fatalf("want the first run closed and its continuation still open, got %v", events)
+	}
 }
 
 // TestDispatchWait_AlreadyTerminalReturnsImmediately covers the fast path for

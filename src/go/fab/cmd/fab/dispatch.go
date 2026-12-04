@@ -3,8 +3,13 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
+	"time"
 
+	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/lockfile"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/resolve"
 	"github.com/spf13/cobra"
 )
@@ -94,4 +99,15 @@ func resolveDispatchDir(changeArg string) (dir, id string, err error) {
 	}
 	repoRoot := filepath.Dir(fabRoot)
 	return dispatch.DirFor(repoRoot, id), id, nil
+}
+
+// Allow both delivery attempts, three history-lock waits (prior end, start,
+// reconciliation), and a margin for subprocess and file I/O.
+const dispatchRecordLockTimeout = pane.DeliveryTimingBudget + 3*lockfile.DefaultTimeout + 10*time.Second
+
+func lockDispatchRecord(dir, stage string) (func(), error) {
+	if _, ok := agent.GigRoleForStage(stage); !ok {
+		return nil, fmt.Errorf("unknown stage %q (valid: %s)", stage, strings.Join(agent.StageNames(), ", "))
+	}
+	return lockfile.LockWithTimeout(dispatch.YAMLPath(dir, stage), dispatchRecordLockTimeout)
 }

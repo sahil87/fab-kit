@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
@@ -31,6 +32,30 @@ func runReapErr(t *testing.T, args ...string) (stdout, stderr string, err error)
 	cmd.SetArgs(args)
 	err = cmd.Execute()
 	return out.String(), errb.String(), err
+}
+
+func TestDispatchReap_RecordsHeadlessExitWithoutReaping(t *testing.T) {
+	repoRoot, id := setupDispatchRepo(t, "sh -c 'exit 1'")
+	dir := seedDispatch(t, repoRoot, id, "apply", 999999)
+	seedDispatchHistory(t, repoRoot, "apply")
+	exitPath := dispatch.ExitPath(dir, "apply")
+	mustWrite(t, exitPath, "1\n")
+	exitTime := time.Now().UTC().Truncate(time.Second).Add(-time.Minute)
+	if err := os.Chtimes(exitPath, exitTime, exitTime); err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 {
+		out, stderr, err := runReapErr(t, id, "apply")
+		if err != nil || stderr != "" || !strings.Contains(out, "headless dispatch; nothing to reap") {
+			t.Fatalf("reap = %q, %q, %v; want the headless no-op", out, stderr, err)
+		}
+	}
+	events := readDispatchEvents(t, dispatchHistoryPath(repoRoot))
+	if len(events) != 2 || events[1]["action"] != "end" || events[1]["run"] != events[0]["run"] ||
+		events[1]["state"] != "failed" || events[1]["ts"] != exitTime.Format(time.RFC3339) {
+		t.Fatalf("want one failed end at %s, got %v", exitTime, events)
+	}
 }
 
 // setDispatchReapDone merges the setting into the repo's project dispatch block so

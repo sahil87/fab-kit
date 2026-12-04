@@ -1,8 +1,5 @@
 // Package lockfile provides bounded exclusive advisory locking for fab's
-// shared state files — the current consumer is .status.yaml (via
-// cmd/fab/status.go, preflight.go, and internal/score). (It formerly also
-// guarded .fab-runtime.yaml; that file was removed when agent-state
-// production was divested — see cmd/fab/hook.go.)
+// shared state files, including .status.yaml and dispatch history.
 //
 // Concurrency posture: the existing temp+rename writes prevent torn files but
 // not lost updates — an unlocked load-mutate-save cycle from two processes
@@ -24,12 +21,15 @@ import (
 	"time"
 )
 
+// DefaultTimeout is the acquisition bound used by Lock and WithLock.
+const DefaultTimeout = 10 * time.Second
+
 // acquireTimeout bounds lock acquisition so a pathological holder (e.g. a
 // stage hook re-invoking `fab status` on the same change while the parent
 // command holds the lock) yields a clear error instead of an indefinite
 // deadlock. Variables (not constants) so tests can shorten them.
 var (
-	acquireTimeout = 10 * time.Second
+	acquireTimeout = DefaultTimeout
 
 	// retryInterval is the poll cadence between non-blocking flock attempts.
 	// The uncontended path acquires on the first attempt with no sleep.
@@ -42,13 +42,18 @@ var (
 // after acquireTimeout of contention the call fails with an error naming the
 // lock file.
 func Lock(path string) (func(), error) {
+	return LockWithTimeout(path, acquireTimeout)
+}
+
+// LockWithTimeout acquires the same lock with a caller-supplied wait bound.
+func LockWithTimeout(path string, timeout time.Duration) (func(), error) {
 	lockPath := path + ".lock"
 	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return nil, fmt.Errorf("open lock file %s: %w", lockPath, err)
 	}
 
-	deadline := time.Now().Add(acquireTimeout)
+	deadline := time.Now().Add(timeout)
 	for {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {

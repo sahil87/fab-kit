@@ -13,7 +13,7 @@
 // relative). Per-stage files:
 //
 //	{stage}-prompt.md   — the stage prompt piped to the dispatched command's stdin
-//	{stage}.yaml        — pid/pgid/spawn_cmd/started_at/timeout (this package)
+//	{stage}.yaml        — launch identity, start time, and worker profile (this package)
 //	{stage}.log         — combined stdout+stderr of the dispatched command
 //	{stage}.exit        — the exit code (`echo $? > ...`); its presence = "finished"
 //	{stage}-result.yaml — the dispatched agent's result (contract; 3d owns content)
@@ -46,10 +46,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// State is one of the five byte-stable status states reported by
-// `fab dispatch status`. The values are the exact strings printed — they are
-// the cross-adapter contract (docs/specs/harness-adapters.md § five-state
-// machine), so they are named constants, never inline literals.
+// State names the five byte-stable dispatch status states and the killed
+// outcome used in history. Status values are part of the cross-adapter
+// contract (docs/specs/harness-adapters.md § five-state machine).
 type State string
 
 const (
@@ -65,6 +64,8 @@ const (
 	// StateOrphaned: pid dead AND the exit file is absent — reboot / kill -9 /
 	// crash, so no exit code was ever recorded.
 	StateOrphaned State = "orphaned"
+	// StateKilled is a history outcome, recorded when kill terminates a running worker.
+	StateKilled State = "killed"
 )
 
 // DirName is the repo-root-relative state directory name. Every .fab-dispatch/
@@ -91,6 +92,14 @@ const (
 	// DerivePaneState). Selected explicitly by --pane/--server or when pane is the
 	// first available rung under the configured preference.
 	ModePane Mode = "pane"
+)
+
+// Run kinds distinguish new workers from relaunches and reused workers.
+const (
+	KindFresh        = "fresh"
+	KindContinuation = "continuation"
+	KindRestart      = "restart"
+	KindReuse        = "reuse"
 )
 
 // File-suffix components. Each per-stage file is "{stage}" + suffix.
@@ -125,6 +134,11 @@ type Dispatch struct {
 	SpawnCmd  string `yaml:"spawn_cmd"`
 	StartedAt string `yaml:"started_at"`
 	Timeout   int    `yaml:"timeout,omitempty"`
+	Cli       string `yaml:"cli,omitempty"`
+	Model     string `yaml:"model,omitempty"`
+	Effort    string `yaml:"effort,omitempty"`
+	Kind      string `yaml:"kind,omitempty"`
+	Run       string `yaml:"run,omitempty"`
 	// Pane is the tmux pane ID (e.g. "%17") of an interactive pane dispatch. Its
 	// presence IS the pane-mode signal (see Mode/IsPane).
 	Pane string `yaml:"pane,omitempty"`
@@ -151,10 +165,9 @@ type Dispatch struct {
 	// failed) byte-identical to before, where absence degrades that dispatch to
 	// existence-only liveness.
 	PanePID int `yaml:"pane_pid,omitempty"`
-	// Delivered records that a pane worker has been handed its prompt by
-	// `fab dispatch deliver`. `open` spawns the pane WITHOUT a prompt, so the two
-	// steps are separate events and the record has to carry which one has
-	// happened.
+	// Delivered marks pane input as submitted. `fab dispatch deliver` sets it
+	// immediately before Enter and restores the prior marker if verification
+	// fails. `open` leaves it unset because it spawns the pane without a prompt.
 	//
 	// It is BOOKKEEPING, not a state: the five-state machine and the pane
 	// three-state derivation (DerivePaneState) never consult it. It exists so

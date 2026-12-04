@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -96,7 +97,7 @@ func dispatchOpenCmd() *cobra.Command {
 			return nil
 		},
 	}
-	f = addLaunchFlags(cmd, paneForced)
+	f = addLaunchFlags(cmd, paneForced, dispatch.KindFresh)
 	cmd.Flags().StringVar(&fromStage, "reuse-pane", "", "Reuse the live pane of a completed `from-stage` in this change")
 	return cmd
 }
@@ -114,6 +115,14 @@ func runDispatchReusePane(cmd *cobra.Command, changeArg, stage, fromStage string
 	if err != nil {
 		return err
 	}
+	unlock, err := lockDispatchRecord(dir, stage)
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%s/%s: %s", id, fromStage, dispatch.ReuseMissingSource)
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := recoverReusedPane(dir, stage); err != nil {
 		return err
 	}
@@ -135,6 +144,14 @@ func runDispatchReusePane(cmd *cobra.Command, changeArg, stage, fromStage string
 		PanePID:   source.PanePID,
 		SpawnCmd:  source.SpawnCmd,
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
+		Cli:       source.Cli,
+		Model:     source.Model,
+		Effort:    source.Effort,
+		Kind:      dispatch.KindReuse,
+	}
+	closePriorDispatch(cmd, changeArg, dir, id, stage)
+	if observed, err := observeDispatch(dir, id, fromStage, source); err == nil && observed.history.state == dispatch.StateDone {
+		dispatchHistoryEnd(cmd, changeArg, dir, fromStage, observed.history)
 	}
 	if err := publishReusedPane(cmd, dir, stage, prompt, reused); err != nil {
 		return err

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
@@ -84,8 +86,7 @@ func TestDispatchRestart_RelaunchesFromPersistedPrompt(t *testing.T) {
 		t.Errorf("prompt file = %q, want it left byte-identical", string(promptData))
 	}
 
-	// The record was overwritten with the new attempt (last-attempt-only), and it
-	// carries no restart-specific key — a restart is a fresh attempt.
+	// The record was overwritten with the relaunched worker's run profile.
 	rec, err := dispatch.Load(dir, "apply")
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -95,6 +96,13 @@ func TestDispatchRestart_RelaunchesFromPersistedPrompt(t *testing.T) {
 	}
 	if rec.PID <= 0 || rec.PGID <= 0 {
 		t.Errorf("pid/pgid = %d/%d, want the new worker's", rec.PID, rec.PGID)
+	}
+	if rec.Cli != "codex" || rec.Model != "gpt-6-astra" || rec.Effort != "high" || rec.Kind != dispatch.KindRestart {
+		t.Errorf("unexpected restart profile: %+v", rec)
+	}
+	events := readDispatchEvents(t, dispatchHistoryPath(repoRoot))
+	if len(events) != 1 || events[0]["action"] != "start" || events[0]["kind"] != "restart" || events[0]["rung"] != "headless" {
+		t.Errorf("expected one headless restart event, got %v", events)
 	}
 	if _, err := os.Stat(dispatch.ResultPath(dir, "apply")); !os.IsNotExist(err) {
 		t.Error("the prior attempt's stale result should have been cleared")
@@ -115,8 +123,8 @@ func TestDispatchRestart_RelaunchesFromPersistedPrompt(t *testing.T) {
 }
 
 // TestDispatchRestart_RecordAndOutputMatchStart pins the byte-shape parity claim:
-// a restart's dispatched line and record are indistinguishable from the equivalent
-// `start` — same identity report, same auto-selection suffix rules, no new marker.
+// a restart's dispatched line matches the equivalent `start`; its record has
+// the same launch fields and records the restart kind.
 func TestDispatchRestart_RecordAndOutputMatchStart(t *testing.T) {
 	repoRoot, id := setupDispatchRepo(t, "sh -c 'exit 0'") // clears $TMUX ⇒ auto headless
 	dir := dispatch.DirFor(repoRoot, id)
@@ -162,8 +170,7 @@ func TestDispatchRestart_RecordAndOutputMatchStart(t *testing.T) {
 		t.Errorf("restart output = %q, want the %q selection source", restartOut, wantReason)
 	}
 
-	// The record shape is identical: same spawn command, same mode, no pane
-	// identity, and no restart-specific key (the struct has none to gain).
+	// The same launch configuration produces the same spawn command and mode.
 	if restartRec.SpawnCmd != startRec.SpawnCmd {
 		t.Errorf("spawn_cmd = %q, want start's %q", restartRec.SpawnCmd, startRec.SpawnCmd)
 	}
@@ -172,6 +179,89 @@ func TestDispatchRestart_RecordAndOutputMatchStart(t *testing.T) {
 	}
 	if restartRec.Pane != "" || restartRec.Window != "" || restartRec.Server != "" {
 		t.Errorf("headless restart record carries pane identity: %+v", *restartRec)
+	}
+}
+
+func TestDispatchRestart_ClosesUnobservedExitBeforeReplacingAttempt(t *testing.T) {
+	repoRoot, id := setupDispatchRepo(t, "sh -c 'exit 42'")
+	dir := dispatch.DirFor(repoRoot, id)
+	const stage = "apply"
+	if _, err := runStart(t, "prompt", id, stage, "--headless"); err != nil {
+		t.Fatal(err)
+	}
+	waitDispatchDone(t, dir, stage)
+	prior, err := dispatch.Load(dir, stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exitPath := dispatch.ExitPath(dir, stage)
+	priorEnd := time.Now().Add(-40 * time.Second).UTC().Truncate(time.Second)
+	if err := os.Chtimes(exitPath, priorEnd, priorEnd); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runRestart(t, id, stage, "--headless"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { waitDispatchDone(t, dir, stage) })
+	current, err := dispatch.Load(dir, stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	historyPath := dispatchHistoryPath(repoRoot)
+	// A pending terminal observation from before restart must never close current.
+	stale := dispatchEndObservation{token: prior.Run, mode: prior.Mode(), state: dispatch.StateFailed, endTS: priorEnd}
+	dispatchHistoryEnd(dispatchStatusCmd(), id, dir, stage, stale)
+	events := readDispatchEvents(t, historyPath)
+	if len(events) != 3 || events[0]["run"] != prior.Run || events[1]["action"] != "end" || events[1]["run"] != prior.Run ||
+		events[1]["state"] != "failed" || events[1]["ts"] != priorEnd.Format(time.RFC3339) || events[2]["kind"] != "restart" || events[2]["run"] != current.Run {
+		t.Fatalf("want prior end at the old exit time before restart start, got %v", events)
+	}
+	if out, err := runWait(t, id, stage, "--timeout", "5"); err != nil || out != "failed\n" {
+		t.Fatalf("wait = %q, %v; want failed", out, err)
+	}
+	events = readDispatchEvents(t, historyPath)
+	if len(events) != 4 || events[3]["action"] != "end" || events[3]["run"] != current.Run {
+		t.Fatalf("want wait to close the restart run, got %v", events)
+	}
+}
+
+func TestDispatchRestart_WaitsForDeliveryHistoryBeforeReplacingAttempt(t *testing.T) {
+	repoRoot, id := setupDispatchRepo(t, "sh -c 'exit 42'")
+	const stage, server = "apply", "fabtest-restart-during-delivery"
+	_, paneID := newTmuxPane(t, server, readyPaneCommand, 200)
+	dir := seedPaneDispatch(t, repoRoot, id, stage, paneID, server)
+	mustWrite(t, dispatch.PromptPath(dir, stage), "original prompt\n")
+	mustWrite(t, dispatch.ResultPath(dir, stage), "status: success\nsummary: prior attempt\n")
+	priorToken := seedDispatchHistory(t, repoRoot, stage)
+	continuation := filepath.Join(dir, "apply-continuation.md")
+	mustWrite(t, continuation, "rework the change\n")
+	_, finish := pauseDispatchDelivery(t, dir, id, stage, "status: success\n", "--prompt-file", continuation)
+	current, err := dispatch.Load(dir, stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restartResult := contendWithDelivery(t, finish, func() error {
+		_, err := runRestart(t, id, stage, "--headless")
+		return err
+	})
+	if err := finish(); err != nil {
+		t.Fatalf("deliver: %v", err)
+	}
+	if err := restartResult(); err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+	waitDispatchDone(t, dir, stage)
+	restarted, err := dispatch.Load(dir, stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := readDispatchEvents(t, dispatchHistoryPath(repoRoot))
+	if len(events) != 5 || events[0]["run"] != priorToken ||
+		events[1]["action"] != "end" || events[1]["run"] != priorToken || events[1]["state"] != "done" ||
+		events[2]["action"] != "start" || events[2]["run"] != current.Run || events[2]["kind"] != "continuation" ||
+		events[3]["action"] != "end" || events[3]["run"] != current.Run || events[3]["state"] != "done" ||
+		events[4]["action"] != "start" || events[4]["run"] != restarted.Run || events[4]["kind"] != "restart" {
+		t.Fatalf("want completed prior and continuation runs followed by restart, got %v", events)
 	}
 }
 

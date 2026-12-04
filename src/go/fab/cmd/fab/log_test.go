@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,4 +94,81 @@ func TestLogCommand_UnwritableHistoryExitsZeroWithWarning(t *testing.T) {
 	if !strings.Contains(stderr, "Warning: fab log command:") {
 		t.Errorf("expected stderr warning, got: %q", stderr)
 	}
+}
+
+func TestLogDispatch(t *testing.T) {
+	root := t.TempDir()
+	changeDir := filepath.Join(root, "fab", "changes", "260401-ab12-add-feature")
+	if err := os.MkdirAll(changeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	chdirTestEnv(t, root, nil)
+	path := filepath.Join(changeDir, ".history.jsonl")
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		warning string
+	}{
+		{name: "start defaults to native and fresh", args: []string{"ab12", "review", "start", "--model", "claude-opus-5-5", "--effort", "high"}},
+		{name: "invalid rung on end", args: []string{"ab12", "review", "end", "--state", "done", "--rung", "headless"}, warning: `invalid --rung "headless"`},
+		{name: "CLI-only state on native end", args: []string{"ab12", "review", "end", "--state", "killed"}, warning: "requires --state done or failed"},
+		{name: "end ignores profile flags", args: []string{"ab12", "review", "end", "--state", "done", "--kind", "ignored", "--cli", "ignored", "--effort", "ignored"}},
+		{name: "duplicate", args: []string{"ab12", "review", "end", "--state", "done"}, warning: "no open dispatch start"},
+		{name: "bad change", args: []string{"zzzz", "review", "start"}, warning: "zzzz"},
+		{name: "bad stage", args: []string{"ab12", "reveiw", "start"}, warning: `unknown stage "reveiw"`},
+		{name: "bad action", args: []string{"ab12", "review", "finish"}, warning: "invalid action"},
+		{name: "bad start kind", args: []string{"ab12", "review", "start", "--kind", "restart"}, warning: "invalid --kind"},
+		{name: "invalid rung on start", args: []string{"ab12", "review", "start", "--rung", "pane"}, warning: `invalid --rung "pane"`},
+		{name: "missing state", args: []string{"ab12", "review", "end"}, warning: "--state"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := logCmd()
+			var out, errOut bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SetErr(&errOut)
+			cmd.SetArgs(append([]string{"dispatch"}, tc.args...))
+			if err := cmd.Execute(); err != nil || out.Len() != 0 {
+				t.Fatalf("log dispatch = %q, %v", out.String(), err)
+			}
+			stderr := errOut.String()
+			if tc.warning == "" {
+				if stderr != "" {
+					t.Fatalf("unexpected warning: %q", stderr)
+				}
+			} else if !strings.HasPrefix(stderr, "Warning: fab log dispatch:") || !strings.Contains(stderr, tc.warning) || strings.Count(stderr, "\n") != 1 {
+				t.Fatalf("stderr = %q, want one warning containing %q", stderr, tc.warning)
+			}
+		})
+	}
+	events := readDispatchEvents(t, path)
+	if len(events) != 2 || events[0]["action"] != "start" || events[1]["action"] != "end" || events[1]["state"] != "done" {
+		t.Fatalf("want one start/end pair, got %v", events)
+	}
+	for _, event := range events {
+		if event["rung"] != "native" || event["kind"] != "fresh" || event["model"] != "claude-opus-5-5" || event["effort"] != "high" || event["cli"] != nil {
+			t.Errorf("unexpected native run profile: %v", event)
+		}
+	}
+}
+
+func readDispatchEvents(t *testing.T, path string) []map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []map[string]any
+	for line := range bytes.Lines(data) {
+		var event map[string]any
+		if err := json.Unmarshal(line, &event); err != nil {
+			t.Fatalf("invalid history entry %q: %v", line, err)
+		}
+		if event["event"] == "dispatch" {
+			events = append(events, event)
+		}
+	}
+	return events
 }
