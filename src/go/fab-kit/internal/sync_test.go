@@ -2,8 +2,10 @@ package internal
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -167,5 +169,65 @@ func TestReexecFabKit_NotOnPathReturnsError(t *testing.T) {
 	err := reexecFabKit("1.0.0")
 	if err == nil || !strings.Contains(err.Error(), "not found on PATH") {
 		t.Errorf("expected PATH lookup error, got: %v", err)
+	}
+}
+
+func TestReexecEnv_ReplacesInheritedMarker(t *testing.T) {
+	// An inherited marker (exported empty, or a stale value) must be replaced,
+	// not shadowed: the result carries exactly one entry, set to installed.
+	for _, inherited := range []string{reexecEnvVar + "=", reexecEnvVar + "=0.1.0"} {
+		env := reexecEnv([]string{"A=1", inherited, "B=2"}, "1.0.0")
+		var markers []string
+		for _, kv := range env {
+			if strings.HasPrefix(kv, reexecEnvVar+"=") {
+				markers = append(markers, kv)
+			}
+		}
+		if !slices.Equal(markers, []string{reexecEnvVar + "=1.0.0"}) {
+			t.Errorf("inherited %q: expected exactly one %s=1.0.0 entry, got %v", inherited, reexecEnvVar, markers)
+		}
+		if !slices.Contains(env, "A=1") || !slices.Contains(env, "B=2") {
+			t.Errorf("inherited %q: other variables dropped: %v", inherited, env)
+		}
+	}
+}
+
+// TestReexecEnv_HelperProcess is the child half of
+// TestReexecEnv_ChildSeesInstalledWithExportedEmptyMarker; it is a no-op
+// unless that test spawns it.
+func TestReexecEnv_HelperProcess(t *testing.T) {
+	if os.Getenv("FAB_KIT_REEXEC_HELPER") != "1" {
+		t.Skip("helper process only")
+	}
+	fmt.Print(os.Getenv(reexecEnvVar))
+	os.Exit(0)
+}
+
+func TestReexecEnv_ChildSeesInstalledWithExportedEmptyMarker(t *testing.T) {
+	// Regression: with FAB_KIT_REEXEC exported empty, the re-exec'd process
+	// must read the installed version. os.StartProcess, like syscall.Exec,
+	// passes the env slice through without de-duplication (os/exec would
+	// dedupe and mask the bug), so the child sees what an exec'd fab-kit sees.
+	t.Setenv(reexecEnvVar, "")
+	env := append(reexecEnv(os.Environ(), "1.0.0"), "FAB_KIT_REEXEC_HELPER=1")
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	proc, err := os.StartProcess(os.Args[0],
+		[]string{os.Args[0], "-test.run=^TestReexecEnv_HelperProcess$"},
+		&os.ProcAttr{Env: env, Files: []*os.File{nil, w, os.Stderr}})
+	w.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := io.ReadAll(r)
+	r.Close()
+	if _, err := proc.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(out)); !strings.HasPrefix(got, "1.0.0") {
+		t.Errorf("child read %s=%q, want 1.0.0", reexecEnvVar, got)
 	}
 }

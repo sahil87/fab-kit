@@ -153,8 +153,22 @@ var reexecFabKit = func(installed string) error {
 		return fmt.Errorf("fab-kit not found on PATH: %w", err)
 	}
 	argv := append([]string{bin}, os.Args[1:]...)
-	env := append(os.Environ(), reexecEnvVar+"="+installed)
-	return syscall.Exec(bin, argv, env)
+	return syscall.Exec(bin, argv, reexecEnv(os.Environ(), installed))
+}
+
+// reexecEnv returns environ with exactly one reexecEnvVar entry, set to
+// installed. syscall.Exec passes the slice through without de-duplication and
+// Go's Getenv reads the first match, so an inherited entry (even an exported
+// empty one) would shadow an appended marker and defeat the loop guard.
+func reexecEnv(environ []string, installed string) []string {
+	prefix := reexecEnvVar + "="
+	env := make([]string, 0, len(environ)+1)
+	for _, kv := range environ {
+		if !strings.HasPrefix(kv, prefix) {
+			env = append(env, kv)
+		}
+	}
+	return append(env, prefix+installed)
 }
 
 // versionGuard ensures fab_version <= system fab-kit version.

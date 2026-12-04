@@ -69,8 +69,8 @@ The `sync` row in `src/kit/skills/_cli-fab-lifecycle.md` (the partial that now o
 
 ### Phase 2: Core Implementation
 
-- [x] T001 In `src/go/fab-kit/internal/sync.go`: add `const reexecEnvVar = "FAB_KIT_REEXEC"`, the `reexecFabKit` package-var seam (LookPath → `syscall.Exec(bin, [bin]+os.Args[1:], os.Environ()+FAB_KIT_REEXEC=installed)`), and the re-exec step in `versionGuard`'s successful-post-state branch with loop guard, stdout progress line, stderr WARN on failure, and fallthrough to the existing re-run error; update the `versionGuard` doc comment <!-- R1 R2 R3 R4 R5 -->
-- [x] T002 In `src/go/fab-kit/internal/sync_test.go`: extend the guard-seam helper to stub `reexecFabKit` (default stub fails the test if called) and clear `FAB_KIT_REEXEC`; rework `TestVersionGuard_PostStateUpdatedFailsCurrentSync` into a re-exec test; add loop-guard and exec-failure tests; assert no re-exec on the other branches <!-- R1 R3 R4 R5 -->
+- [x] T001 In `src/go/fab-kit/internal/sync.go`: add `const reexecEnvVar = "FAB_KIT_REEXEC"`, the `reexecFabKit` package-var seam (LookPath → `syscall.Exec(bin, [bin]+os.Args[1:], os.Environ()+FAB_KIT_REEXEC=installed)`), and the re-exec step in `versionGuard`'s successful-post-state branch with loop guard, stdout progress line, stderr WARN on failure, and fallthrough to the existing re-run error; update the `versionGuard` doc comment <!-- R1 R2 R3 R4 R5 --> <!-- rework: syscall.Exec does not dedupe env; an inherited FAB_KIT_REEXEC entry shadows the appended one — build env with exactly one entry -->
+- [x] T002 In `src/go/fab-kit/internal/sync_test.go`: extend the guard-seam helper to stub `reexecFabKit` (default stub fails the test if called) and clear `FAB_KIT_REEXEC`; rework `TestVersionGuard_PostStateUpdatedFailsCurrentSync` into a re-exec test; add loop-guard and exec-failure tests; assert no re-exec on the other branches <!-- R1 R3 R4 R5 --> <!-- rework: add exported-empty FAB_KIT_REEXEC regression test via a raw (non-deduping) subprocess -->
 - [x] T003 Run `go test ./internal/...` in `src/go/fab-kit` (plus `go vet`) and fix failures <!-- R1 R3 R4 R5 -->
 
 ### Phase 4: Polish
@@ -81,38 +81,56 @@ The `sync` row in `src/kit/skills/_cli-fab-lifecycle.md` (the partial that now o
 
 ### Functional Completeness
 
-- [ ] A-001 R1: On successful post-state with `FAB_KIT_REEXEC` unset, `versionGuard` calls `reexecFabKit(installed)` exactly once after printing `Re-running with fab-kit v{installed}...`
-- [ ] A-002 R2: The production `reexecFabKit` resolves the binary with `exec.LookPath("fab-kit")` and passes `[bin] + os.Args[1:]` with `FAB_KIT_REEXEC={installed}` appended to `os.Environ()`
-- [ ] A-003 R5: `reexecFabKit` is a package var and `reexecEnvVar` a named constant
-- [ ] A-004 R6: `_cli-fab-lifecycle.md` `sync` row describes re-exec as the success path and the re-run message as the fallback
+- [x] A-001 R1: On successful post-state with `FAB_KIT_REEXEC` unset, `versionGuard` calls `reexecFabKit(installed)` exactly once after printing `Re-running with fab-kit v{installed}...`
+  The post-state test counts one call with 1.0.0. The progress line precedes the call in versionGuard.
+- [x] A-002 R2: The production `reexecFabKit` resolves the binary with `exec.LookPath("fab-kit")` and passes `[bin] + os.Args[1:]` with `FAB_KIT_REEXEC={installed}` appended to `os.Environ()`
+  An isolated `sync --shim` preserved both arguments. The replacement Go process read `FAB_KIT_REEXEC=1.0.0` with the incoming marker both unset and exported empty. The unit test also verified that unrelated variables survive.
+- [x] A-003 R5: `reexecFabKit` is a package var and `reexecEnvVar` a named constant
+  sync.go declares the constant and package-level function variable.
+- [x] A-004 R6: `_cli-fab-lifecycle.md` `sync` row describes re-exec as the success path and the re-run message as the fallback
+  The lifecycle reference describes the success path, one-shot marker, fallback, and too-old outcomes.
 
 ### Behavioral Correctness
 
-- [ ] A-005 R1: The guard no longer unconditionally returns the re-run error when the update landed; the re-run error is only reached when exec is skipped or fails
+- [x] A-005 R1: The guard no longer unconditionally returns the re-run error when the update landed; the re-run error is only reached when exec is skipped or fails
+  The subprocess received control through the production exec call. The pre-set marker and simulated exec error reached the fallback.
 
 ### Scenario Coverage
 
-- [ ] A-006 R1: A test asserts the stub is invoked once with the installed version
-- [ ] A-007 R3: A test asserts no invocation when `FAB_KIT_REEXEC` is set, with the `re-run 'fab sync'` error returned
-- [ ] A-008 R4: A test asserts the `re-run 'fab sync'` error when the stub returns an error
+- [x] A-006 R1: A test asserts the stub is invoked once with the installed version
+  TestVersionGuard_PostStateUpdatedReexecs passed.
+- [x] A-007 R3: A test asserts no invocation when `FAB_KIT_REEXEC` is set, with the `re-run 'fab sync'` error returned
+  TestVersionGuard_ReexecLoopGuard passed with the fail-on-call stub and the expected fallback.
+- [x] A-008 R4: A test asserts the `re-run 'fab sync'` error when the stub returns an error
+  TestVersionGuard_ReexecFailureFallsBack passed.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R4: Dev bypass, sufficient version, not-brew, release-lag, and unverifiable-post-state tests run with a stub that fails on call, proving those paths never re-exec
+- [x] A-009 R4: Dev bypass, sufficient version, not-brew, release-lag, and unverifiable-post-state tests run with a stub that fails on call, proving those paths never re-exec
+  The five guard-path tests passed with the fail-on-call stub installed.
 
 ### Code Quality
 
-- [ ] A-010 Pattern consistency: the seam mirrors `installedBinaryVersion`/`isBrewInstalled`; the exec mirrors `execFabKit` in `cmd/fab/main.go`
-- [ ] A-011 No unnecessary duplication: LookPath/exec logic stays a small seam; no duplicated version-parsing
-- [ ] A-012 No magic strings: env var name is the `reexecEnvVar` constant
-- [ ] A-013 Go changes ship tests: `sync_test.go` updated in the same change and `go test ./internal/...` passes
-- [ ] A-014 CLI ⇒ docs: the owning CLI reference partial is updated for the changed `sync` behavior
+- [x] A-010 Pattern consistency: the seam mirrors `installedBinaryVersion`/`isBrewInstalled`; the exec mirrors `execFabKit` in `cmd/fab/main.go`
+  The seam follows update.go's package-variable pattern and the router's argv and syscall.Exec convention.
+- [x] A-011 No unnecessary duplication: LookPath/exec logic stays a small seam; no duplicated version-parsing
+  The seam uses the existing post-state version and contains no additional version parsing.
+- [x] A-012 No magic strings: env var name is the `reexecEnvVar` constant
+  Production code and tests reference the named constant.
+- [x] A-013 Go changes ship tests: `sync_test.go` updated in the same change and `go test ./internal/...` passes
+  The added tests are in sync_test.go. go test -count=1 ./internal/... passed.
+- [x] A-014 CLI ⇒ docs: the owning CLI reference partial is updated for the changed `sync` behavior
+  The sync row in the owning lifecycle partial describes the changed behavior.
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None. The existing fallback still handles a failed exec or a repeated guard trip.
 
 ## Assumptions
 
