@@ -1,0 +1,11 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-04T10:16:03Z"}
+{"args":"fix: fab sync should re-exec the upgraded fab-kit binary after an in-guard auto-update instead of failing with re-run 'fab sync'","cmd":"fab-new","event":"command","ts":"2026-12-04T10:16:03Z"}
+{"delta":"+0.0","event":"confidence","score":4.8,"trigger":"calc-score","ts":"2026-12-04T10:17:09Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T15:40:14Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T15:41:58Z"}
+{"event":"review","result":"failed","ts":"2026-12-04T15:45:23Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T15:45:23Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T15:46:14Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-04T15:47:15Z"}
+{"event":"review","result":"passed","ts":"2026-12-04T15:47:15Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-04T15:48:11Z"}

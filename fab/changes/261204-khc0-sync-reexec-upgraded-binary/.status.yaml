@@ -1,0 +1,57 @@
+id: khc0
+name: 261204-khc0-sync-reexec-upgraded-binary
+created: 2026-12-04T10:16:03Z
+created_by: sahil-noon
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 4
+    acceptance_count: 14
+    acceptance_completed: 14
+confidence:
+    certain: 8
+    confident: 3
+    tentative: 0
+    unresolved: 0
+    score: 4.8
+    fuzzy: true
+    dimensions:
+        signal: 76.8
+        reversibility: 89.1
+        competence: 85.5
+        disambiguation: 81.4
+stage_metrics:
+    intake: {started_at: "2026-12-04T10:16:03Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T15:40:14Z"}
+    apply: {started_at: "2026-12-04T15:45:23Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-04T15:46:14Z"}
+    review: {started_at: "2026-12-04T15:46:14Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-04T15:47:15Z"}
+    hydrate: {started_at: "2026-12-04T15:47:15Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T15:48:11Z"}
+    ship: {started_at: "2026-12-04T15:48:11Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T15:48:38Z"}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/739
+base_branch: main
+true_impact:
+    added: 540
+    deleted: 13
+    net: 527
+    excluding:
+        added: 188
+        deleted: 9
+        net: 179
+    tests:
+        added: 138
+        deleted: 4
+        net: 134
+    computed_at: "2026-12-04T15:48:38Z"
+    computed_at_stage: ship
+summary: fab sync re-execs the upgraded fab-kit after an in-guard auto-update (one-shot FAB_KIT_REEXEC loop guard, single env entry) instead of failing with re-run guidance
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-04T15:48:38Z
