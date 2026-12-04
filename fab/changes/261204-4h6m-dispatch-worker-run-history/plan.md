@@ -176,51 +176,59 @@ An exclusive `internal/lockfile` lock on `.fab-dispatch/{id}/{stage}.yaml` (new 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `dispatch` start/end events carry exactly the specified keys, empty `cli`/`model`/`effort` omitted, end copies the matched start's profile and adds `state` + clamped `duration_s`; one writer in `internal/log` is used by both arms
-- [ ] A-002 R1: the history lock sibling is under a `.fab-*` name and is git-ignored
-- [ ] A-003 R2: CLI ends bind by the on-disk token with observation binding; native ends close only the latest native start, with no fallback
-- [ ] A-004 R3: every dispatch-event write failure warns on stderr and leaves the host command's exit code and stdout unchanged
-- [ ] A-005 R4: dispatch records carry `cli`/`model`/`effort`/`kind`/`run` (omitempty), set by start/open/restart/reuse as specified; empty records stay byte-identical
-- [ ] A-006 R5: headless and pane starts are appended at the specified moments with the specified kinds; deliver persists the token before the first keystroke and reconciles a present result
-- [ ] A-007 R5: relaunch verbs (and the reuse source) close the prior attempt before clearing its files; refusal paths write nothing
-- [ ] A-008 R6: wait/status/reap append one end on a terminal observation; kill appends `killed` before terminating; end ts uses the artifact mtime rules
-- [ ] A-009 R7: deliver, relaunch, kill and ready take the per-stage record lock with a bounded named timeout; `lockfile.Lock`'s default is unchanged
-- [ ] A-010 R8: `fab log dispatch` exists with the specified signature and always exits 0, appending nothing on every invalid case
-- [ ] A-011 R9: `_dispatch.md` owns the native wrap rule in one subsection listed in Contents; Worker Continuation and Stage Dispatch Procedure point at it; the restart-budget sentence is reworded; `_preamble.md` core is unchanged
-- [ ] A-012 R10: `_dispatch.md` § Self-Managed Stage Dispatch owns the gated publish rule; `fab-fff.md` and `fab-continue.md` only point
-- [ ] A-013 R11: `_cli-fab.md` § fab log and `_cli-fab-pane.md` § fab dispatch document the new surface as specified
+- [x] A-001 R1: `dispatch` start/end events carry exactly the specified keys, empty `cli`/`model`/`effort` omitted, end copies the matched start's profile and adds `state` + clamped `duration_s`; one writer in `internal/log` is used by both arms — verified: `internal/log` `DispatchRun.entry` + `DispatchEnd` (end copies matched start, `max(0,…)` clamp); `TestDispatchHistoryShape`; both arms call `log.DispatchStart`/`DispatchEnd`
+- [x] A-002 R1: the history lock sibling is under a `.fab-*` name and is git-ignored — verified: `git check-ignore` → `.gitignore:23 .fab-*` for `.fab-dispatch-history.lock`; scaffold fragment also has `.fab-*`
+- [x] A-003 R2: CLI ends bind by the on-disk token with observation binding; native ends close only the latest native start, with no fallback — verified: `appendObservedDispatchEnd` re-reads `run`; `openDispatchStart` filters by token+rung, native returns latest start only; `TestDispatchEndKeepsCLIAndNativeRunsSeparate`, `TestDispatchEndNativeRetryLeavesEarlierStartOpen`
+- [x] A-004 R3: every dispatch-event write failure warns on stderr and leaves the host command's exit code and stdout unchanged — verified: `withDispatchHistory` warns via `warnDispatchHistory`; `saveDispatchStart` returns only the record-save error; `TestDispatchStatus_WarnsWhenHistoryIsUnreadable`
+- [x] A-005 R4: dispatch records carry `cli`/`model`/`effort`/`kind`/`run` (omitempty), set by start/open/restart/reuse as specified; empty records stay byte-identical — verified: `dispatch.Dispatch` omitempty fields; `runDispatchLaunch` (kind via `addLaunchFlags`), reuse sets `KindReuse`; byte-identical legacy headless assertion in `dispatch_test.go`
+- [x] A-006 R5: headless and pane starts are appended at the specified moments with the specified kinds; deliver persists the token before the first keystroke and reconciles a present result — verified: headless `saveDispatchStart` after launch; pane start in `recordPaneDeliveryHistory`; token saved before `verifyPaneDelivery`; `reconcilePaneResult`; `TestDispatchDeliver_ReconcilesResultDuringVerification`
+- [x] A-007 R5: relaunch verbs (and the reuse source) close the prior attempt before clearing its files; refusal paths write nothing — verified: `closePriorDispatch` before `dispatchAttemptFiles` removal / `publishReusedPane`; reuse source closed on `done`; native/pane refusals return before `MkdirAll`
+- [x] A-008 R6: wait/status/reap append one end on a terminal observation; kill appends `killed` before terminating; end ts uses the artifact mtime rules — verified: `dispatchHistoryEnd` in status/wait/reap; kill appends `killed` before `killDispatchWorker`; `dispatchEndTime` mtime rules; `TestDispatchWait_RecordsResultTimeOnce`, `TestDispatchKill_*`
+- [x] A-009 R7: deliver, relaunch, kill and ready take the per-stage record lock with a bounded named timeout; `lockfile.Lock`'s default is unchanged — verified: `lockDispatchRecord` (`LockWithTimeout`, `dispatchRecordLockTimeout`) in deliver/launch/reuse/kill/ready; `Lock` still uses `DefaultTimeout` (10s)
+- [x] A-010 R8: `fab log dispatch` exists with the specified signature and always exits 0, appending nothing on every invalid case — verified: `logDispatchCmd` `ExactArgs(3)`, `Run` (no error return) prints `Warning: fab log dispatch:`; `TestLogDispatch` table
+- [x] A-011 R9: `_dispatch.md` owns the native wrap rule in one subsection listed in Contents; Worker Continuation and Stage Dispatch Procedure point at it; the restart-budget sentence is reworded; `_preamble.md` core is unchanged — verified: `_dispatch.md` § Worker Run History + Contents entry; Worker Continuation and Stage Dispatch Procedure step 3 point; budget sentence reworded; `_preamble.md` unchanged in diff
+- [x] A-012 R10: `_dispatch.md` § Self-Managed Stage Dispatch owns the gated publish rule; `fab-fff.md` and `fab-continue.md` only point — verified: publish rule in § Self-Managed Stage Dispatch; `fab-fff.md` Step 4 and `fab-continue.md` ship/review-pr rows route to that section without restating
+- [x] A-013 R11: `_cli-fab.md` § fab log and `_cli-fab-pane.md` § fab dispatch document the new surface as specified — verified: `_cli-fab.md` § fab log signatures/contract/shape/Common callers; `_cli-fab-pane.md` § Worker run history + deliver/restart/kill/reap/wait edits
 
 ### Behavioral Correctness
 
-- [ ] A-014 R2: a repeated observation after a run is closed appends nothing, including when an open native start exists for the same stage
-- [ ] A-015 R6: `kill` on a running worker followed by `status` yields exactly one end (`killed`)
+- [x] A-014 R2: a repeated observation after a run is closed appends nothing, including when an open native start exists for the same stage — verified: `TestDispatchStatus_DoesNotCloseNativeRun`, `TestDispatchEndKeepsCLIAndNativeRunsSeparate`
+- [x] A-015 R6: `kill` on a running worker followed by `status` yields exactly one end (`killed`) — verified: `TestDispatchKill_RecordsEndBeforePaneTermination` (no `orphaned` after `killed`)
 
 ### Scenario Coverage
 
-- [ ] A-016 R2: tests cover the two-observer race, native A/B retry, cross-arm repeated observation, wait-armed-before-deliver, and the observation-binding replacement race
-- [ ] A-017 R5: tests cover continuation and reuse kinds, prior-run close at deliver, reconciliation asserted before any `status` call, and restart after an unobserved headless exit
-- [ ] A-018 R7: tests cover restart, kill and ready blocked behind an in-progress deliver
-- [ ] A-019 R8: tests cover the start/end pair and the `reveiw`, `--rung pane`, and unresolvable-change cases
+- [x] A-016 R2: tests cover the two-observer race, native A/B retry, cross-arm repeated observation, wait-armed-before-deliver, and the observation-binding replacement race — verified: two-observer race + native A/B + cross-arm in `log_test.go`; `TestDispatchWait_ArmedBeforeDeliveryClosesPaneRun`, `TestDispatchWait_DelayedObservationDoesNotCloseContinuation`
+- [x] A-017 R5: tests cover continuation and reuse kinds, prior-run close at deliver, reconciliation asserted before any `status` call, and restart after an unobserved headless exit — verified: continuation kind (`dispatch_deliver_test.go`), reuse kind (`dispatch_open_test.go`), reconciliation before status, `TestDispatchRestart_ClosesUnobservedExitBeforeReplacingAttempt`
+- [x] A-018 R7: tests cover restart, kill and ready blocked behind an in-progress deliver — verified: `TestDispatchRestart_WaitsForDeliveryHistoryBeforeReplacingAttempt`, `TestDispatchKill_WaitsForDeliveryStartBeforeTerminating`, `TestDispatchReady_WaitsForDeliveryAndRefusesMidStageInput`
+- [x] A-019 R8: tests cover the start/end pair and the `reveiw`, `--rung pane`, and unresolvable-change cases — verified: `TestLogDispatch` covers pair, `reveiw`, `--rung pane`, `zzzz`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-020 R2: malformed history lines and a missing history file are tolerated
-- [ ] A-021 R7: a record-lock acquisition timeout surfaces as the verb's error, and no verb waits on another stage's lock while holding one
-- [ ] A-022 R10: ship failure, review-pr `outcome: failure`, a mismatched branch, or a clean history file each produce no commit and no push
+- [x] A-020 R2: malformed history lines and a missing history file are tolerated — verified: `readDispatchHistory` skips unparsable lines and treats a missing file as empty; `historyLineSeparator` guards a truncated tail; covered in `TestDispatchEndCorrelatesAcrossStagesAndObservers`
+- [x] A-021 R7: a record-lock acquisition timeout surfaces as the verb's error, and no verb waits on another stage's lock while holding one — verified by inspection: every `lockDispatchRecord` error is returned; reuse reads the source and `refuseMidStageDelivery` reads siblings without their locks (no dedicated timeout test)
+- [x] A-022 R10: ship failure, review-pr `outcome: failure`, a mismatched branch, or a clean history file each produce no commit and no push — verified: prose gates on success + branch match, clean file skips commit/push, failures leave the end local
 
 ### Code Quality
 
-- [ ] A-023 Pattern consistency: new Go and skill prose follow surrounding naming, error-handling and section patterns
-- [ ] A-024 No unnecessary duplication: the event shape has one writer; CLI-arm history helpers are shared across verbs; skill rules are stated once (owner-or-pointer)
-- [ ] A-025 Readability: no god functions added without reason; magic strings for kinds, rungs and states are named constants
-- [ ] A-026 Canonical source only: no edits under `.agents/skills/` or `.claude/skills/`; no deployed file cites fab-kit-only paths
-- [ ] A-027 Go changes ship tests; `gofmt` clean; scoped tests (with `-race` where specified) and the `src/go/fab-kit` guard tests pass
+- [x] A-023 Pattern consistency: new Go and skill prose follow surrounding naming, error-handling and section patterns — verified: Go follows surrounding cobra/atomicfile/lockfile patterns; skill prose follows section/pointer style
+- [x] A-024 No unnecessary duplication: the event shape has one writer; CLI-arm history helpers are shared across verbs; skill rules are stated once (owner-or-pointer) — verified: one writer in `internal/log`; `dispatch_history.go` shared by all verbs; native rule owned once in `_dispatch.md`
+- [x] A-025 Readability: no god functions added without reason; magic strings for kinds, rungs and states are named constants — verified: kinds/states/rung are named constants; `runDispatchLaunch` was already long and grew modestly for the lock + prior close
+- [x] A-026 Canonical source only: no edits under `.agents/skills/` or `.claude/skills/`; no deployed file cites fab-kit-only paths — verified: no `.agents/`/`.claude/` paths in diff; no fab-kit-only citations in added `src/kit` lines; fab-kit guard tests pass
+- [x] A-027 Go changes ship tests; `gofmt` clean; scoped tests (with `-race` where specified) and the `src/go/fab-kit` guard tests pass — verified: `gofmt -l` clean; `go test -race` on log/lockfile/dispatch/pane and `./cmd/fab/...` pass; `go test ./...` in `src/go/fab-kit` passes
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- `src/go/fab/cmd/fab/dispatch_deliver.go:92` — the first `checkDeliveryRecord(dir, stage, rec)` re-reads the record that was just loaded under the per-stage record lock; no locked writer can change it in between, so the check is redundant (and is the one pre-submission error path that skips `restoreStash`)
+
+## Deferred Findings
+
+- should-fix — `src/go/fab/cmd/fab/dispatch_deliver.go:92` — when the first `checkDeliveryRecord` fails, `runDispatchDeliver` returns without `restoreStash(cmd, stash)`, although `stashSignals` (line 87) has already removed the prior `{stage}-result.yaml`/`{stage}.exit`; every other pre-submission error path restores them. Restore the stash on that error, or drop the redundant check
 
 ## Assumptions
 
