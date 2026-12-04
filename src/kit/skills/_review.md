@@ -48,11 +48,13 @@ Only these two modes are valid:
 
 The dispatched worker IS the single review agent: it reads this file, runs the applicable merged checklists inline with full repository access, and returns one unified findings list. There is no nested/parallel dispatch or findings-merge step. Sequencer dispatch lives in `fab-continue.md` Normal Flow and `_pipeline.md` Step 2.
 
+A continued reviewer re-runs this whole procedure on the current diff. See `_preamble.md` § Worker Continuation for the prompt rules.
+
 **Framing** (present in this file, which the worker reads): *"conformance to plan.md is necessary but not sufficient; also judge the diff on its own merits against the repo."* There is **no read-prohibition** and **no phase-ordering** on `plan.md` — the worker MAY read anything in any order (`plan.md` rides in the review diff regardless, so an ordering instruction would be flaky).
 
 **Context the worker operates on**:
 - Standard subagent context files (per `_preamble.md` § Standard Subagent Context)
-- The diff of all changed files, computed against the merge-base of the branch returned by `fab resolve --base-branch` (see `_cli-fab.md` § fab resolve). The sequencer supplies the change's `{id}`.
+- In every review attempt, compute the diff and changed-file list from the merge base to the **current worktree**. This includes committed, staged, and unstaged changes. The merge base is taken against the branch returned by `fab resolve --base-branch` (see `_cli-fab.md` § fab resolve). The sequencer supplies the change's `{id}`.
 
   ```bash
   base_branch=$(fab resolve --base-branch "{id}") || exit 1
@@ -65,12 +67,14 @@ The dispatched worker IS the single review agent: it reads this file, runs the a
     printf 'Cannot compute a merge base with %s.\n' "$base_ref" >&2
     exit 1
   }
-  git diff "$base"...HEAD
+  git diff "$base"
+  git diff --name-only "$base"
+  git ls-files --others --exclude-standard
   ```
 
   If preparing the diff exits non-zero, return `status: failure` with the error from stderr as the reason and no verdict (sequencer handling: `_preamble.md` § Dispatch-Prompt Obligations, obligation 1).
 
-- The list of changed file paths: use the same resolved `<base>` with `git diff --name-only <base>...HEAD`
+  In `diff-only` mode, exclude untracked files under the change's own `fab/changes/{name}/` folder, which holds artifacts reconstructed from the diff. Apply the expected-area check in `git-pr.md` Step 3a item 1 to the remaining untracked paths before opening any of their contents. Add in-area files to the changed-file list. Check each in-area path for a symlink (`test -L`) before opening it. For a symlink, review only the target path text from `readlink`, which is what Git records. Leave the target unopened whether it is inside or outside the expected write areas or missing. Inspect the contents of other in-area files directly. Leave out-of-area files unopened and report their paths together in one finding because the boundary commit stops on them.
 - Full tool access (Read, Edit, Write, Bash, per `_preamble.md` § Standard Subagent Context) — the worker MAY read any file in the repo, and MAY modify `plan.md` (marking acceptance checkmarks in the Plan-Conformance Steps below)
 
 ### Plan-Conformance Steps (`full` mode only)

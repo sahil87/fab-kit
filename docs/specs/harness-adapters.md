@@ -19,11 +19,9 @@
 > per-adapter delivery mechanism and observable-state subset, and records that steering a pane worker
 > changes no obligation. Nothing was silently redefined inside a skill file.
 >
-> **Amended by `260808-tv3g-native-apply-worker-resume`** — worker continuation (reusing the **apply**
-> worker across rework cycles) is recorded as a **native-adapter-only** capability with a mandatory
-> fresh-dispatch fallback, and the headless adapter is stated to be deliberately non-resumable while the
-> pane adapter is left unchanged. Same explicit-amendment route as above: the capability is amended
-> into this spec rather than silently redefined inside a skill file.
+> **Amended by `260808-tv3g-native-apply-worker-resume`** — this amendment introduced apply-worker
+> continuation on the native adapter with a mandatory fresh-dispatch fallback and established that
+> the headless adapter is non-resumable. The pane extension is recorded below.
 >
 > **Amended by `260809-3oz7-pane-readiness-gate-sendkeys-delivery`** — the interactive-pane adapter's
 > **prompt delivery moves off the spawn command**. The pointer is no longer embedded as a positional
@@ -44,13 +42,16 @@
 > its own sentinel — per the agent-messaging spec's ownership split ("fab consumes, never
 > reimplements"). The shell-foreground takeover precondition, the fail-open raw-tmux fallback, and every
 > report/exit-code MUST below are unchanged and bind both arms. Same explicit-amendment route as above.
+>
+> **Amended by `261203-2izi-continue-review-worker-across-rework` (2026-12-03)** — the auto-rework
+> loop continues the review worker in both lanes on the native and pane adapters. The continued
+> reviewer checks the current diff in full. Sequencers with an auto-rework loop defer the review
+> pane's reap until the loop ends.
 
-Fab runs a six-stage pipeline (`intake → apply → review → hydrate → ship → review-pr`). Every
-post-intake stage is executed by **dispatching a worker** in a fresh context that returns a structured
-result (see [`stage-models.md`](stage-models.md) § Why this is possible now, and `_preamble.md`
-§ Subagent Dispatch) — except a **continued** native apply worker, which is deliberately *not* fresh
-(§ 1), and the `/fab-ff`/`/fab-fff` **light lane**, whose non-review stages run inline in the
-sequencer's context with no dispatch at all (`_pipeline.md` § Light Lane). Historically there was one way to dispatch a worker — the Claude Code **Agent
+Fab runs a six-stage pipeline (`intake → apply → review → hydrate → ship → review-pr`). A **dispatched
+worker** starts in a fresh context and returns a structured result. The auto-rework loop can continue
+an apply or review worker (§ 1). The `/fab-ff`/`/fab-fff` **light lane** runs its non-review stages
+inline in the sequencer's context (`_pipeline.md` § Light Lane). Historically there was one way to dispatch a worker — the Claude Code **Agent
 tool** (an in-harness sub-agent). Cross-harness dispatch (e.g. a codex sequencer running `apply` on
 claude, or a claude sequencer handing a stage to codex) added a second: a **detached CLI process**
 observed via files. A third recovers what that detached process cannot offer — **watch and steer**: an
@@ -93,22 +94,22 @@ no effort parameter). The worker runs in-process; its result is the sub-agent's 
 sequencer observes the five states (below) **structurally** — it holds the sub-agent handle, so
 "running/done/failed" are direct properties of the Agent-tool call.
 
-**Worker continuation is a native-adapter-only capability** (amendment, `260808-tv3g`). Because the
-handle lives entirely in the sequencer's own context, the native adapter can *keep* a worker rather
-than re-dispatch it: an auto-rework-capable driver names its **apply** worker `apply-{id}` at
-dispatch and, on a later rework cycle, sends the triaged findings and chosen rework action to that name
-instead of paying a cold start, and instructs the worker to RE-READ from disk every artifact the
-sequencer edited at that item — always plan.md — because its in-context copy predates those edits.
-The continued worker is bound by the **same** dispatch-prompt obligations as a fresh one (result,
-block-contract carve-out, terminal `fab status refresh <change>`); only the standard **context files** are not
-re-carried, because the worker still holds them. **Continuation is an optimization with a mandatory
-fallback**: an unreachable handle — the sequencer session was resumed or restarted, the harness has
-no named-agent/message capability, the send errors, or the worker was never named — falls back to an
-ordinary fresh dispatch carrying the full obligations, so no protocol guarantee is conditioned on a
-session surviving. A resumed worker also keeps its first-dispatch `{model, effort}`: resolution runs
-only on fresh dispatches. Scope is **apply inside the rework loop only** — review workers are
-deliberately never named or continued (reviewer independence), and hydrate and every other stage always
-dispatch fresh. `_preamble.md` § Worker Continuation owns the mechanics.
+**Native worker continuation** uses a named handle in the sequencer's context. A driver names its
+apply worker `apply-{id}` in the full lane and its review worker `review-{id}` in both lanes. The
+auto-rework loop sends instructions to the existing worker. Apply receives the triaged findings and
+chosen rework action. Every review attempt, including a restart from the persisted prompt, reviews
+the current worktree per `_review.md` § Review Agent Dispatch, including staged and unstaged changes
+and non-ignored untracked files in the expected write areas. Review reads untracked symlinks as link
+text and reports outside paths together without opening their contents. Diff-only review excludes untracked files in the change’s own
+`fab/changes/{name}/` folder. A continued reviewer runs the full review for its mode regardless of
+the rework action.
+Both workers re-read `plan.md` and other files the sequencer edited. The
+continued worker owes the result, the block contract, and terminal `fab status refresh <change>`.
+The worker keeps the standard context files and its first-dispatch model and effort. An unreachable
+handle triggers an ordinary fresh dispatch with the full obligations. A replacement reviewer keeps
+the original review target and mode. Continuation is scoped to
+apply and review within the auto-rework loop. Manual review and every other dispatched stage start
+fresh. `_preamble.md` § Worker Continuation owns the mechanics.
 
 **Adapter 3 carries the same capability through a different mechanism; adapter 2 carries none.**
 
@@ -119,13 +120,10 @@ dispatch fresh. `_preamble.md` § Worker Continuation owns the mechanics.
   completion — it sits at its prompt — so the worker the native adapter keeps in memory is, here, simply
   still on screen. Resume is therefore the **same verified delivery step pointed at a different prompt**:
   the sequencer writes a continuation prompt under `.fab-dispatch/{id}/` and runs
-  `fab dispatch deliver <change> <stage> --prompt-file <path>`. Every rule tv3g fixed for the native arm
-  carries over unchanged — **apply-only scope** (review workers are never resumed, reviewer independence
-  intact), the **mandatory fresh-dispatch fallback** (a failed delivery re-runs open → gate → deliver, so
-  no protocol guarantee is conditioned on a pane surviving), **profile fixity** (no re-resolution on
-  resume), and obligations 1 and 3 without the context files. The one runtime consequence is **reap
-  timing**: the apply pane must survive to be resumed, so it is reaped when review passes rather than at
-  done-read (§ 3's reap bullet).
+  `fab dispatch deliver <change> <stage> --prompt-file <path>`. The same apply and review scope,
+  prompt obligations, and profile fixity apply. Failed delivery triggers the mandatory fresh-dispatch
+  fallback (open → gate → deliver for a pane launch), following the existing-record check in
+  `_preamble.md` § CLI-Adapter Dispatch.
 
 The pipeline still never types into a *delivered* worker — resume delivery happens only while the worker
 is `done` and sitting at its prompt, never mid-stage (§ Steering a pane worker changes no contract).
@@ -268,11 +266,11 @@ Mechanics, all fixed by this spec:
   The delivery choreography, run by `fab dispatch deliver`, MUST verify every step that could silently
   do nothing: confirm readiness → clear the input line → type the pointer → **check it echoed** →
   Enter → **confirm the screen advanced**. A failed check costs one attempt; there MUST be exactly
-  **one retry**, and a second failure MUST exit non-zero carrying the pane's screen, leaving the record's
-  delivery marker unset so a caller can distinguish "the worker never got its prompt" from "the worker
-  got it and failed at the work". Delivery MUST also clear the previous attempt's result file, so a
-  continuation reads `running` rather than the last cycle's `done` — and MUST restore it when no
-  attempt verifies. A delivery that never landed has superseded nothing, and a record left at
+  **one retry**, and a second failure MUST exit non-zero carrying the pane's screen. The delivery
+  marker reflects the last recorded verification (see `_cli-fab-pane.md` § deliver). Delivery MUST
+  also clear the previous attempt's
+  result file, so a continuation reads `running` rather than the last cycle's `done` — and MUST
+  restore it when no attempt verifies. Without that restore, a record left at
   `delivered: true` with no result reads `running`, which every recovery verb refuses: the mandatory
   fresh-dispatch fallback below would need a `kill` step to be executable at all.
 
@@ -359,13 +357,16 @@ Mechanics, all fixed by this spec:
   steerable — so across a multi-stage pipeline the carved worker column accumulates finished panes that
   hold their space indefinitely, shrinking the panes the user actually watches with every completed
   stage. The adapter therefore permits a **`fab dispatch reap <change> <stage>`** at a deterministic
-  moment the protocol already has. That moment is **stage-aware**: for every stage except **apply** it is
-  immediately after the sequencer reads a `done` result, while the **apply** pane MUST survive its own
-  `done` — it is the resume target across rework cycles — and is reaped when **review passes**, or when
-  the pipeline stops or escalates past apply for good. Reap MUST act only when the record is pane-mode
-  **and** the derived state is `done` **and**
-  the `dispatch.reap_done` policy (default *true*) allows it; every other case MUST be a reported no-op,
-  never an error. It MUST NOT be reachable from any non-`done` state — that separates it from `kill`,
+  moment the protocol already has. Reap occurs at done-read by default, including manual review.
+  For apply, the sequencer defers reap until review passes or the run stops or escalates past apply
+  for good. Inside the auto-rework loop it also defers review reap until review passes, the loop
+  exhausts, or the run stops for good. Both deferred calls require a pane launch for that stage.
+  The next sequencer to advance past review takes any deferred pane reaps still due, including on
+  manual takeover before hydrate.
+  Reap MUST act only when the record is pane-mode, the derived state is `done`, and the
+  `dispatch.reap_done` policy (default *true*) allows it. Other states, headless records, and a disabled
+  policy produce reported no-ops. A missing record is an error. Reap MUST leave non-`done` panes alone,
+  which separates it from `kill`,
   the recovery verb (§ Recovery is sequencer policy over these states) — and it MUST remove **no**
   `.fab-dispatch/` state (§ Cleanup). Reap is **shape-blind** like every other pane-ID-keyed operation,
   and it changes **no state**: result presence still wins over pane liveness, so a reaped dispatch
@@ -379,6 +380,9 @@ Mechanics, all fixed by this spec:
 The protocol is what makes an adapter interchangeable: whichever adapter launches the worker, the
 **outcome contract** is identical. It has a sequencer-side half and a worker-side half; the
 worker-side half (dispatch-prompt obligations) is **implemented by 3d**, but its rules are designed here — the deployed rule text lives in `_preamble.md` § Dispatch-Prompt Obligations (the deployed owner).
+
+Before any fresh stage launch on either branch, the existing-record check in `_preamble.md`
+§ CLI-Adapter Dispatch inspects panes with unconfirmed delivery read-only and rechecks stage progress.
 
 ### Dispatch-prompt obligations (the worker-side half — 3d implements)
 
@@ -394,10 +398,9 @@ Whatever adapter dispatches a stage, the prompt handed to the worker MUST:
 2. **Carry the standard subagent context files** — `fab/project/config.yaml`,
    `fab/project/constitution.md`, and (optional) `context.md` / `code-quality.md` / `code-review.md`
    (`_preamble.md` § Standard Subagent Context). A worker in a fresh context/harness has no other
-   awareness of project principles. **This obligation binds every *dispatch*.** A **continuation**
-   message to an already-running named worker (§ 1, native adapter only) carries obligations 1 and 3
-   only — the worker already holds the context files, which is the point of continuing it;
-   `_preamble.md` § Worker Continuation owns the mechanics.
+   awareness of project principles. **This obligation binds every *dispatch*.** A continuation sent
+   to a named native worker or delivered to a completed pane worker (§ 1) carries obligations 1 and 3.
+   The worker already holds the context files. `_preamble.md` § Worker Continuation owns the mechanics.
 3. **End with a post-stage `fab status refresh <change>` epilogue** so the worker recomputes state from
    artifacts after finishing (the pull-based state-recompute surface change 3a lands — `fab status
    refresh`, replacing the removed artifact-write hook). This keeps a dispatched stage's `.status.yaml`
@@ -408,8 +411,7 @@ varies — the dispatched prompt itself (native), the command's stdin (headless)
 a one-line **pointer** to it (pane). The three obligations above bind every **dispatch** prompt's
 *content* identically: a pane worker that reads its pointer is reading the same block prompt, with the
 same result-file, context-file, and refresh-epilogue obligations, that the other two adapters hand over
-directly. A **continuation** message is not a dispatch and carries obligations 1 and 3 only — see
-obligation 2's carve-out above.
+directly. For continuation prompts, see obligation 2's carve-out above.
 
 **Self-managing stages (ship/review-pr).** The block-contract transition prohibition — a dispatched
 worker runs no `fab status` transition command; the sequencer owns every transition — is scoped to
