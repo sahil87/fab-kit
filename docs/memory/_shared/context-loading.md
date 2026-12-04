@@ -36,16 +36,16 @@ This gives the agent awareness of project settings, constraints, project context
 
 Skills declare additional helper files via the `helpers:` frontmatter list. Allowed values (ten): `_generation`, `_review`, `_cli-fab`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`. After reading `_preamble`, the agent MUST read `.agents/skills/{helper}/SKILL.md` for each declared helper before executing the skill body. Pipeline skills reach `_cli-fab-pane.md` § fab dispatch by pointer through `_dispatch.md` § CLI-Adapter Dispatch.
 
-**Stage-conditional loading**: A skill may read a helper at its point of use with an explicit in-body instruction. This leaves the helper off the unconditional frontmatter list. The `/fab-continue` sequencer reads `_dispatch` before post-intake dispatch. Intake regeneration and the apply worker's Plan Generation sub-step read `_generation` and `_srad`. Review Behavior reads `_review`. See [Execution Skills](/pipeline/execution-skills.md) § Stage-Conditional Helper Loading.
+**Stage-conditional loading**: A skill may read a helper at its point of use with an explicit in-body instruction. This leaves the helper off the unconditional frontmatter list. The `/fab-continue` sequencer reads `_dispatch` before post-intake dispatch. Intake regeneration reads `_intake` and `_srad`. The apply worker's Plan Generation sub-step reads `_generation` and `_srad`. Review Behavior reads `_review`. See [Execution Skills](/pipeline/execution-skills.md) § Stage-Conditional Helper Loading.
 
 Current mapping:
 
 | Skill(s) | `helpers:` |
 |----------|------------|
-| `fab-new`, `fab-draft` | `[_generation, _srad, _intake]` (consumers declare underlying helpers rather than inheriting transitively — the `_pipeline` precedent) |
-| `fab-continue` | omitted (in-body reads of `_generation`, `_review`, `_srad`, `_dispatch`) |
+| `fab-new`, `fab-draft` | `[_srad, _intake]` |
+| `fab-continue` | omitted (in-body reads of `_intake`, `_generation`, `_review`, `_srad`, `_dispatch`) |
 | `fab-ff`, `fab-fff` | `[_generation, _review, _srad, _pipeline, _dispatch]` (driver-level rework edits `plan.md` sections directly, so `_generation` stays unconditional; `_pipeline` is the shared ff/fff pipeline bracket and constitutes the wrappers' entire body, so its load is unconditional by construction (szxd)) |
-| `fab-adopt` | `[_srad, _generation, _review, _pipeline, _dispatch]` |
+| `fab-adopt` | `[_srad, _review, _pipeline, _dispatch]` |
 | `fab-clarify` | `[_srad]` |
 | `code-reorg`, `code-dedupe` | `[_srad]` (report-only analysis skills — SRAD grades report-item confidence; no `_intake`/`_generation`) |
 | `fab-incognito` | `[_pipeline, _intake, _srad, _generation, _review, _dispatch]` |
@@ -57,9 +57,9 @@ The closed list excludes `_naming` and `_cli-rk`. Naming and rk detection live i
 
 | Phase | Helper | Knob(s) | Consumers |
 |-------|--------|---------|-----------|
-| artifact mechanics | `_generation` | — | `fab-new`, `fab-draft`, `fab-continue`, `fab-ff`, `fab-fff`, `fab-adopt` |
+| plan generation | `_generation` | — | `fab-continue` (apply entry), `fab-ff`, `fab-fff` |
 | review mechanics | `_review` | `{mode}` | `fab-continue`, `fab-ff`, `fab-fff`, `fab-adopt` |
-| **pre-intake orchestration** | **`_intake`** | `{questioning-mode}` | `fab-new`, `fab-draft`, `fab-proceed` |
+| intake creation and generation | `_intake` | `{questioning-mode}` (creation only) | `fab-new`, `fab-draft`, `fab-proceed`, `fab-continue` (regeneration only) |
 | post-intake orchestration | `_pipeline` | `{driver}`, `{terminal}` | `fab-ff`, `fab-fff`, `fab-adopt` |
 | stage dispatch | `_dispatch` | stage | `fab-ff`, `fab-fff`, `fab-adopt`, and the `fab-continue` sequencer |
 

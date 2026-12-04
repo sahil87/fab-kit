@@ -1,7 +1,7 @@
 ---
 name: fab-draft
 description: "Create a change intake without activating it."
-helpers: [_generation, _srad, _intake]
+helpers: [_srad, _intake]
 ---
 
 # /fab-draft <description>

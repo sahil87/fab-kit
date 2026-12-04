@@ -57,7 +57,7 @@ For each skill file, read it fully and evaluate against these bloat signals.
 
 | Signal | What to look for |
 |--------|-----------------|
-| **Redundant re-explanation** | Concepts already defined in a partial being re-stated (SRAD rules in `_srad.md`, confidence formula in `_cli-fab.md` § fab score, context loading layers and preflight behavior in `_preamble.md`, generation procedures in `_generation.md`). Replace with a brief reference. |
+| **Redundant re-explanation** | Concepts already defined in a partial being re-stated (SRAD rules in `_srad.md`, confidence formula in `_cli-fab.md` § fab score, context loading layers and preflight behavior in `_preamble.md`, intake generation in `_intake.md`, plan generation in `_generation.md`). Replace with a brief reference. |
 | **Transition narration** | "No longer" / "used to" / "supersedes {id}" / "removed in {version}" / change-ID archaeology woven into instruction prose. Rewrite as present truth: keep the don't-re-break-this force (the prohibition and its reason), drop the history. This extends FKF §3.3's present-truth rule from memory to skills; see `$(fab kit-path)/reference/fkf.md` §3.3. |
 | **Excessive output examples** | Multiple full output blocks showing minor variations. Consolidate to 1 compact example + brief notes on how it varies. |
 | **Obvious instructions** | Telling an LLM things it already knows (what articles are, how to generate slugs, "continue to Step N" transitions). Remove. |

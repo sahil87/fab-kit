@@ -1,6 +1,6 @@
 ---
 name: _intake
-description: "Shared Create-Intake Procedure (Steps 0–9) for fab-new, fab-draft, and fab-proceed, parameterized by questioning mode (interactive | promptless-defer). Also owns interactive pre-flight, arguments, output, and error handling for fab-new and fab-draft."
+description: "Shared Create-Intake Procedure (Steps 0–9) for fab-new, fab-draft, and fab-proceed, parameterized by questioning mode (interactive | promptless-defer). Owns the Intake Generation Procedure, plus interactive pre-flight, arguments, output, and error handling for fab-new and fab-draft."
 user-invocable: false
 disable-model-invocation: true
 metadata:
@@ -19,13 +19,14 @@ metadata:
 >
 > Pre-flight, Arguments, Output, and Error Handling below apply to the interactive consumers, `/fab-new` and `/fab-draft`. A `promptless-defer` dispatch receives a synthesized description, skips these interactive sections (including the description prompt and output block), and follows its caller's output and error handling.
 >
-> Steps 5 and 8 reference `_generation.md` and `_srad.md`; consumers declare/load those helpers. This partial carries no `helpers:` frontmatter.
+> Step 5 uses the Intake Generation Procedure below. Consumers declare or load `_srad.md` for Step 8. This partial carries no `helpers:` frontmatter.
 
 ## Contents
 
 - Pre-flight
 - Arguments
 - Create-Intake Procedure (Steps 0–9)
+- Intake Generation Procedure
 - Output
 - Error Handling
 
@@ -103,7 +104,7 @@ If no prior discussion exists in the conversation, skip this step — behavior i
 
 ### Step 5: Generate `intake.md`
 
-Follow the **Intake Generation Procedure** (`_generation.md`). Load context per `_preamble.md` Layer 1 and generate from `$(fab kit-path)/templates/intake.md`. Incorporate any decisions extracted in Step 4.
+Load context per `_preamble.md` Layer 1 and follow the [Intake Generation Procedure](#intake-generation-procedure). Incorporate any decisions extracted in Step 4.
 
 ### Step 6: Verify Change Type
 
@@ -135,6 +136,30 @@ fab status advance {name} intake
 ```
 
 This signals that the intake artifact exists and is open for `/fab-clarify` refinement. What happens next is the **call site's** responsibility (activate + branch, or stop at ready, or hand the deferred decisions to the dispatcher) — see the consumer's own tail.
+
+---
+
+## Intake Generation Procedure
+
+> **Generation rule**: The intake is a state transfer document — the downstream apply-entry agent
+> (which co-generates `plan.md`) has NO shared context beyond this file and the always-loaded
+> config/constitution/memory. Every section must contain enough concrete detail (examples, code blocks,
+> specific values, exact behavior descriptions) for an agent with no conversation history to generate a
+> complete plan (requirements + tasks + acceptance). If a design decision was discussed with specific
+> values — include them verbatim. Do not summarize or abstract.
+
+1. Read the template from `$(fab kit-path)/templates/intake.md`
+2. Fill in metadata fields:
+   - `{CHANGE_NAME}`: Human-readable name from the description
+   - `{YYMMDD-XXXX-slug}`: The change folder name
+   - `{DATE}`: Today's date
+3. For each section (Origin, Why, What Changes, Affected Memory, Impact, Open Questions):
+   - Write substantively — no placeholder text, no single-sentence descriptions
+   - Include concrete examples: code blocks, YAML snippets, specific file paths, exact behavior
+   - The "What Changes" section should be the most detailed — use subsections per change area
+   - If a design includes specific values (config structure, template content, validation questions), reproduce them in full
+4. Append `## Assumptions` exactly per `_srad.md` § Assumptions Summary Block (including its artifact-vs-output zero rule)
+5. Write the completed intake to `fab/changes/{name}/intake.md`
 
 ---
 

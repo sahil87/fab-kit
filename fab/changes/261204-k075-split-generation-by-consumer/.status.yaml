@@ -1,0 +1,53 @@
+id: k075
+name: 261204-k075-split-generation-by-consumer
+created: 2026-12-04T10:12:36Z
+created_by: sahil-noon
+change_type: refactor
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 8
+    acceptance_count: 13
+    acceptance_completed: 0
+confidence:
+    certain: 3
+    confident: 5
+    tentative: 0
+    unresolved: 0
+    score: 4.4
+    fuzzy: true
+    dimensions:
+        signal: 73.8
+        reversibility: 83.8
+        competence: 77.5
+        disambiguation: 74.4
+stage_metrics:
+    intake: {started_at: "2026-12-04T10:12:36Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T10:18:01Z"}
+    apply: {started_at: "2026-12-04T10:18:01Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T10:26:02Z"}
+    review: {started_at: "2026-12-04T10:26:02Z", driver: fab-fff, iterations: 1}
+prs: []
+base_branch: 261204-1tz5-dispatch-helper-extraction
+true_impact:
+    added: 0
+    deleted: 0
+    net: 0
+    excluding:
+        added: 0
+        deleted: 0
+        net: 0
+    tests:
+        added: 0
+        deleted: 0
+        net: 0
+    computed_at: "2026-12-04T10:26:02Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-04T10:26:02Z

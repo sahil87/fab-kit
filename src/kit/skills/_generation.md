@@ -1,53 +1,23 @@
 ---
 name: _generation
-description: "Artifact generation procedures — Intake Generation (used by fab-new, fab-draft, and fab-continue's intake regeneration), Plan Generation (used by fab-continue, fab-ff, fab-fff at apply entry), and the diff-based Intake-from-Diff + Plan-from-Diff procedures (used by fab-adopt to reconstruct artifacts from an existing branch diff)."
+description: "Plan Generation Procedure — co-generates requirements, tasks, and acceptance criteria at apply entry for fab-continue, fab-ff, and fab-fff."
 user-invocable: false
 disable-model-invocation: true
 metadata:
   internal: true
 ---
-# Artifact Generation Procedures
+# Plan Generation
 
 > | Procedure | Consumers | Entry | Source posture |
 > |-----------|-----------|-------|----------------|
-> | Intake Generation | `/fab-new`, `/fab-draft`, `/fab-continue` intake regeneration | `_intake.md` Step 5 | Forward conversation/design |
 > | Plan Generation | `/fab-continue`, `/fab-ff`, `/fab-fff` | Apply entry | Forward intake |
-> | Intake-from-Diff | `/fab-adopt` | Adoption reconstruction | Fixed branch diff + PR body |
-> | Plan-from-Diff | `/fab-adopt` | Same main-session pass as Intake-from-Diff | Fixed existing implementation |
 >
 > **Orchestration** (stage guards, question handling, design decisions, resumability)
-> remains in each skill's own file. This partial covers only the mechanics of producing each artifact.
+> remains in each skill's own file. This partial covers the mechanics of producing `plan.md`.
 
 ## Contents
 
-- Intake Generation Procedure
 - Plan Generation Procedure
-- Intake-from-Diff Procedure
-- Plan-from-Diff Procedure
-
----
-
-## Intake Generation Procedure
-
-> **Generation rule**: The intake is a state transfer document — the downstream apply-entry agent
-> (which co-generates `plan.md`) has NO shared context beyond this file and the always-loaded
-> config/constitution/memory. Every section must contain enough concrete detail (examples, code blocks,
-> specific values, exact behavior descriptions) for an agent with no conversation history to generate a
-> complete plan (requirements + tasks + acceptance). If a design decision was discussed with specific
-> values — include them verbatim. Do not summarize or abstract.
-
-1. Read the template from `$(fab kit-path)/templates/intake.md`
-2. Fill in metadata fields:
-   - `{CHANGE_NAME}`: Human-readable name from the description
-   - `{YYMMDD-XXXX-slug}`: The change folder name
-   - `{DATE}`: Today's date
-3. For each section (Origin, Why, What Changes, Affected Memory, Impact, Open Questions):
-   - Write substantively — no placeholder text, no single-sentence descriptions
-   - Include concrete examples: code blocks, YAML snippets, specific file paths, exact behavior
-   - The "What Changes" section should be the most detailed — use subsections per change area
-   - If a design includes specific values (config structure, template content, validation questions), reproduce them in full
-4. Append `## Assumptions` exactly per `_srad.md` § Assumptions Summary Block (including its artifact-vs-output zero rule)
-5. Write the completed intake to `fab/changes/{name}/intake.md`
 
 ---
 
@@ -136,78 +106,3 @@ metadata:
    manual `fab status set-acceptance` calls are required at generation time. Skills that wish
    to assert the counts explicitly MAY call `fab status set-acceptance <change> <field> <value>`
    (valid fields: `generated`, `task_count`, `acceptance_count`, `acceptance_completed`).
-
----
-
-## Intake-from-Diff Procedure
-
-> **Adoption variant** (used by `/fab-adopt` only). Where the Intake Generation Procedure
-> reconstructs a *forward* design from a conversation, this procedure reverse-engineers the
-> intake from a **fixed existing branch diff** plus the PR body — the code already exists, so
-> the artifact *describes* it rather than *plans* it. Both this procedure and the Plan-from-Diff
-> Procedure run in **one main-session pass** by the same agent reading the diff once (no dispatched
-> sub-agent, no re-read between the two artifacts — a context boundary would only invite drift).
-
-**Inputs** (resolved by `/fab-adopt` Step 0, passed into this procedure): the diff from the
-base-branch merge base to the current worktree, the changed-file list including untracked files
-and their contents, and the PR body / title when a PR exists (else the branch name).
-
-1. Read the template from `$(fab kit-path)/templates/intake.md` and fill the metadata fields
-   (`{CHANGE_NAME}`, `{YYMMDD-XXXX-slug}`, `{DATE}`) as in the Intake Generation Procedure.
-2. Fill each section **from the diff + PR body**, not from a design conversation:
-   - **Origin**: `adopted from {PR url or, if no PR, the branch name}` — state plainly that the
-     code was authored off-pipeline and is being brought in via `/fab-adopt`.
-   - **Why**: synthesise the problem/rationale from the PR body (its description, linked issues)
-     and what the diff actually does. When the PR body is thin, infer conservatively from the diff
-     and record the inference as a graded SRAD assumption.
-   - **What Changes**: synthesise per-area subsections from the changed files — group the diff by
-     directory/domain and describe what each area changed. This is descriptive (what the code
-     does), not prescriptive.
-   - **Affected Memory**: infer from which `docs/memory/` domains the changed paths map to (the
-     same domain mapping the Memory File Lookup uses). This list feeds hydrate — be accurate.
-   - **Impact**: derive from the changed paths (files touched, rough scale). Do not fabricate test
-     coverage the diff does not contain.
-3. Apply SRAD per `_srad.md` and append the `## Assumptions` section (every inference made while
-   reading the diff is a graded row). Run `fab score` on the result.
-4. Write the completed intake to `fab/changes/{name}/intake.md`.
-
-> **Human-confirmation checkpoint** (owned by `/fab-adopt`, noted here for context): the
-> reconstructed intent + SRAD assumptions are presented for the user to confirm/correct before the
-> pipeline advances. This is the late deliberation the bypass skipped. The checkpoint itself is
-> orchestration and lives in `fab-adopt.md`, not in this procedure.
-
----
-
-## Plan-from-Diff Procedure
-
-> **Adoption variant** (used by `/fab-adopt` only). Apply was **skipped** for an adopted change —
-> the code already exists and the apply↔review traceability loop never runs — so this plan is
-> deliberately **minimal**. It exists for **one consumer**: hydrate, which reads `## Requirements`
-> to write accurate memory. Effort concentrates entirely on plain-language requirements; the
-> `## Tasks` / `## Acceptance` sections are all-`[x]` stubs that carry no traceability scaffolding.
-> Runs in the same main-session pass as the Intake-from-Diff Procedure (no re-read of the diff).
-
-1. Read the template from `$(fab kit-path)/templates/plan.md` and fill the metadata fields
-   (`{CHANGE_NAME}`, `{YYMMDD-XXXX-slug}`, keep the `Intake` link).
-2. Carry a header note immediately below the metadata, verbatim intent:
-   `> Adopted change — code authored off-pipeline. Apply was skipped; this plan is reverse-engineered from the branch diff to feed hydrate.`
-3. **`## Requirements`** — a **plain-language** restatement of the intake's What-Changes, grouped
-   by change area. This is the only part hydrate reads, so it is the only part that needs care.
-   Largely lifts the intake's What-Changes into plan form. **Do NOT** emit `R#` IDs, RFC-2119
-   ceremony, or GIVEN/WHEN/THEN scenarios — plain prose per area is correct and sufficient.
-4. **`## Tasks`** — a single all-`[x]` stub, e.g.:
-   `- [x] Adopted: implementation authored outside the pipeline (see {PR or branch}).`
-   No `T{NNN}` IDs, no phases, no `[P]` markers, no `<!-- R# -->` traces.
-5. **`## Acceptance`** — a single all-`[x]` stub, e.g.:
-   `- [x] Adopted: code already authored and (where applicable) PR-reviewed; a diff-only review runs in this pipeline.`
-   No `A-{NNN}` IDs, no `R#` references.
-6. **`## Assumptions`** — present per the artifact rule (footer `0 assumptions.` when none; the
-   diff-reading assumptions are recorded on the **intake**, not duplicated here).
-7. Write the completed plan to `fab/changes/{name}/plan.md`.
-
-> **Parser-contract guarantee**: the only stable contract the pipeline parses is the three heading
-> literals `## Requirements`, `## Tasks`, and `## Acceptance` (confirmed against
-> `templates/plan.md`). The thin plan keeps all three headings, so every downstream reader
-> (hydrate, `fab status refresh`'s counters) parses it without special-casing. The R#/T#/A# IDs and
-> GIVEN/WHEN/THEN scenarios are presentational scaffolding the apply↔review loop needs — and that
-> loop never runs for an adopted change, so omitting them is correct, not a gap.
