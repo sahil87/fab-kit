@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,25 @@ stage_metrics:
     intake: {started_at: "2026-12-04T05:15:50Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T05:21:28Z"}
     apply: {started_at: "2026-12-04T06:12:58Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-04T06:23:23Z"}
     review: {started_at: "2026-12-04T06:23:23Z", driver: fab-fff, iterations: 4, completed_at: "2026-12-04T06:23:23Z"}
-    hydrate: {started_at: "2026-12-04T06:23:23Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-04T06:23:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T06:29:44Z"}
+    ship: {started_at: "2026-12-04T06:29:44Z", driver: fab-fff, iterations: 1}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 1002
-    deleted: 109
-    net: 893
+    added: 1738
+    deleted: 197
+    net: 1541
     excluding:
-        added: 488
-        deleted: 79
-        net: 409
+        added: 1134
+        deleted: 146
+        net: 988
     tests:
-        added: 257
+        added: 598
         deleted: 0
-        net: 257
-    computed_at: "2026-12-04T06:23:23Z"
-    computed_at_stage: apply
+        net: 598
+    computed_at: "2026-12-04T06:29:44Z"
+    computed_at_stage: hydrate
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T06:23:23Z
+last_updated: 2026-12-04T06:29:44Z
