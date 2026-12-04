@@ -13,6 +13,7 @@
 - **Update** [planning-skills](/pipeline/planning-skills.md) — dispatch-helper-extraction (1tz5)
 - **Update** [planning-skills](/pipeline/planning-skills.md) — Continue review workers across rework, defer their pane reaps, guard fresh launches, and use the current worktree for review and adoption. (2izi)
 - **Update** [planning-skills](/pipeline/planning-skills.md) — skill-correctness-drift-fixes (hq51)
+- **Update** [planning-skills](/pipeline/planning-skills.md) — Split generation by consumer with intake in _intake, plan in _generation, and diff reconstruction in fab-adopt. (k075)
 - **Update** [schemas](/pipeline/schemas.md) — skill-correctness-drift-fixes (hq51)
 
 ## 2026-12-02

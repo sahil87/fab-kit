@@ -25,7 +25,7 @@ Every skill MAY declare additional helper files it needs to load via a `helpers:
 
 **Default**: omitted (or `[]`) — the skill loads only `_preamble` before its body.
 
-**Stage-conditional loading** (260611-zc9m): a skill MAY instead load a helper at its point of use via an explicit in-body read instruction; such a helper is intentionally absent from the frontmatter list. `/fab-continue` uses this for `_generation` and `_srad` (plan generation / intake regeneration), `_review` (review behavior), and `_dispatch` (post-intake stage dispatch in the sequencer).
+**Stage-conditional loading** (260611-zc9m): a skill MAY instead load a helper at its point of use via an explicit in-body read instruction; such a helper is intentionally absent from the frontmatter list. `/fab-continue` uses this for `_intake` and `_srad` (intake regeneration), `_generation` and `_srad` (plan generation), `_review` (review behavior), and `_dispatch` (post-intake stage dispatch in the sequencer).
 
 **Example**:
 
@@ -45,10 +45,10 @@ helpers: [_generation, _review, _srad, _pipeline, _dispatch]
 
 | Skill | `helpers:` |
 |-------|------------|
-| `fab-new`, `fab-draft` | `[_generation, _srad, _intake]` |
+| `fab-new`, `fab-draft` | `[_srad, _intake]` |
 | `fab-ff`, `fab-fff` | `[_generation, _review, _srad, _pipeline, _dispatch]` (the shared bracket lives in `_pipeline.md`) |
-| `fab-adopt` | `[_srad, _generation, _review, _pipeline, _dispatch]` (sequencing skill — reuses the diff-generation procedures, diff-only review, and the auto-rework budget) |
-| `fab-continue` | none (+ `_generation`/`_review`/`_srad`/`_dispatch` in-body) |
+| `fab-adopt` | `[_srad, _review, _pipeline, _dispatch]` (owns the diff-generation procedures and reuses diff-only review and the auto-rework loop) |
+| `fab-continue` | none (+ `_intake`/`_generation`/`_review`/`_srad`/`_dispatch` in-body) |
 | `fab-clarify` | `[_srad]` |
 | `code-reorg`, `code-dedupe` | `[_srad]` (SRAD grades proposal/cluster confidence; report-only — no `_intake`/`_generation`) |
 | `fab-incognito` | `[_pipeline, _intake, _srad, _generation, _review, _dispatch]` (the process partials ARE the payload — loaded to be discussed, not to generate; both doc indexes deliberately skipped) |
@@ -85,16 +85,14 @@ Sequencer reads _dispatch.md
 └─ Ship/review-pr: dispatch the git skill with the explicit change folder name; worker manages its stage transitions
 ```
 
-`_generation` — shared artifact generation procedures (Intake Generation, Plan Generation, and the diff-based adoption variants):
+`_generation` owns the Plan Generation Procedure used at apply entry by `/fab-continue`, `/fab-ff`, and `/fab-fff`.
 
 ```text
-Consumer reads _generation.md (via helpers: declaration)
-├─ Intake Generation: read intake template → fill every section substantively → append ## Assumptions per _srad → write intake.md
-├─ Plan Generation: read plan template → ## Requirements (RFC-2119, stable R#) → Task + Acceptance entry per requirement (traceability R# → T# → test → A#) → ## Tasks / ## Acceptance / ## Assumptions → write plan.md
-└─ Adoption variants (fab-adopt only, diff read once): Intake-from-Diff / Plan-from-Diff (headings only; no R#/T#/A# ceremony)
+Consumer reads _generation.md (via helpers: declaration or at apply entry)
+└─ Plan Generation: read plan template → ## Requirements (RFC-2119, stable R#) → Task + Acceptance entry per requirement (traceability R# → T# → test → A#) → ## Tasks / ## Acceptance / ## Assumptions → write plan.md
 ```
 
-`_intake` owns the Create-Intake Procedure (Steps 0–9) and the shared Pre-flight, Arguments, Output, and Error Handling for `/fab-new` and `/fab-draft`. The promptless `/fab-proceed` dispatch uses Steps 0–9 with a synthesized description and its own output and errors.
+`_intake` owns the Create-Intake Procedure (Steps 0–9), the Intake Generation Procedure, and the shared Pre-flight, Arguments, Output, and Error Handling for `/fab-new` and `/fab-draft`. The promptless `/fab-proceed` dispatch uses Steps 0–9 with a synthesized description and its own output and errors.
 
 ```text
 ├─ 0 Parse input: Linear ID → MCP fetch / backlog ID → read fab/backlog.md / natural language as-is
@@ -102,7 +100,8 @@ Consumer reads _generation.md (via helpers: declaration)
 ├─ 2 Gap analysis
 ├─ 3 Create change: collision pre-checks → [existing] route to resume, STOP / else fab change new --slug <slug> [--change-id <4char>] --skill <name> --log-args <description> (+ fab status add-issue if Linear)
 ├─ 4 Mine conversation context → Certain/Confident assumption rows
-├─ 5 Generate intake.md → _generation.md § Intake Generation
+├─ 5 Generate intake.md via Intake Generation in the same file
+│  └─ Read intake template → fill each section → append ## Assumptions per _srad → write intake.md
 ├─ 6 Verify change type — [if wrong] fab status set-change-type
 ├─ 7 Confidence — fab score --stage intake <change>
 ├─ 8 SRAD question selection: interactive → ask via SRAD / promptless-defer → "Deferred" rows returned to the dispatcher
@@ -519,7 +518,7 @@ User invokes /fab-continue [change-name] [stage]
 ├─ [review-failed] reset apply + rework menu, stop; [review-pr-failed] re-run /git-pr-review
 ├─ Before post-intake dispatch: sequencer reads _dispatch.md
 ├─ Dispatch on current stage:
-│  INTAKE (main session): regeneration reads _generation and _srad, then templates/memory → Write intake.md → advance; finish intake
+│  INTAKE (main session): regeneration reads _intake and _srad, then templates/memory → Write intake.md → advance; finish intake
 │  APPLY (dispatched): if Plan Generation runs → read _generation and _srad → Write plan.md; per unchecked task: Edit/Write sources → Bash: tests → check off plan.md → finish apply
 │  REVIEW (dispatched; worker reads _review.md, runs review inline): read diff/plan/source/memory → tests → unified findings
 │    pass → finish review + set-acceptance / fail → fail review + reset apply (rework options)
@@ -691,7 +690,7 @@ User invokes /fab-proceed
 
 ## `/fab-adopt`
 
-**Purpose**: Bring a **completed-but-off-pipeline** change into the Fab pipeline (scenario B — a feature branch authored without fab, with an **OPEN** or **not-yet-created** PR). It is the *real* pipeline entered late, with **apply** marked `skipped` (the only stage that cannot meaningfully re-run when the code already exists); intake/review/hydrate/ship all genuinely run. A **MERGED** PR (scenario A — retroactive backfill) is out of scope and STOPs at Step 0. A thin sequencing skill on the `/fab-proceed`/`/fab-ff` pattern — `helpers: [_srad, _generation, _review, _pipeline, _dispatch]`.
+**Purpose**: Bring a **completed-but-off-pipeline** change into the Fab pipeline (scenario B — a feature branch authored without fab, with an **OPEN** or **not-yet-created** PR). It is the *real* pipeline entered late, with **apply** marked `skipped` (the only stage that cannot meaningfully re-run when the code already exists); intake/review/hydrate/ship all genuinely run. A **MERGED** PR (scenario A — retroactive backfill) is out of scope and STOPs at Step 0. A thin sequencing skill on the `/fab-proceed`/`/fab-ff` pattern — `helpers: [_srad, _review, _pipeline, _dispatch]`.
 
 **Prerequisite**: An active branch (not detached HEAD, not the default branch) with a non-empty changed-file list against the base-branch merge base (PR `baseRefName` when a PR exists, else the default branch), and no fab change already mapping to that branch.
 
@@ -699,7 +698,7 @@ User invokes /fab-proceed
 
 **Behavior**:
 1. **Step 0 — Guards & diff base**. Get the repository default using `fab resolve --default-branch`. Reuse `/git-pr`'s guards for detached HEAD, the default branch, a MERGED PR, or a branch that already maps to a change. `OPEN` and `none` PR states proceed. Use the open PR's `baseRefName` when its ref resolves, otherwise use the repository default. Compute the merge-base and capture the worktree diff and changed-file list per `_review.md` § Review Agent Dispatch, including its untracked symlink rule. Apply `git-pr.md` Step 3a's expected-area guard before reading untracked files or creating the change, per `fab-adopt.md` Step 0. STOP if the changed-file list is empty.
-2. **Steps 1+2 — one main-session generation pass** (same agent, not dispatched): `fab change new --slug {slug}` + activate (branch exists — `/fab-new` Step 11 row 1/2) + record the Step 0 base via `fab status set-base-branch {name} {base_branch}`; reconstruct `intake.md` via the **Intake-from-Diff Procedure** (`_generation.md`); **human-confirmation checkpoint** (confirm/correct the reconstructed intent — the late deliberation the bypass skipped) → `fab status advance/finish {name} intake`; write a deliberately MINIMAL `plan.md` via the **Plan-from-Diff Procedure**.
+2. **Steps 1+2 — one main-session generation pass** (same agent, not dispatched). Run `fab change new --slug {slug}` and activate the change on the existing branch (see `/fab-new` Step 11 row 1/2), then record the Step 0 base via `fab status set-base-branch {name} {base_branch}`. Follow `fab-adopt.md` § **Intake-from-Diff Procedure** to reconstruct `intake.md`. At the **human-confirmation checkpoint**, confirm or correct the reconstructed intent, then run `fab status advance/finish {name} intake`. Follow `fab-adopt.md` § **Plan-from-Diff Procedure** to write a minimal `plan.md`.
 3. **Step 2 (state)**: `fab status skip {name} apply` (cascades downstream → skipped) then `fab status reset {name} review fab-adopt` (skipped → active, downstream → pending) — yields `apply=skipped, review=active`, **no Go change**; record the fact via `fab status set-summary`.
 4. **Step 3 — Review** (dispatched, `mode: diff-only` — the `_review.md` parameter, also used by a replacement reviewer): the sequencer owns the verdict (pass incl. zero-findings best-effort → `finish review`; fail → auto-rework per `_pipeline.md` budget when autonomous, hand findings back when interactive).
 5. **Step 4 — Hydrate**. Use the full-lane worker handoff and fallback from `_pipeline.md` Step 3. The adoption sequencer finishes hydrate and releases the apply worker. Git and PR writes happen at ship.
@@ -718,7 +717,7 @@ User invokes /fab-proceed
 ```text
 User invokes /fab-adopt [<slug>]
 ├─ Guards (STOP before any mutation): detached/default branch, MERGED PR, already in pipeline, out-of-area untracked files, or empty changed-file list
-├─ Intake (one main-session pass): fab change new + activate; reconstruct intake.md from the diff; human confirmation; write MINIMAL all-[x] plan.md
+├─ Intake (one main-session pass): fab change new + activate → Intake-from-Diff → human confirmation → Plan-from-Diff (all-[x] stubs)
 ├─ Bash: fab status skip apply / reset review / set-summary
 ├─ Review (dispatched, mode: diff-only): pass → finish review / fail → auto-rework or hand back
 ├─ Hydrate (full-lane handoff or fresh dispatch) → finish hydrate
@@ -1098,7 +1097,7 @@ User invokes /fab-discuss
 ```text
 User invokes /fab-incognito
 ├─ Read: fab/project/{config.yaml,constitution.md} (+ context/code-quality/code-review, optional) — NOT the doc indexes
-├─ Read: .agents/skills/{_pipeline,_intake,_srad,_generation,_review,_dispatch}/SKILL.md (via helpers:)
+├─ Read: .agents/skills/{_pipeline,_intake,_srad,_generation,_review,_dispatch}/SKILL.md (via helpers:, including intake generation in _intake and plan generation in _generation)
 ├─ Bash: frontmatter scan of .agents/skills/*/SKILL.md → skill catalog (STOP "run fab sync" if missing)
 ├─ Bash: cat "$(fab kit-path)/VERSION" (fallback unknown)
 ├─ Bash: fab resolve --folder --or-none; Read: .status.yaml if a change is active

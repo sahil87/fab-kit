@@ -123,7 +123,7 @@ helpers: [_generation, _review, _srad, _pipeline, _dispatch]
 
 **Semantics**: After reading `_preamble` and before executing the skill body, the agent MUST read `.agents/skills/{helper}/SKILL.md` for each declared helper. Skills that declare no `helpers:` list (or an empty list) load only `_preamble` before executing the skill body.
 
-**Stage-conditional loading**: A skill MAY instead load a helper at its point of use via an explicit in-body read instruction (e.g., "read `.agents/skills/_review/SKILL.md` before entering Review Behavior"). Frontmatter `helpers:` declares unconditional pre-body loads; in-body read instructions declare conditional ones — a helper loaded this way is intentionally absent from the frontmatter list. `/fab-continue` uses this for `_generation` and `_srad` (plan generation / intake regeneration), `_review` (review behavior), and `_dispatch` (post-intake stage dispatch in the sequencer).
+**Stage-conditional loading**: A skill MAY instead load a helper at its point of use via an explicit in-body read instruction (e.g., "read `.agents/skills/_review/SKILL.md` before entering Review Behavior"). Frontmatter `helpers:` declares unconditional pre-body loads; in-body read instructions declare conditional ones — a helper loaded this way is intentionally absent from the frontmatter list. `/fab-continue` uses this for `_intake` and `_srad` (intake regeneration), `_generation` and `_srad` (plan generation), `_review` (review behavior), and `_dispatch` (post-intake stage dispatch in the sequencer).
 
 ---
 

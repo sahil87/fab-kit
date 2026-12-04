@@ -11,7 +11,7 @@ metadata:
 > This file defines shared review logic used by `/fab-continue`, `/fab-ff`, `/fab-fff`, and
 > `/fab-adopt` (which consumes the `diff-only` mode). The consuming skills reference this file by name
 > rather than inlining review logic, ensuring review behavior is authoritative in one location —
-> the same pattern as `_generation.md` for artifact generation procedures.
+> the same pattern as `_generation.md` for plan generation.
 >
 > **Orchestration** (stage guards, Verdict pass/fail transitions, rework options, rework loop)
 > remains in each consuming skill's own file. This partial covers only what the review worker does

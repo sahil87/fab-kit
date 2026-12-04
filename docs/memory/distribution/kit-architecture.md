@@ -26,7 +26,7 @@ src/kit/
 │   ├── _cli-fab-pane.md     # Fab CLI reference — `fab pane` + `fab dispatch` (selective via `helpers:`)
 │   ├── _cli-external.md     # Fab-owned external-tool content (escalation rk-notify usage, tmux/fab pane); wt/idea/rk/hop usage delegated to `<tool> skill` (selective via `helpers:`)
 │   ├── _cli-agents.md       # Agent-orchestration reference (selective via `helpers:`)
-│   ├── _generation.md       # Spec/tasks generation procedures (selective via `helpers:`)
+│   ├── _generation.md       # Plan Generation Procedure (declared or read at apply entry)
 │   ├── _review.md           # Review procedures (selective via `helpers:`)
 │   ├── _srad.md             # SRAD autonomy framework (selective via `helpers:`)
 │   ├── _pipeline.md         # Pipeline-stage procedures (selective via `helpers:`)
@@ -326,12 +326,12 @@ The `_` (underscore) prefix denotes internal partial files that are loaded by sk
 | `_preamble.md` | Always-load (every skill) | Context loading, confidence scoring, Next Steps, helper declaration, naming, native dispatch core, rk detection, and common fab commands |
 | `_cli-fab.md` | Selective (via `helpers: [_cli-fab]`) | Fab CLI command reference (core families) — commands and flags beyond the Common fab Commands headline in `_preamble`. No skill declares it currently; consumers reach it by pointer |
 | `_cli-fab-pane.md` | Selective (via `helpers: [_cli-fab-pane]`) | Fab CLI reference — `fab pane` and `fab dispatch` families. No skill declares it currently; consumers reach it by pointer |
-| `_generation.md` | Declared or read at point of use | Intake and plan generation, including diff-based adoption |
+| `_generation.md` | Declared or read at point of use | Plan Generation Procedure |
 | `_review.md` | Declared or read at point of use | Review procedures and sequencer-side result handling rules |
 | `_srad.md` | Declared or read at point of use | Decision scoring, confidence grades, artifact markers, and the Assumptions Summary block. `/fab-continue` reads it only for intake regeneration and Plan Generation |
 | `_pipeline.md` | Selective (via `helpers: [_pipeline]`) | Shared ff/fff pipeline bracket — intake gate, apply → review → hydrate, the auto-rework loop and its exhaustion stop. Used by `fab-ff`, `fab-fff` (full bracket) and `fab-adopt` (partial consumer — the rework loop + hydrate dispatch only) |
 | `_dispatch.md` | Declared by the pipeline drivers and `fab-incognito`, read in-body by the `fab-continue` sequencer | Stage dispatch, worker continuation, CLI adapter and pane readiness, prompt obligations, and self-managed stage dispatch |
-| `_intake.md` | Selective (via `helpers: [_intake]`) | Shared pre-boundary Create-Intake Procedure, parameterized by a `{questioning-mode}` knob. Used by `fab-new`, `fab-draft` |
+| `_intake.md` | Declared or read at point of use | Intake Generation Procedure and shared Create-Intake Procedure. Creation uses the `{questioning-mode}` parameter |
 | `_cli-agents.md` | Selective (via `helpers: [_cli-agents]`) | Agent-CLI interaction reference — generic spawn / pre-send-validation / peek / await procedures for driving another agent CLI in a tmux pane, plus a four-CLI operational dictionary (claude, codex, agy, kimi). No skill declares it currently; consumers (the pane readiness gate, `_cli-fab-pane.md`) reach it by pointer |
 | `_cli-external.md` | Selective (via `helpers: [_cli-external]`) | **Fab-owned** external-tool content only (clix): the escalation `rk notify` usage, the agent-messaging and pane peek/kill/process usage pointers (`rk mux send`/`await` usage owned by `_cli-agents.md` § Pre-Send Validation / § Await; `rk mux capture`/`kill`/`process` usage owned by `_cli-agents.md` § Peek; the verbs' contracts are tool-owned), the absent-binary discipline, and `tmux` (reduced — captures ride `rk mux capture`, sends ride `rk mux send`, `fab pane capture` staying dispatch-internal; `new-window` remains). Each owned binary's *usage knowledge* — `wt`/`idea` (bare) and `rk`/`hop` (`command -v`-gated fail-silent) — is delegated at use-time to `<tool> skill` (with a silent `https://shll.ai/<tool>/skill` version-skew fallback), its command tree to `<tool> help-dump`. No skill declares it currently; consumers reach it by pointer |
 
