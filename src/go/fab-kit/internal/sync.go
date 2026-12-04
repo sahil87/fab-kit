@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 )
 
 // runSync indirects Sync for Init/Upgrade so tests can stub the sync step
@@ -136,16 +137,39 @@ func Sync(systemVersion, kitVersion string, shimOnly, projectOnly bool) error {
 	return nil
 }
 
+// reexecEnvVar marks a process started by versionGuard's re-exec, so the
+// guard re-execs at most once (loop guard).
+const reexecEnvVar = "FAB_KIT_REEXEC"
+
+// reexecFabKit replaces the current process with the fab-kit binary now on
+// PATH, with the same argv tail and reexecEnvVar set to the installed version.
+// It only returns on failure. The binary is resolved via PATH, never
+// os.Executable(): brew's post-upgrade cleanup deletes the old Cellar dir the
+// running binary lives in. Package var = test seam (same pattern as
+// installedBinaryVersion / isBrewInstalled).
+var reexecFabKit = func(installed string) error {
+	bin, err := exec.LookPath("fab-kit")
+	if err != nil {
+		return fmt.Errorf("fab-kit not found on PATH: %w", err)
+	}
+	argv := append([]string{bin}, os.Args[1:]...)
+	env := append(os.Environ(), reexecEnvVar+"="+installed)
+	return syscall.Exec(bin, argv, env)
+}
+
 // versionGuard ensures fab_version <= system fab-kit version.
 // If the system version is too old, attempts auto-update via Update() and
 // then verifies POST-STATE: it re-checks the installed binary version on PATH
 // instead of trusting Update's return value (which is nil on the brew
 // release-lag no-op, and used to be nil on the not-brew path too).
 //
-// When the guard trips, it ALWAYS returns an error — either "updated,
-// re-run 'fab sync'" (the on-disk binary is now new enough, but this process
-// still runs the old code) or actionable too-old instructions. It never
-// continues the current sync on a binary known to be older than fab_version.
+// When the update landed (the binary on PATH is now new enough), the guard
+// re-execs that binary with the same arguments, so a single invocation
+// completes on the new code; the old process never runs another sync step.
+// The re-exec happens at most once (reexecEnvVar). If it is skipped or fails,
+// the guard returns "updated, re-run 'fab sync'". Every other trip returns
+// actionable too-old instructions. It never continues the current sync on a
+// binary known to be older than fab_version.
 func versionGuard(fabVersion, systemVersion string) error {
 	if systemVersion == "dev" {
 		return nil // dev build, skip guard
@@ -160,6 +184,13 @@ func versionGuard(fabVersion, systemVersion string) error {
 	// Post-state check: what version is actually installed now?
 	installed, verErr := installedBinaryVersion()
 	if verErr == nil && compareSemver(fabVersion, installed) <= 0 {
+		if os.Getenv(reexecEnvVar) == "" {
+			fmt.Printf("Re-running with fab-kit v%s...\n", installed)
+			// Success replaces this process; reaching the next line means it failed.
+			if err := reexecFabKit(installed); err != nil {
+				fmt.Fprintf(os.Stderr, "WARN: cannot re-exec upgraded fab-kit: %v\n", err)
+			}
+		}
 		return fmt.Errorf("fab-kit was updated to v%s — re-run 'fab sync'", installed)
 	}
 
