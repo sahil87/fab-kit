@@ -3,6 +3,7 @@
 
 ## 2026-12-04
 - **Update** [context-loading](/_shared/context-loading.md) — Continue review workers across rework, defer their pane reaps, guard fresh launches, and use the current worktree for review and adoption. (2izi)
+- **Update** [context-loading](/_shared/context-loading.md) — skill-correctness-drift-fixes (hq51)
 
 ## 2026-12-02
 - **Update** [configuration](/_shared/configuration.md) — Agent resolution and launch are gig-backed: stage→gig-role map and aliases, Claude fallback, inert legacy agent keys, gig argv composition for pane/headless/batch, presets/models passthrough; F2 follow-ups recorded (6lnw)
