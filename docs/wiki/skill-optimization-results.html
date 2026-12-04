@@ -1,0 +1,550 @@
+<!doctype html>
+<!-- Skill optimization results — study, 2026-12-04. Measures the plan in fab/plans/sahil/26-12-03-skill-optimization.md.
+     Before = a6baa207 (v2.32.3, the audit baseline); after = 2cd2ceca (main with every plan step merged).
+     Published copy: https://claude.ai/artifact/UWCFvemqV2aZU4xn24S2o1 (private). Self-contained; fonts from Google Fonts with system fallbacks.
+     The script that computed every number is embedded at the end of this page. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skill Optimization Results</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --bg:#F5F6F4; --panel:#FFFFFF; --ink:#1B2120; --muted:#5F6A67; --line:#D4DAD7; --soft:#E8ECEA;
+  --after:#1F7A6D; --before:#B9C2BF; --new:#C08A2E; --good:#2E7D4F; --bad:#B23A32;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111615; --panel:#171E1C; --ink:#E3E8E6; --muted:#97A39F; --line:#2A3431; --soft:#1F2826;
+    --after:#4DBFAE; --before:#4A5552; --new:#E0AC52; --good:#5CBF85; --bad:#E2605A;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#111615; --panel:#171E1C; --ink:#E3E8E6; --muted:#97A39F; --line:#2A3431; --soft:#1F2826;
+  --after:#4DBFAE; --before:#4A5552; --new:#E0AC52; --good:#5CBF85; --bad:#E2605A;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,-apple-system,Segoe UI,sans-serif;padding-block:40px 80px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1000px;margin:0 auto}
+.col{max-width:70ch}
+h1,h2{font-family:"Bricolage Grotesque","IBM Plex Sans",system-ui,sans-serif;font-weight:600;letter-spacing:-.01em;text-wrap:balance;margin:0}
+h1{font-size:clamp(30px,4vw,42px);line-height:1.1}
+h2{font-size:24px;margin-top:52px;margin-bottom:12px;padding-top:20px;border-top:1px solid var(--line)}
+p{margin:0 0 14px}
+a{color:var(--after)}
+.eyebrow{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+.lede{font-size:18px;margin-top:14px}
+.meta{font-size:14px;color:var(--muted)}
+code,.mono{font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,monospace;font-size:.92em}
+code{background:var(--soft);padding:1px 5px;border-radius:3px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:26px 0 8px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px 16px;min-width:0}
+.tile .k{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.tile .v{font-family:"Bricolage Grotesque",sans-serif;font-weight:500;font-size:34px;line-height:1.15;font-variant-numeric:tabular-nums;margin:6px 0 2px}
+.tile .d{font-size:14px;color:var(--muted)}
+.good{color:var(--good)} .bad{color:var(--bad)} .flat{color:var(--muted)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:28px}
+.two>div{min-width:0}
+ul.pts{margin:0;padding-left:1.1em} ul.pts li{margin-bottom:10px}
+figure{margin:16px 0 24px;max-width:100%}
+.fig{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;overflow-x:auto}
+.fig svg{display:block;min-width:640px;width:100%;height:auto;font-family:"IBM Plex Sans",system-ui,sans-serif}
+figcaption{font-size:14px;color:var(--muted);margin-top:10px;max-width:75ch}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-bottom:10px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+svg .lbl{fill:var(--ink);font-size:13px} svg .sm{font-size:11px} svg .mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+svg .sub,svg .val,svg .tick{fill:var(--muted);font-size:11.5px}
+svg .bar-b,svg .dot-b{fill:var(--before)} svg .bar-a,svg .dot-a{fill:var(--after)} svg .bar-n{fill:var(--new)}
+svg .grid{stroke:var(--line);stroke-width:1} svg .grid.zero{stroke:var(--muted)}
+svg .link{stroke:var(--muted);stroke-width:2}
+.tblwrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0 18px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:500}
+td.num,th.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+details{margin-top:12px} summary{cursor:pointer;color:var(--muted)}
+pre{background:var(--soft);padding:12px 14px;border-radius:4px;overflow-x:auto;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px;line-height:1.5}
+</style></head><body><div class="wrap">
+
+<div class="eyebrow">Study · 2026-12-04 · fab-kit</div>
+<h1>Skill Optimization Results</h1>
+<p class="lede col">fab-kit's skills went from 684.2 KB to 435.8 KB (<span class="good">−36%</span>). One <code>/fab-fff</code> run with a rework cycle now reads 197.0 KB of skill text instead of 614.2 KB, and a re-review takes 1.9 min instead of 6.3 min. Hydrate and whole-run times did not improve.</p>
+<p class="meta col">Before: <code>a6baa207</code> (v2.32.3, the audit baseline). After: <code>2cd2ceca</code> (main with all 15 plan steps merged). Plan: <code>fab/plans/sahil/26-12-03-skill-optimization.md</code>.</p>
+
+<div class="tiles">
+  <div class="tile"><div class="k">All skill text</div><div class="v">435.8 KB</div><div class="d"><span class="good">−36%</span> from 684.2 KB; 65,319 words (was 102,056)</div></div>
+  <div class="tile"><div class="k">Per /fab-fff run</div><div class="v">197.0 KB</div><div class="d"><span class="good">−68%</span> from 614.2 KB, with one rework cycle</div></div>
+  <div class="tile"><div class="k">Re-review, median</div><div class="v">1.9 min</div><div class="d"><span class="good">−70%</span> from 6.3 min</div></div>
+  <div class="tile"><div class="k">Go added by the plan</div><div class="v">+541</div><div class="d">net lines, plus +1,281 of tests</div></div>
+</div>
+
+<div class="two">
+<div><h2>Gains</h2><ul class="pts">
+<li>A dispatched apply worker reads 28.7 KB of skills, down from 96.8 KB. <code>_preamble.md</code>, which every skill reads first, went from 52.9 KB to 14.0 KB.</li>
+<li>The reviewer continues across rework cycles. A re-review takes 1.9 min (median of 11) against 6.3 min, and reads no new skill text.</li>
+<li>Rework apply is faster: 3.1 min against 4.5 min.</li>
+<li>Following a pointer to the <code>fab docs-index</code> reference reads 5.6 KB, not the whole 95.1 KB CLI reference.</li>
+<li>Key Properties tables went from 22 to 0; citations of fab-kit's Go source, which are dead links in user repos, from 24 to 1.</li>
+<li>Dead code and drift fixed: review-pr phase tracking that the next status write erased, documented config keys and flags that no longer existed, contradictions between skills.</li>
+</ul></div>
+<div><h2>Losses and non-results</h2><ul class="pts">
+<li>Hydrate is no faster: 5.6 min against 5.7 min. Running it in the apply worker saves loading skills, but the time goes into writing memory.</li>
+<li>Whole runs are not shorter: apply to hydrate done takes 34.5 min against 32.1 min, because more runs needed rework (64% against 36%). The after sample is 11 runs, mostly this plan's own large prose sweeps, so this may not hold.</li>
+<li>The <code>/fab-fff</code> driver only fell from 122.8 KB to 94.3 KB. Drivers now load <code>_dispatch.md</code> (32.5 KB, larger than planned) and still declare <code>_review</code>, which only the review worker needs.</li>
+<li>More Go to maintain: +541 net lines and +1,281 of tests, for <code>fab resolve --base-branch</code>, <code>fab dispatch open --reuse-pane</code> and the archive report.</li>
+<li>Removed on purpose: <code>/git-pr</code> no longer asks Copilot for a review, and a continued reviewer is no longer independent of its own earlier verdict.</li>
+</ul></div>
+</div>
+
+<h2>Skill text each step reads</h2>
+<p class="col">Kilobytes of skill files an agent loads for that step, at about 4 bytes per token. Project files such as the constitution are the same before and after and are left out. A continued worker counts only the files it reads afresh.</p>
+<figure><div class="fig"><div class="legend"><span><i class="sw" style="background:var(--before)"></i>Before</span><span><i class="sw" style="background:var(--after)"></i>After</span></div>
+<svg viewBox="0 0 900 512" role="img" aria-label="Kilobytes of skill text each step reads, before and after the plan">
+<text x="8" y="20" class="lbl">Non-driver skill (/git-pr)<tspan class="sub" dx="10">−61%</tspan></text>
+<rect x="8" y="26" width="471.0" height="12" rx="2" class="bar-b"><title>Non-driver skill (/git-pr): before 81.2 KB</title></rect>
+<text x="485.0" y="36" class="val">81.2 KB</text>
+<rect x="8" y="41" width="183.9" height="12" rx="2" class="bar-a"><title>Non-driver skill (/git-pr): after 31.7 KB</title></rect>
+<text x="197.9" y="51" class="val">31.7 KB</text>
+<text x="8" y="76" class="lbl">/fab-new<tspan class="sub" dx="10">−57%</tspan></text>
+<rect x="8" y="82" width="576.5" height="12" rx="2" class="bar-b"><title>/fab-new: before 99.4 KB</title></rect>
+<text x="590.5" y="92" class="val">99.4 KB</text>
+<rect x="8" y="97" width="250.6" height="12" rx="2" class="bar-a"><title>/fab-new: after 43.2 KB</title></rect>
+<text x="264.6" y="107" class="val">43.2 KB</text>
+<text x="8" y="132" class="lbl">/fab-fff driver<tspan class="sub" dx="10">−23%</tspan></text>
+<rect x="8" y="138" width="712.2" height="12" rx="2" class="bar-b"><title>/fab-fff driver: before 122.8 KB</title></rect>
+<text x="726.2" y="148" class="val">122.8 KB</text>
+<rect x="8" y="153" width="546.9" height="12" rx="2" class="bar-a"><title>/fab-fff driver: after 94.3 KB</title></rect>
+<text x="560.9" y="163" class="val">94.3 KB</text>
+<text x="8" y="188" class="lbl">Apply worker<tspan class="sub" dx="10">−70%</tspan></text>
+<rect x="8" y="194" width="561.4" height="12" rx="2" class="bar-b"><title>Apply worker: before 96.8 KB</title></rect>
+<text x="575.4" y="204" class="val">96.8 KB</text>
+<rect x="8" y="209" width="166.5" height="12" rx="2" class="bar-a"><title>Apply worker: after 28.7 KB</title></rect>
+<text x="180.5" y="219" class="val">28.7 KB</text>
+<text x="8" y="244" class="lbl">Review worker<tspan class="sub" dx="10">−63%</tspan></text>
+<rect x="8" y="250" width="628.1" height="12" rx="2" class="bar-b"><title>Review worker: before 108.3 KB</title></rect>
+<text x="642.1" y="260" class="val">108.3 KB</text>
+<rect x="8" y="265" width="233.7" height="12" rx="2" class="bar-a"><title>Review worker: after 40.3 KB</title></rect>
+<text x="247.7" y="275" class="val">40.3 KB</text>
+<text x="8" y="300" class="lbl">Re-review after rework<tspan class="sub" dx="10">−100%</tspan></text>
+<rect x="8" y="306" width="628.1" height="12" rx="2" class="bar-b"><title>Re-review after rework: before 108.3 KB</title></rect>
+<text x="642.1" y="316" class="val">108.3 KB</text>
+<rect x="8" y="321" width="0.0" height="12" rx="2" class="bar-a"><title>Re-review after rework: after 0.0 KB</title></rect>
+<text x="14.0" y="331" class="val">0.0 KB</text>
+<text x="8" y="356" class="lbl">Hydrate<tspan class="sub" dx="10">−98%</tspan></text>
+<rect x="8" y="362" width="561.4" height="12" rx="2" class="bar-b"><title>Hydrate: before 96.8 KB</title></rect>
+<text x="575.4" y="372" class="val">96.8 KB</text>
+<rect x="8" y="377" width="11.6" height="12" rx="2" class="bar-a"><title>Hydrate: after 2.0 KB</title></rect>
+<text x="25.6" y="387" class="val">2.0 KB</text>
+<text x="8" y="412" class="lbl">Following a § fab docs-index pointer<tspan class="sub" dx="10">−94%</tspan></text>
+<rect x="8" y="418" width="551.6" height="12" rx="2" class="bar-b"><title>Following a § fab docs-index pointer: before 95.1 KB</title></rect>
+<text x="565.6" y="428" class="val">95.1 KB</text>
+<rect x="8" y="433" width="32.5" height="12" rx="2" class="bar-a"><title>Following a § fab docs-index pointer: after 5.6 KB</title></rect>
+<text x="46.5" y="443" class="val">5.6 KB</text>
+<text x="8" y="468" class="lbl">/docs-distill-memory<tspan class="sub" dx="10">−65%</tspan></text>
+<rect x="8" y="474" width="641.5" height="12" rx="2" class="bar-b"><title>/docs-distill-memory: before 110.6 KB</title></rect>
+<text x="655.5" y="484" class="val">110.6 KB</text>
+<rect x="8" y="489" width="226.2" height="12" rx="2" class="bar-a"><title>/docs-distill-memory: after 39.0 KB</title></rect>
+<text x="240.2" y="499" class="val">39.0 KB</text>
+</svg>
+</div><figcaption>The six steps of a <code>/fab-fff</code> run with one rework cycle are the driver, apply, review, re-review, hydrate and the <code>/git-pr</code> ship worker (shown as the non-driver skill). Together they read 614.2 KB before and 197.0 KB after.</figcaption></figure>
+
+<h2>Pipeline timing</h2>
+<p class="col">Medians in minutes from the stage events in each change's history: <code>/fab-ff</code> and <code>/fab-fff</code> runs with more than 5 plan tasks. Before is runs from 2026-08-10; after is runs on fab-kit 2.32.4 or later, the first release that continues the reviewer and hydrates in the apply worker.</p>
+<figure><div class="fig"><div class="legend"><span><i class="sw" style="background:var(--before)"></i>Before</span><span><i class="sw" style="background:var(--after)"></i>After</span></div>
+<svg viewBox="0 0 900 212" role="img" aria-label="Median minutes per pipeline step, before and after">
+<line x1="230.0" x2="230.0" y1="8" y2="184" class="grid"/>
+<text x="230.0" y="204" text-anchor="middle" class="tick">0 min</text>
+<line x1="390.0" x2="390.0" y1="8" y2="184" class="grid"/>
+<text x="390.0" y="204" text-anchor="middle" class="tick">2 min</text>
+<line x1="550.0" x2="550.0" y1="8" y2="184" class="grid"/>
+<text x="550.0" y="204" text-anchor="middle" class="tick">4 min</text>
+<line x1="710.0" x2="710.0" y1="8" y2="184" class="grid"/>
+<text x="710.0" y="204" text-anchor="middle" class="tick">6 min</text>
+<line x1="870.0" x2="870.0" y1="8" y2="184" class="grid"/>
+<text x="870.0" y="204" text-anchor="middle" class="tick">8 min</text>
+<text x="216" y="32" text-anchor="end" class="lbl">First review</text>
+<line x1="718.0" x2="790.0" y1="28" y2="28" class="link"/>
+<circle cx="718.0" cy="28" r="6" class="dot-b"><title>Before: 6.1 min (median of 72)</title></circle>
+<circle cx="790.0" cy="28" r="6" class="dot-a"><title>After: 7.0 min (median of 11)</title></circle>
+<text x="802.0" y="32" class="val">6.1 → 7.0</text>
+<text x="216" y="76" text-anchor="end" class="lbl">Re-review after rework</text>
+<line x1="734.0" x2="382.0" y1="72" y2="72" class="link"/>
+<circle cx="734.0" cy="72" r="6" class="dot-b"><title>Before: 6.3 min (median of 46)</title></circle>
+<circle cx="382.0" cy="72" r="6" class="dot-a"><title>After: 1.9 min (median of 11)</title></circle>
+<text x="746.0" y="76" class="val">6.3 → 1.9</text>
+<text x="216" y="120" text-anchor="end" class="lbl">Rework apply</text>
+<line x1="590.0" x2="478.0" y1="116" y2="116" class="link"/>
+<circle cx="590.0" cy="116" r="6" class="dot-b"><title>Before: 4.5 min (median of 47)</title></circle>
+<circle cx="478.0" cy="116" r="6" class="dot-a"><title>After: 3.1 min (median of 11)</title></circle>
+<text x="602.0" y="120" class="val">4.5 → 3.1</text>
+<text x="216" y="164" text-anchor="end" class="lbl">Hydrate</text>
+<line x1="686.0" x2="678.0" y1="160" y2="160" class="link"/>
+<circle cx="686.0" cy="160" r="6" class="dot-b"><title>Before: 5.7 min (median of 73)</title></circle>
+<circle cx="678.0" cy="160" r="6" class="dot-a"><title>After: 5.6 min (median of 11)</title></circle>
+<text x="698.0" y="164" class="val">5.7 → 5.6</text>
+</svg>
+</div></figure>
+<div class="tblwrap"><table><thead><tr><th>Measure</th><th class="num">Before</th><th class="num">Runs</th><th class="num">After</th><th class="num">Runs</th><th class="num">Change</th></tr></thead><tbody>
+<tr><td>First review</td><td class="num">6.1 min</td><td class="num">72</td><td class="num">7.0 min</td><td class="num">11</td><td class="num bad">+15%</td></tr>
+<tr><td>Re-review after rework</td><td class="num">6.3 min</td><td class="num">46</td><td class="num">1.9 min</td><td class="num">11</td><td class="num good">−70%</td></tr>
+<tr><td>Rework apply</td><td class="num">4.5 min</td><td class="num">47</td><td class="num">3.1 min</td><td class="num">11</td><td class="num good">−31%</td></tr>
+<tr><td>Hydrate</td><td class="num">5.7 min</td><td class="num">73</td><td class="num">5.6 min</td><td class="num">11</td><td class="num flat">−2%</td></tr>
+<tr><td>Apply → hydrate done</td><td class="num">32.1 min</td><td class="num">69</td><td class="num">34.5 min</td><td class="num">11</td><td class="num bad">+7%</td></tr>
+<tr><td>Runs that needed rework</td><td class="num">36%</td><td class="num">73</td><td class="num">64%</td><td class="num">11</td><td class="num bad">+78%</td></tr>
+<tr><td>Reviews per run (mean)</td><td class="num">1.66</td><td class="num">73</td><td class="num">2.00</td><td class="num">11</td><td class="num bad">+20%</td></tr>
+</tbody></table></div>
+
+<h2>Change in size, file by file</h2>
+<p class="col">Every file in <code>src/kit/skills/</code>. Bars to the left shrank; bars to the right grew. Amber bars are new files, mostly helpers split out of larger ones.</p>
+<figure><div class="fig">
+<svg viewBox="0 0 900 870" role="img" aria-label="Change in kilobytes per skill file; left shrank, right grew">
+<line x1="260.0" x2="260.0" y1="6" y2="842" class="grid"/>
+<text x="260.0" y="862" text-anchor="middle" class="tick">-80 KB</text>
+<line x1="358.3" x2="358.3" y1="6" y2="842" class="grid"/>
+<text x="358.3" y="862" text-anchor="middle" class="tick">-60 KB</text>
+<line x1="456.7" x2="456.7" y1="6" y2="842" class="grid"/>
+<text x="456.7" y="862" text-anchor="middle" class="tick">-40 KB</text>
+<line x1="555.0" x2="555.0" y1="6" y2="842" class="grid"/>
+<text x="555.0" y="862" text-anchor="middle" class="tick">-20 KB</text>
+<line x1="653.3" x2="653.3" y1="6" y2="842" class="grid zero"/>
+<text x="653.3" y="862" text-anchor="middle" class="tick">0 KB</text>
+<line x1="751.7" x2="751.7" y1="6" y2="842" class="grid"/>
+<text x="751.7" y="862" text-anchor="middle" class="tick">+20 KB</text>
+<line x1="850.0" x2="850.0" y1="6" y2="842" class="grid"/>
+<text x="850.0" y="862" text-anchor="middle" class="tick">+40 KB</text>
+<text x="210" y="19" text-anchor="end" class="lbl sm mono">_cli-fab.md</text>
+<rect x="294.9" y="10" width="358.4" height="11" rx="2" class="bar-a"><title>_cli-fab.md: 95.1 KB → 22.2 KB</title></rect>
+<text x="289.9" y="19" text-anchor="end" class="val sm">-72.9</text>
+<text x="210" y="38" text-anchor="end" class="lbl sm mono">_cli-fab-pane.md</text>
+<rect x="453.7" y="29" width="199.6" height="11" rx="2" class="bar-a"><title>_cli-fab-pane.md: 72.0 KB → 31.4 KB</title></rect>
+<text x="448.7" y="38" text-anchor="end" class="val sm">-40.6</text>
+<text x="210" y="57" text-anchor="end" class="lbl sm mono">_preamble.md</text>
+<rect x="462.1" y="48" width="191.3" height="11" rx="2" class="bar-a"><title>_preamble.md: 52.9 KB → 14.0 KB</title></rect>
+<text x="457.1" y="57" text-anchor="end" class="val sm">-38.9</text>
+<text x="210" y="76" text-anchor="end" class="lbl sm mono">_cli-agents.md</text>
+<rect x="538.3" y="67" width="115.0" height="11" rx="2" class="bar-a"><title>_cli-agents.md: 34.1 KB → 10.7 KB</title></rect>
+<text x="533.3" y="76" text-anchor="end" class="val sm">-23.4</text>
+<text x="210" y="95" text-anchor="end" class="lbl sm mono">docs-distill-memory.md</text>
+<rect x="558.0" y="86" width="95.4" height="11" rx="2" class="bar-a"><title>docs-distill-memory.md: 33.9 KB → 14.4 KB</title></rect>
+<text x="553.0" y="95" text-anchor="end" class="val sm">-19.4</text>
+<text x="210" y="114" text-anchor="end" class="lbl sm mono">fab-continue.md</text>
+<rect x="562.4" y="105" width="91.0" height="11" rx="2" class="bar-a"><title>fab-continue.md: 33.2 KB → 14.7 KB</title></rect>
+<text x="557.4" y="114" text-anchor="end" class="val sm">-18.5</text>
+<text x="210" y="133" text-anchor="end" class="lbl sm mono">docs-reorg-memory.md</text>
+<rect x="588.4" y="124" width="64.9" height="11" rx="2" class="bar-a"><title>docs-reorg-memory.md: 30.9 KB → 17.7 KB</title></rect>
+<text x="583.4" y="133" text-anchor="end" class="val sm">-13.2</text>
+<text x="210" y="152" text-anchor="end" class="lbl sm mono">docs-hydrate-memory.md</text>
+<rect x="599.7" y="143" width="53.6" height="11" rx="2" class="bar-a"><title>docs-hydrate-memory.md: 21.1 KB → 10.2 KB</title></rect>
+<text x="594.7" y="152" text-anchor="end" class="val sm">-10.9</text>
+<text x="210" y="171" text-anchor="end" class="lbl sm mono">git-pr.md</text>
+<rect x="601.2" y="162" width="52.1" height="11" rx="2" class="bar-a"><title>git-pr.md: 28.4 KB → 17.8 KB</title></rect>
+<text x="596.2" y="171" text-anchor="end" class="val sm">-10.6</text>
+<text x="210" y="190" text-anchor="end" class="lbl sm mono">_generation.md</text>
+<rect x="606.1" y="181" width="47.2" height="11" rx="2" class="bar-a"><title>_generation.md: 14.7 KB → 5.2 KB</title></rect>
+<text x="601.1" y="190" text-anchor="end" class="val sm">-9.6</text>
+<text x="210" y="209" text-anchor="end" class="lbl sm mono">fab-proceed.md</text>
+<rect x="618.9" y="200" width="34.4" height="11" rx="2" class="bar-a"><title>fab-proceed.md: 17.9 KB → 10.8 KB</title></rect>
+<text x="613.9" y="209" text-anchor="end" class="val sm">-7.0</text>
+<text x="210" y="228" text-anchor="end" class="lbl sm mono">_pipeline.md</text>
+<rect x="620.9" y="219" width="32.4" height="11" rx="2" class="bar-a"><title>_pipeline.md: 26.1 KB → 19.6 KB</title></rect>
+<text x="615.9" y="228" text-anchor="end" class="val sm">-6.6</text>
+<text x="210" y="247" text-anchor="end" class="lbl sm mono">fab-fff.md</text>
+<rect x="631.2" y="238" width="22.1" height="11" rx="2" class="bar-a"><title>fab-fff.md: 6.9 KB → 2.5 KB</title></rect>
+<text x="626.2" y="247" text-anchor="end" class="val sm">-4.5</text>
+<text x="210" y="266" text-anchor="end" class="lbl sm mono">_cli-external.md</text>
+<rect x="632.7" y="257" width="20.6" height="11" rx="2" class="bar-a"><title>_cli-external.md: 7.9 KB → 3.7 KB</title></rect>
+<text x="627.7" y="266" text-anchor="end" class="val sm">-4.2</text>
+<text x="210" y="285" text-anchor="end" class="lbl sm mono">fab-new.md</text>
+<rect x="634.2" y="276" width="19.2" height="11" rx="2" class="bar-a"><title>fab-new.md: 12.2 KB → 8.4 KB</title></rect>
+<text x="629.2" y="285" text-anchor="end" class="val sm">-3.9</text>
+<text x="210" y="304" text-anchor="end" class="lbl sm mono">fab-archive.md</text>
+<rect x="635.6" y="295" width="17.7" height="11" rx="2" class="bar-a"><title>fab-archive.md: 8.5 KB → 5.0 KB</title></rect>
+<text x="630.6" y="304" text-anchor="end" class="val sm">-3.6</text>
+<text x="210" y="323" text-anchor="end" class="lbl sm mono">fab-setup.md</text>
+<rect x="638.6" y="314" width="14.7" height="11" rx="2" class="bar-a"><title>fab-setup.md: 23.1 KB → 20.1 KB</title></rect>
+<text x="633.6" y="323" text-anchor="end" class="val sm">-3.0</text>
+<text x="210" y="342" text-anchor="end" class="lbl sm mono">git-branch.md</text>
+<rect x="640.1" y="333" width="13.3" height="11" rx="2" class="bar-a"><title>git-branch.md: 9.3 KB → 6.6 KB</title></rect>
+<text x="635.1" y="342" text-anchor="end" class="val sm">-2.7</text>
+<text x="210" y="361" text-anchor="end" class="lbl sm mono">fab-clarify.md</text>
+<rect x="641.5" y="352" width="11.8" height="11" rx="2" class="bar-a"><title>fab-clarify.md: 9.8 KB → 7.4 KB</title></rect>
+<text x="636.5" y="361" text-anchor="end" class="val sm">-2.4</text>
+<text x="210" y="380" text-anchor="end" class="lbl sm mono">git-pr-review.md</text>
+<rect x="641.5" y="371" width="11.8" height="11" rx="2" class="bar-a"><title>git-pr-review.md: 16.0 KB → 13.6 KB</title></rect>
+<text x="636.5" y="380" text-anchor="end" class="val sm">-2.4</text>
+<text x="210" y="399" text-anchor="end" class="lbl sm mono">fab-switch.md</text>
+<rect x="644.5" y="390" width="8.8" height="11" rx="2" class="bar-a"><title>fab-switch.md: 4.7 KB → 2.9 KB</title></rect>
+<text x="639.5" y="399" text-anchor="end" class="val sm">-1.8</text>
+<text x="210" y="418" text-anchor="end" class="lbl sm mono">_srad.md</text>
+<rect x="645.5" y="409" width="7.9" height="11" rx="2" class="bar-a"><title>_srad.md: 10.6 KB → 9.0 KB</title></rect>
+<text x="640.5" y="418" text-anchor="end" class="val sm">-1.6</text>
+<text x="210" y="437" text-anchor="end" class="lbl sm mono">fab-draft.md</text>
+<rect x="646.0" y="428" width="7.4" height="11" rx="2" class="bar-a"><title>fab-draft.md: 2.6 KB → 1.2 KB</title></rect>
+<text x="641.0" y="437" text-anchor="end" class="val sm">-1.5</text>
+<text x="210" y="456" text-anchor="end" class="lbl sm mono">fab-adopt.md</text>
+<rect x="646.4" y="447" width="6.9" height="11" rx="2" class="bar-a"><title>fab-adopt.md: 12.3 KB → 10.9 KB</title></rect>
+<text x="641.4" y="456" text-anchor="end" class="val sm">-1.4</text>
+<text x="210" y="475" text-anchor="end" class="lbl sm mono">fab-ff.md</text>
+<rect x="646.4" y="466" width="6.9" height="11" rx="2" class="bar-a"><title>fab-ff.md: 2.7 KB → 1.3 KB</title></rect>
+<text x="641.4" y="475" text-anchor="end" class="val sm">-1.4</text>
+<text x="210" y="494" text-anchor="end" class="lbl sm mono">fab-issue.md</text>
+<rect x="646.9" y="485" width="6.4" height="11" rx="2" class="bar-a"><title>fab-issue.md: 8.1 KB → 6.7 KB</title></rect>
+<text x="641.9" y="494" text-anchor="end" class="val sm">-1.3</text>
+<text x="210" y="513" text-anchor="end" class="lbl sm mono">code-dedupe.md</text>
+<rect x="647.9" y="504" width="5.4" height="11" rx="2" class="bar-a"><title>code-dedupe.md: 15.4 KB → 14.3 KB</title></rect>
+<text x="642.9" y="513" text-anchor="end" class="val sm">-1.1</text>
+<text x="210" y="532" text-anchor="end" class="lbl sm mono">code-reorg.md</text>
+<rect x="648.4" y="523" width="4.9" height="11" rx="2" class="bar-a"><title>code-reorg.md: 12.3 KB → 11.3 KB</title></rect>
+<text x="643.4" y="532" text-anchor="end" class="val sm">-1.0</text>
+<text x="210" y="551" text-anchor="end" class="lbl sm mono">fab-incognito.md</text>
+<rect x="648.9" y="542" width="4.4" height="11" rx="2" class="bar-a"><title>fab-incognito.md: 8.3 KB → 7.4 KB</title></rect>
+<text x="643.9" y="551" text-anchor="end" class="val sm">-0.9</text>
+<text x="210" y="570" text-anchor="end" class="lbl sm mono">docs-reorg-specs.md</text>
+<rect x="650.4" y="561" width="2.9" height="11" rx="2" class="bar-a"><title>docs-reorg-specs.md: 4.5 KB → 4.0 KB</title></rect>
+<text x="645.4" y="570" text-anchor="end" class="val sm">-0.6</text>
+<text x="210" y="589" text-anchor="end" class="lbl sm mono">fab-discuss.md</text>
+<rect x="650.4" y="580" width="2.9" height="11" rx="2" class="bar-a"><title>fab-discuss.md: 3.0 KB → 2.4 KB</title></rect>
+<text x="645.4" y="589" text-anchor="end" class="val sm">-0.6</text>
+<text x="210" y="608" text-anchor="end" class="lbl sm mono">fab-help.md</text>
+<rect x="650.4" y="599" width="2.9" height="11" rx="2" class="bar-a"><title>fab-help.md: 1.3 KB → 0.7 KB</title></rect>
+<text x="645.4" y="608" text-anchor="end" class="val sm">-0.6</text>
+<text x="210" y="627" text-anchor="end" class="lbl sm mono">fab-status.md</text>
+<rect x="651.4" y="618" width="2.0" height="11" rx="2" class="bar-a"><title>fab-status.md: 4.1 KB → 3.7 KB</title></rect>
+<text x="646.4" y="627" text-anchor="end" class="val sm">-0.4</text>
+<text x="210" y="646" text-anchor="end" class="lbl sm mono">internal-retrospect.md</text>
+<rect x="652.8" y="637" width="1.0" height="11" rx="2" class="bar-a"><title>internal-retrospect.md: 1.9 KB → 1.8 KB</title></rect>
+<text x="647.8" y="646" text-anchor="end" class="val sm">-0.1</text>
+<text x="210" y="665" text-anchor="end" class="lbl sm mono">docs-hydrate-specs.md</text>
+<rect x="653.3" y="656" width="1.0" height="11" rx="2" class="bar-a"><title>docs-hydrate-specs.md: 4.0 KB → 4.0 KB</title></rect>
+<text x="658.3" y="665" text-anchor="start" class="val sm">-0.0</text>
+<text x="210" y="684" text-anchor="end" class="lbl sm mono">internal-consistency-check.md</text>
+<rect x="653.3" y="675" width="1.0" height="11" rx="2" class="bar-a"><title>internal-consistency-check.md: 2.4 KB → 2.4 KB</title></rect>
+<text x="658.3" y="684" text-anchor="start" class="val sm">-0.0</text>
+<text x="210" y="703" text-anchor="end" class="lbl sm mono">_review.md</text>
+<rect x="653.3" y="694" width="1.0" height="11" rx="2" class="bar-a"><title>_review.md: 11.5 KB → 11.6 KB</title></rect>
+<text x="658.8" y="703" text-anchor="start" class="val sm">+0.1</text>
+<text x="210" y="722" text-anchor="end" class="lbl sm mono">internal-skill-optimize.md</text>
+<rect x="653.3" y="713" width="7.9" height="11" rx="2" class="bar-a"><title>internal-skill-optimize.md: 11.4 KB → 13.0 KB</title></rect>
+<text x="666.2" y="722" text-anchor="start" class="val sm">+1.6</text>
+<text x="210" y="741" text-anchor="end" class="lbl sm mono">_memory-write.md</text>
+<rect x="653.3" y="732" width="9.8" height="11" rx="2" class="bar-n"><title>_memory-write.md: did not exist → 2.0 KB</title></rect>
+<text x="668.2" y="741" text-anchor="start" class="val sm">+2.0</text>
+<text x="210" y="760" text-anchor="end" class="lbl sm mono">_intake.md</text>
+<rect x="653.3" y="751" width="14.3" height="11" rx="2" class="bar-a"><title>_intake.md: 9.0 KB → 11.9 KB</title></rect>
+<text x="672.6" y="760" text-anchor="start" class="val sm">+2.9</text>
+<text x="210" y="779" text-anchor="end" class="lbl sm mono">_cli-fab-pr.md</text>
+<rect x="653.3" y="770" width="21.1" height="11" rx="2" class="bar-n"><title>_cli-fab-pr.md: did not exist → 4.3 KB</title></rect>
+<text x="679.5" y="779" text-anchor="start" class="val sm">+4.3</text>
+<text x="210" y="798" text-anchor="end" class="lbl sm mono">_cli-fab-docs.md</text>
+<rect x="653.3" y="789" width="27.5" height="11" rx="2" class="bar-n"><title>_cli-fab-docs.md: did not exist → 5.6 KB</title></rect>
+<text x="685.9" y="798" text-anchor="start" class="val sm">+5.6</text>
+<text x="210" y="817" text-anchor="end" class="lbl sm mono">_cli-fab-lifecycle.md</text>
+<rect x="653.3" y="808" width="74.7" height="11" rx="2" class="bar-n"><title>_cli-fab-lifecycle.md: did not exist → 15.2 KB</title></rect>
+<text x="733.1" y="817" text-anchor="start" class="val sm">+15.2</text>
+<text x="210" y="836" text-anchor="end" class="lbl sm mono">_dispatch.md</text>
+<rect x="653.3" y="827" width="159.8" height="11" rx="2" class="bar-n"><title>_dispatch.md: did not exist → 32.5 KB</title></rect>
+<text x="818.1" y="836" text-anchor="start" class="val sm">+32.5</text>
+</svg>
+</div></figure>
+
+<h2>Prose markers</h2>
+<p class="col">Pattern counts across all skills. Go-source citations leave out the code-* skills, which use Go file names as worked examples.</p>
+<div class="tblwrap"><table><thead><tr><th>Marker</th><th class="num">Before</th><th class="num">After</th></tr></thead><tbody>
+<tr><td>Key Properties tables</td><td class="num">22</td><td class="num">0</td></tr>
+<tr><td>Citations of fab-kit Go source</td><td class="num">24</td><td class="num">1</td></tr>
+<tr><td>PR / issue numbers</td><td class="num">6</td><td class="num">0</td></tr>
+<tr><td>History phrasing (no longer, removed in, as before…)</td><td class="num">23</td><td class="num">7</td></tr>
+<tr><td>Full change-folder IDs</td><td class="num">11</td><td class="num">5</td></tr>
+<tr><td>Copilot mentions</td><td class="num">15</td><td class="num">1</td></tr>
+</tbody></table></div>
+
+<h2>What each PR changed</h2>
+<p class="col">Lines added and removed per squash-merged PR. Steps marked — were not in the plan but came out of running it.</p>
+<div class="tblwrap"><table><thead><tr><th>Step</th><th class="num">PR</th><th>Title</th><th class="num">Go +</th><th class="num">Go −</th><th class="num">Tests +</th><th class="num">Skills +</th><th class="num">Skills −</th></tr></thead><tbody>
+<tr><td class="mono">R1</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/720">#720</a></td><td>refactor: Remove the Ship-Time Copilot Review Request</td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num">1</td><td class="num">29</td></tr>
+<tr><td class="mono">O1</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/721">#721</a></td><td>feat: Teach /internal-skill-optimize the Audit&#x27;s Signals</td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num">45</td><td class="num">20</td></tr>
+<tr><td class="mono">B3</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/722">#722</a></td><td>feat: Archive and Restore Print Their Own Report</td><td class="num">125</td><td class="num">7</td><td class="num">214</td><td class="num">15</td><td class="num">57</td></tr>
+<tr><td class="mono">B1</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/723">#723</a></td><td>feat: fab resolve --base-branch query</td><td class="num">119</td><td class="num">29</td><td class="num">300</td><td class="num">59</td><td class="num">59</td></tr>
+<tr><td class="mono">P1</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/724">#724</a></td><td>feat: Continue the Review Worker Across Rework Cycles</td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num">80</td><td class="num">52</td></tr>
+<tr><td class="mono">G1</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/725">#725</a></td><td>fix: Small Go Fixes Surfaced by the Skill Audit (Plan Step G1)</td><td class="num">46</td><td class="num">76</td><td class="num">245</td><td class="num">7</td><td class="num">4</td></tr>
+<tr><td class="mono">P2</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/728">#728</a></td><td>feat: Hydrate Runs in the Apply Worker</td><td class="num">464</td><td class="num">101</td><td class="num">598</td><td class="num">72</td><td class="num">45</td></tr>
+<tr><td class="mono">C1</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/731">#731</a></td><td>fix: Skill Correctness Fixes (Drift, Dead Code, Contradictions)</td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num">159</td><td class="num">203</td></tr>
+<tr><td class="mono">—</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/732">#732</a></td><td>fix: Fix `fab pane open` Splitting the Viewed Window Instead of the Invoker&#x27;s</td><td class="num">22</td><td class="num">23</td><td class="num">57</td><td class="num">2</td><td class="num">2</td></tr>
+<tr><td class="mono">—</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/734">#734</a></td><td>feat: Review Loop Convergence Limits</td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num">123</td><td class="num">63</td></tr>
+<tr><td class="mono">L1</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/736">#736</a></td><td>refactor: Dispatch Helper Extraction</td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num">392</td><td class="num">382</td></tr>
+<tr><td class="mono">L2</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/737">#737</a></td><td>refactor: Split `_generation.md` by consumer</td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num">119</td><td class="num">122</td></tr>
+<tr><td class="mono">L3</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/738">#738</a></td><td>refactor: Split `_cli-fab.md` by consumer</td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num">629</td><td class="num">650</td></tr>
+<tr><td class="mono">—</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/739">#739</a></td><td>fix: Sync Re-Execs the Upgraded fab-kit Binary After Auto-Update</td><td class="num">49</td><td class="num">4</td><td class="num">138</td><td class="num">1</td><td class="num">1</td></tr>
+<tr><td class="mono">—</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/740">#740</a></td><td>feat: Record Dispatched Worker Runs in History</td><td class="num">776</td><td class="num">128</td><td class="num">1,061</td><td class="num">56</td><td class="num">14</td></tr>
+<tr><td class="mono">S4</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/741">#741</a></td><td>refactor: Prose Sweep — Docs, Code and Internal Skills (Plan Step S4)</td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num">148</td><td class="num">389</td></tr>
+<tr><td class="mono">S1</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/742">#742</a></td><td>refactor: Prose Sweep — Pipeline Core</td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num">184</td><td class="num">529</td></tr>
+<tr><td class="mono">S3</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/743">#743</a></td><td>refactor: Prose Sweep — Intake and Git Skills</td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num">145</td><td class="num">496</td></tr>
+<tr><td class="mono">S2</td><td class="num"><a href="https://github.com/sahil87/fab-kit/pull/744">#744</a></td><td>refactor: Prose sweep: CLI references</td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num">427</td><td class="num">1,001</td></tr>
+</tbody></table></div>
+
+<h2>Method</h2>
+<p class="col">A Python script read the repository with git at the two commits. Load figures add up the skill files each step reads, taken from each skill's <code>helpers:</code> list and the files it reads mid-step. Timing comes from <code>.history.jsonl</code> stage events, so it reflects wall-clock time per stage, including any waiting.</p>
+<details><summary>The script</summary><pre><code>&quot;&quot;&quot;Build the before/after datasets for the fab-kit skill-optimization report.
+
+Before = a6baa207 (v2.32.3, the plan&#x27;s audit baseline); after = 2cd2ceca (origin/main, all plan steps merged).
+Run from the fab-kit repo root: python3 build.py &lt;outdir&gt;
+&quot;&quot;&quot;
+import json, os, re, subprocess, sys, glob, statistics as st
+from datetime import datetime, timezone
+
+BEFORE, AFTER = &quot;a6baa207&quot;, &quot;2cd2ceca&quot;
+OUT = sys.argv[1]
+SRC = open(__file__).read()
+
+def git(*a): return subprocess.run([&quot;git&quot;, *a], capture_output=True, text=True, check=True).stdout
+def blob(rev, path):
+    r = subprocess.run([&quot;git&quot;, &quot;show&quot;, f&quot;{rev}:{path}&quot;], capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+def skills(rev):
+    names = [n for n in git(&quot;ls-tree&quot;, &quot;--name-only&quot;, f&quot;{rev}:src/kit/skills&quot;).split() if n.endswith(&quot;.md&quot;)]
+    return {n[:-3]: blob(rev, f&quot;src/kit/skills/{n}&quot;).decode() for n in names}
+def meta(inp): return [{&quot;label&quot;: &quot;build.py&quot;, &quot;value&quot;: SRC, &quot;type&quot;: &quot;code&quot;, &quot;lang&quot;: &quot;python&quot;},
+                       {&quot;label&quot;: &quot;Input&quot;, &quot;value&quot;: inp}]
+def write(name, rows, inp):
+    json.dump({&quot;rows&quot;: rows, &quot;meta&quot;: meta(inp)}, open(os.path.join(OUT, name), &quot;w&quot;), indent=1)
+
+B, A = skills(BEFORE), skills(AFTER)
+size = lambda d, k: len(d[k].encode()) if k in d else 0
+
+# 1. corpus summary
+def stats(d):
+    t = &quot;&quot;.join(d.values())
+    return dict(files=len(d), kb=round(len(t.encode()) / 1024, 1), words=len(t.split()), lines=t.count(&quot;\n&quot;))
+sb, sa = stats(B), stats(A)
+write(&quot;corpus.json&quot;, [dict(metric=k, before=sb[k], after=sa[k]) for k in (&quot;kb&quot;, &quot;words&quot;, &quot;lines&quot;, &quot;files&quot;)],
+      f&quot;src/kit/skills/*.md at {BEFORE} and {AFTER}&quot;)
+
+# 2. per-file sizes
+rows = [dict(file=k + &quot;.md&quot;, before_kb=round(size(B, k) / 1024, 1), after_kb=round(size(A, k) / 1024, 1),
+             delta_kb=round((size(A, k) - size(B, k)) / 1024, 1)) for k in sorted(set(B) | set(A))]
+rows.sort(key=lambda r: r[&quot;delta_kb&quot;])
+write(&quot;files.json&quot;, rows, f&quot;src/kit/skills/*.md at {BEFORE} and {AFTER}&quot;)
+
+# 3. what each invocation reads (skill text only; project files are the same before and after)
+fkf_b = len(blob(BEFORE, &quot;src/kit/reference/fkf.md&quot;))
+fkf_txt = blob(AFTER, &quot;src/kit/reference/fkf.md&quot;).decode()
+m = re.search(r&quot;(?ms)^#{2,3} 3\.2.*?(?=^#{2,3} (3\.4|4)\b)&quot;, fkf_txt)
+fkf_a = len(m.group(0).encode()) if m else 0
+scen = [
+ (&quot;Non-driver skill (/git-pr)&quot;, 1, [&quot;_preamble&quot;, &quot;git-pr&quot;], [&quot;_preamble&quot;, &quot;git-pr&quot;], 0, 0, &quot;Every skill reads _preamble first&quot;),
+ (&quot;/fab-new&quot;, 0, [&quot;_preamble&quot;, &quot;fab-new&quot;, &quot;_generation&quot;, &quot;_srad&quot;, &quot;_intake&quot;], [&quot;_preamble&quot;, &quot;fab-new&quot;, &quot;_srad&quot;, &quot;_intake&quot;], 0, 0, &quot;Intake generation moved into _intake&quot;),
+ (&quot;/fab-fff driver&quot;, 1, [&quot;_preamble&quot;, &quot;fab-fff&quot;, &quot;_generation&quot;, &quot;_review&quot;, &quot;_srad&quot;, &quot;_pipeline&quot;],
+  [&quot;_preamble&quot;, &quot;fab-fff&quot;, &quot;_generation&quot;, &quot;_review&quot;, &quot;_srad&quot;, &quot;_pipeline&quot;, &quot;_dispatch&quot;], 0, 0, &quot;Dispatch rules now live in _dispatch, loaded by drivers only&quot;),
+ (&quot;Apply worker&quot;, 1, [&quot;_preamble&quot;, &quot;fab-continue&quot;, &quot;_srad&quot;], [&quot;_preamble&quot;, &quot;fab-continue&quot;], 0, 0, &quot;_srad now loads only when the worker writes the plan&quot;),
+ (&quot;Review worker&quot;, 1, [&quot;_preamble&quot;, &quot;fab-continue&quot;, &quot;_srad&quot;, &quot;_review&quot;], [&quot;_preamble&quot;, &quot;fab-continue&quot;, &quot;_review&quot;], 0, 0, &quot;&quot;),
+ (&quot;Re-review after rework&quot;, 1, [&quot;_preamble&quot;, &quot;fab-continue&quot;, &quot;_srad&quot;, &quot;_review&quot;], [], 0, 0, &quot;Was a fresh worker; now the same reviewer continues&quot;),
+ (&quot;Hydrate&quot;, 1, [&quot;_preamble&quot;, &quot;fab-continue&quot;, &quot;_srad&quot;], [&quot;_memory-write&quot;], 0, 0, &quot;Was a fresh worker; now the apply worker continues and reads only _memory-write&quot;),
+ (&quot;Following a § fab docs-index pointer&quot;, 0, [&quot;_cli-fab&quot;], [&quot;_cli-fab-docs&quot;], 0, 0, &quot;_cli-fab split by consumer&quot;),
+ (&quot;/docs-distill-memory&quot;, 0, [&quot;_preamble&quot;, &quot;docs-distill-memory&quot;], [&quot;_preamble&quot;, &quot;docs-distill-memory&quot;, &quot;_memory-write&quot;], fkf_b, fkf_a,
+  &quot;Also reads the FKF standard: all of it before, §3.2–3.3 now&quot;),
+]
+rows = []
+for name, in_run, fb, fa, xb, xa, note in scen:
+    rows.append(dict(scenario=name, before_kb=round((sum(size(B, f) for f in fb) + xb) / 1024, 1),
+                     after_kb=round((sum(size(A, f) for f in fa) + xa) / 1024, 1),
+                     in_fff_run=in_run, reads_before=&quot; + &quot;.join(fb), reads_after=&quot; + &quot;.join(fa) or &quot;nothing new&quot;, note=note))
+write(&quot;loads.json&quot;, rows, f&quot;src/kit/skills at {BEFORE} and {AFTER}; helper lists from each skill&#x27;s helpers: frontmatter and point-of-use reads&quot;)
+
+# 4. pipeline timing: /fab-ff and /fab-fff changes with &gt;5 plan tasks (full lane)
+CUT = &quot;2026-12-04T06:40:38Z&quot;  # f27afcf3: fab-kit&#x27;s own pin moved to 2.32.4, the first release with review continuation and hydrate-in-apply
+ts = lambda s: datetime.fromisoformat(s.replace(&quot;Z&quot;, &quot;+00:00&quot;)).astimezone(timezone.utc)
+tmp = os.path.join(OUT, &quot;_changes&quot;); os.makedirs(tmp, exist_ok=True)
+subprocess.run(f&quot;git archive {AFTER} fab/changes | tar -x -C {tmp}&quot;, shell=True, check=True)
+acc = {c: {k: [] for k in (&quot;first&quot;, &quot;rerev&quot;, &quot;rework&quot;, &quot;hyd&quot;, &quot;run&quot;, &quot;cycles&quot;)} for c in (&quot;before&quot;, &quot;after&quot;)}
+for h in glob.glob(tmp + &quot;/fab/changes/**/.history.jsonl&quot;, recursive=True):
+    d = os.path.dirname(h); sfile = os.path.join(d, &quot;.status.yaml&quot;)
+    if not os.path.exists(sfile): continue
+    stt = open(sfile).read(); mt = re.search(r&quot;task_count: (\d+)&quot;, stt)
+    if not mt or int(mt.group(1)) &lt;= 5: continue
+    ev = sorted((json.loads(l) for l in open(h) if l.strip()), key=lambda e: ts(e[&quot;ts&quot;]) if &quot;ts&quot; in e else ts(&quot;2000-01-01T00:00:00Z&quot;))
+    ev = [e for e in ev if &quot;ts&quot; in e]
+    tr = [e for e in ev if e.get(&quot;event&quot;) == &quot;stage-transition&quot; and e.get(&quot;driver&quot;) in (&quot;fab-ff&quot;, &quot;fab-fff&quot;)]
+    ap = [e for e in tr if e[&quot;stage&quot;] == &quot;apply&quot;]
+    if not ap: continue
+    t0 = ts(ap[0][&quot;ts&quot;]).strftime(&quot;%Y-%m-%dT%H:%M:%SZ&quot;)
+    if t0 &lt; &quot;2026-08-10&quot;: continue
+    c = &quot;after&quot; if t0 &gt;= CUT else &quot;before&quot;
+    n, cur, kind, hyd_end = 0, None, None, None
+    for i, e in enumerate(ev):
+        st_, stage = e.get(&quot;event&quot;), e.get(&quot;stage&quot;)
+        if st_ == &quot;stage-transition&quot; and stage == &quot;review&quot;:
+            cur, kind = ts(e[&quot;ts&quot;]), (&quot;first&quot; if n == 0 else &quot;rerev&quot;); n += 1
+        elif st_ == &quot;review&quot; and cur:
+            acc[c][kind].append((ts(e[&quot;ts&quot;]) - cur).total_seconds() / 60); cur = None
+        if st_ == &quot;stage-transition&quot; and stage == &quot;apply&quot; and e.get(&quot;action&quot;) == &quot;re-entry&quot;:
+            nx = [x for x in ev[i + 1:] if x.get(&quot;event&quot;) == &quot;stage-transition&quot; and x.get(&quot;stage&quot;) == &quot;review&quot;]
+            if nx: acc[c][&quot;rework&quot;].append((ts(nx[0][&quot;ts&quot;]) - ts(e[&quot;ts&quot;])).total_seconds() / 60)
+        if st_ == &quot;stage-transition&quot; and stage == &quot;hydrate&quot; and e.get(&quot;action&quot;) == &quot;enter&quot;:
+            nx = [x for x in ev[i + 1:] if x.get(&quot;event&quot;) == &quot;stage-transition&quot; and x.get(&quot;stage&quot;) == &quot;ship&quot;]
+            if nx:
+                acc[c][&quot;hyd&quot;].append((ts(nx[0][&quot;ts&quot;]) - ts(e[&quot;ts&quot;])).total_seconds() / 60)
+                acc[c][&quot;run&quot;].append((ts(nx[0][&quot;ts&quot;]) - ts(ap[0][&quot;ts&quot;])).total_seconds() / 60)
+    if n: acc[c][&quot;cycles&quot;].append(n)
+def med(xs, lim=600):
+    xs = [x for x in xs if 0 &lt; x &lt; lim]
+    return (round(st.median(xs), 1), len(xs)) if xs else (None, 0)
+labels = [(&quot;first&quot;, &quot;First review&quot;, &quot;min&quot;), (&quot;rerev&quot;, &quot;Re-review after rework&quot;, &quot;min&quot;), (&quot;rework&quot;, &quot;Rework apply&quot;, &quot;min&quot;),
+          (&quot;hyd&quot;, &quot;Hydrate&quot;, &quot;min&quot;), (&quot;run&quot;, &quot;Apply → hydrate done&quot;, &quot;min&quot;)]
+rows = []
+for k, lab, unit in labels:
+    (bm, bn), (am, an) = med(acc[&quot;before&quot;][k], 120 if k != &quot;run&quot; else 600), med(acc[&quot;after&quot;][k], 120 if k != &quot;run&quot; else 600)
+    rows.append(dict(metric=lab, unit=unit, before=bm, before_n=bn, after=am, after_n=an))
+for c in (&quot;before&quot;, &quot;after&quot;):
+    cy = acc[c][&quot;cycles&quot;]
+    acc[c][&quot;rework_rate&quot;] = round(100 * sum(x &gt; 1 for x in cy) / len(cy)) if cy else None
+    acc[c][&quot;mean_reviews&quot;] = round(st.mean(cy), 2) if cy else None
+rows.append(dict(metric=&quot;Runs that needed rework&quot;, unit=&quot;%&quot;, before=acc[&quot;before&quot;][&quot;rework_rate&quot;], before_n=len(acc[&quot;before&quot;][&quot;cycles&quot;]),
+                 after=acc[&quot;after&quot;][&quot;rework_rate&quot;], after_n=len(acc[&quot;after&quot;][&quot;cycles&quot;])))
+rows.append(dict(metric=&quot;Reviews per run (mean)&quot;, unit=&quot;&quot;, before=acc[&quot;before&quot;][&quot;mean_reviews&quot;], before_n=len(acc[&quot;before&quot;][&quot;cycles&quot;]),
+                 after=acc[&quot;after&quot;][&quot;mean_reviews&quot;], after_n=len(acc[&quot;after&quot;][&quot;cycles&quot;])))
+write(&quot;timing.json&quot;, rows, f&quot;fab/changes/**/.history.jsonl at {AFTER}; /fab-ff and /fab-fff runs with more than 5 plan tasks; &quot;
+      f&quot;before = apply started 2026-08-10 to {CUT}, after = from {CUT}; medians in minutes&quot;)
+subprocess.run([&quot;rm&quot;, &quot;-rf&quot;, tmp])
+
+# 5. prose hygiene markers in the deployed skills
+def count(d, pat, keys=None):
+    return sum(len(re.findall(pat, v)) for k, v in d.items() if keys is None or keys(k))
+src_keys = lambda k: not k.startswith(&quot;code-&quot;)  # code-* skills use Go file names as worked examples
+markers = [
+ (&quot;Key Properties tables&quot;, r&quot;(?m)^## Key Properties&quot;, None),
+ (&quot;Citations of fab-kit Go source&quot;, r&quot;`internal/[a-z/]+`|internal/[a-z]+[/`]|`[a-zA-Z_]+\.go`|[a-z_]+\.go:[0-9]+|\(\)` in Go|Go `[A-Z][A-Za-z]+`&quot;, src_keys),
+ (&quot;PR / issue numbers&quot;, r&quot;(?:PR |#)[0-9]{3,5}\b&quot;, None),
+ (&quot;History phrasing (no longer, removed in, as before…)&quot;, r&quot;(?i)removed in [0-9]|since 2\.[0-9]|no longer|as before|today.s behavior&quot;, None),
+ (&quot;Full change-folder IDs&quot;, r&quot;\b2[56][0-9]{4}-[a-z0-9]{4}\b&quot;, None),
+ (&quot;Copilot mentions&quot;, r&quot;(?i)copilot&quot;, None),
+]
+write(&quot;hygiene.json&quot;, [dict(marker=n, before=count(B, p, f), after=count(A, p, f)) for n, p, f in markers],
+      f&quot;regex counts over src/kit/skills/*.md at {BEFORE} and {AFTER}&quot;)
+
+# 6. the plan&#x27;s PRs and what each cost in lines
+steps = {720: &quot;R1&quot;, 721: &quot;O1&quot;, 722: &quot;B3&quot;, 723: &quot;B1&quot;, 724: &quot;P1&quot;, 725: &quot;G1&quot;, 728: &quot;P2&quot;, 731: &quot;C1&quot;, 736: &quot;L1&quot;, 737: &quot;L2&quot;, 738: &quot;L3&quot;,
+         741: &quot;S4&quot;, 742: &quot;S1&quot;, 743: &quot;S3&quot;, 744: &quot;S2&quot;, 732: &quot;—&quot;, 734: &quot;—&quot;, 739: &quot;—&quot;, 740: &quot;—&quot;}
+rows = []
+for line in git(&quot;log&quot;, &quot;--format=%h%x09%s&quot;, f&quot;{BEFORE}..{AFTER}&quot;, &quot;--no-merges&quot;).splitlines():
+    h, subj = line.split(&quot;\t&quot;, 1)
+    mm = re.search(r&quot;\(#(\d+)\)$&quot;, subj)
+    if not mm or int(mm.group(1)) not in steps: continue
+    pr = int(mm.group(1))
+    def ns(*paths):
+        a = dl = 0
+        for l in git(&quot;diff&quot;, &quot;--numstat&quot;, f&quot;{h}~1&quot;, h, &quot;--&quot;, *paths).splitlines():
+            x, y, _ = l.split(&quot;\t&quot;, 2)
+            if x != &quot;-&quot;: a += int(x); dl += int(y)
+        return a, dl
+    gi, gt, sk, dc = ns(&quot;src/go&quot;, &quot;:!**/*_test.go&quot;), ns(&quot;src/go/**/*_test.go&quot;), ns(&quot;src/kit/skills&quot;), ns(&quot;docs&quot;)
+    rows.append(dict(pr=pr, step=steps[pr], in_plan=&quot;yes&quot; if steps[pr] != &quot;—&quot; else &quot;no&quot;,
+                     title=re.sub(r&quot;\s*\(#\d+\)$&quot;, &quot;&quot;, subj),
+                     go_added=gi[0], go_removed=gi[1], tests_added=gt[0], tests_removed=gt[1],
+                     skills_added=sk[0], skills_removed=sk[1], docs_added=dc[0], docs_removed=dc[1]))
+rows.sort(key=lambda r: r[&quot;pr&quot;])
+write(&quot;prs.json&quot;, rows, f&quot;git log {BEFORE}..{AFTER}, one squash commit per PR; numstat split by path&quot;)
+print(&quot;ok&quot;, sb, sa)
+</code></pre></details>
+
+</div></body></html>
