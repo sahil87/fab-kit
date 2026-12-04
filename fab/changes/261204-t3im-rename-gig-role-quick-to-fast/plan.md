@@ -80,7 +80,7 @@ The fixed stage → gig-role map SHALL map `ship` to `fast`; all other stages ke
 - [x] T001 Rename the role in Go source: `GigRoleQuick`→`GigRoleFast = "fast"` and `ship`→`GigRoleFast` in `src/go/fab/internal/agent/gigroles.go` (drop `fast` from the `GigRole` retired-alias comment); `src/go/fab/internal/setupcheck/setupcheck.go` role loop; `src/go/fab/cmd/fab/dispatch_resolve.go` Long help (roles list, `ship → fast`, retired list without `fast`); `src/go/fab/cmd/fab/pane_open.go` example + `--role` flag help <!-- R1 R2 R3 R4 R5 -->
 - [x] T002 Update every Go test: role lists/expectations `quick`→`fast` and rejected-selector lists `fast`→`quick` in `internal/agent/gigroles_test.go`, `cmd/fab/dispatch_resolve_test.go`, `cmd/fab/dispatch_gig_test.go`, `cmd/fab/dispatch_start_test.go`, `cmd/fab/noproject_config_test.go`, `cmd/fab/pane_open_gig_test.go`, `cmd/fab/setup_test.go`, `cmd/fab/gig_helpers_test.go`, `internal/setupcheck/setupcheck_test.go` (all under `src/go/fab/`) <!-- R1 R2 R3 R5 -->
 - [x] T003 [P] Update kit skills: `src/kit/skills/fab-proceed.md` prefix-step table, `src/kit/skills/_cli-fab-pane.md` stage table + `kind: role` sentence, `src/kit/skills/_cli-fab-lifecycle.md` setup-check roster <!-- R6 -->
-- [x] T004 [P] Update specs + README: `docs/specs/stage-models.md`, `docs/specs/glossary.md`, `docs/specs/architecture.md`, `docs/specs/index.md` (manual block), `README.md` <!-- R7 -->
+- [x] T004 [P] Update specs + README: `docs/specs/stage-models.md`, `docs/specs/glossary.md`, `docs/specs/architecture.md`, `docs/specs/index.md` (manual block), `README.md` <!-- R7 --> <!-- rework: cycle 1 — glossary Role row still mapped ship→quick; fixed, and the "former six roles" sentence made explicitly historical -->
 
 ### Phase 3: Integration & Edge Cases
 
@@ -90,43 +90,47 @@ The fixed stage → gig-role map SHALL map `ship` to `fast`; all other stages ke
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `agent.GigRoleFast == "fast"` exists and `GigRoleQuick` no longer exists anywhere in `src/go`
-- [ ] A-002 R2: `gigStageRoles["ship"] == "fast"`; other stage mappings unchanged
-- [ ] A-003 R3: `agent.GigRole("fast")` returns `("fast","role",true)`; `agent.GigRole("quick")` returns `ok == false`
-- [ ] A-004 R4: `dispatch_resolve.go` Long help lists `session, worker, review, fast`, `ship → fast`, and the retired list `default, operator, doing` only; `pane_open.go` example and flag help use `fast`
-- [ ] A-005 R5: setupcheck's role loop uses `agent.GigRoleFast`
-- [ ] A-006 R6: the three kit skills name `fast` as the role and no kit skill names `quick` as a role
-- [ ] A-007 R7: stage-models spec, glossary, architecture, specs index manual block and README name `fast`
+- [x] A-001 R1: `agent.GigRoleFast == "fast"` exists and `GigRoleQuick` no longer exists anywhere in `src/go`
+- [x] A-002 R2: `gigStageRoles["ship"] == "fast"`; other stage mappings unchanged
+- [x] A-003 R3: `agent.GigRole("fast")` returns `("fast","role",true)`; `agent.GigRole("quick")` returns `ok == false`
+- [x] A-004 R4: `dispatch_resolve.go` Long help lists `session, worker, review, fast`, `ship → fast`, and the retired list `default, operator, doing` only; `pane_open.go` example and flag help use `fast`
+- [x] A-005 R5: setupcheck's role loop uses `agent.GigRoleFast`
+- [x] A-006 R6: the three kit skills name `fast` as the role and no kit skill names `quick` as a role
+- [x] A-007 R7: stage-models spec, glossary, architecture, specs index manual block and README name `fast`
 
 ### Behavioral Correctness
 
-- [ ] A-008 R3: no code, comment or help text describes `fast` as a retired/refused selector
+- [x] A-008 R3: no code, comment or help text describes `fast` as a retired/refused selector
 
 ### Scenario Coverage
 
-- [ ] A-009 R2: `dispatch_resolve_test.go` / `dispatch_gig_test.go` pin `ship → fast` against a recording fake gig
-- [ ] A-010 R3: tests pin `quick` (and `default`, `operator`, `doing`) exiting 2 / not a selector
-- [ ] A-011 R7: `TestStageRoleTableMatchesSpec` passes
+- [x] A-009 R2: `dispatch_resolve_test.go` / `dispatch_gig_test.go` pin `ship → fast` against a recording fake gig
+- [x] A-010 R3: tests pin `quick` (and `default`, `operator`, `doing`) exiting 2 / not a selector
+- [x] A-011 R7: `TestStageRoleTableMatchesSpec` passes
 
 ### Edge Cases & Error Handling
 
-- [ ] A-012 R3: `fab dispatch resolve quick` usage error lists `roles: fast, review, session, worker`
+- [x] A-012 R3: `fab dispatch resolve quick` usage error lists `roles: fast, review, session, worker`
 
 ### Code Quality
 
-- [ ] A-013 Pattern consistency: renamed constant follows the `GigRole*` naming of its siblings; comment alignment preserved (gofmt clean)
-- [ ] A-014 No unnecessary duplication: role lists derive from the constants/`SelectorHelp`; no new helpers introduced
-- [ ] A-015 Readability: help text keeps the existing ~80-col wrapping
-- [ ] A-016 Canonical source only: no edits under `.agents/skills/` or `.claude/skills/`
-- [ ] A-017 CLI ⇒ docs + tests: changed help text is mirrored in `_cli-fab-pane.md` / `_cli-fab-lifecycle.md` and tests were updated
-- [ ] A-018 No migration needed: no user data restructured (fab persists no role names)
-- [ ] A-019 Deployed content cites no fab-kit-only paths (no new citations added to `src/kit/**`)
+- [x] A-013 Pattern consistency: renamed constant follows the `GigRole*` naming of its siblings; comment alignment preserved (gofmt clean)
+- [x] A-014 No unnecessary duplication: role lists derive from the constants/`SelectorHelp`; no new helpers introduced
+- [x] A-015 Readability: help text keeps the existing ~80-col wrapping
+- [x] A-016 Canonical source only: no edits under `.agents/skills/` or `.claude/skills/`
+- [x] A-017 CLI ⇒ docs + tests: changed help text is mirrored in `_cli-fab-pane.md` / `_cli-fab-lifecycle.md` and tests were updated
+- [x] A-018 No migration needed: no user data restructured (fab persists no role names)
+- [x] A-019 Deployed content cites no fab-kit-only paths (no new citations added to `src/kit/**`)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant (pure rename; the old `GigRoleQuick` constant was renamed in place, not left behind)
 
 ## Assumptions
 

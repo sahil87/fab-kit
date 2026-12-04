@@ -32,8 +32,8 @@ func dispatchResolveCmd() *cobra.Command {
 			"review, fast) — to the agent gig chooses for it and the rung fab dispatches it\n" +
 			"through. Pure query: no side effects, no .fab-dispatch/ state, no change argument.\n\n" +
 			"Stage → gig role: intake → session; apply, hydrate, review-pr → worker; review →\n" +
-			"review; ship → fast. Any other selector (the retired default, operator and doing\n" +
-			"included) exits 2.\n\n" +
+			"review; ship → fast. Any other selector (including the retired default, operator\n" +
+			"and doing) exits 2.\n\n" +
 			"-o yaml prints the structured document: selector, kind, role, result (gig's answer\n" +
 			"the schema-1 keys fab knows), model_alias (the native Agent-tool alias of a Claude model, else empty)\n" +
 			"and dispatch (rung pane|headless, its command, and why selection descended). The\n" +
