@@ -18,15 +18,12 @@ Read the `_preamble` skill first (deployed to `.agents/skills/` via `fab sync`).
 - Dispatch Behavior
 - Error Handling
 - Output
-- Key Properties
 
 ---
 
 ## Purpose
 
-Detect the current pipeline state and automatically run whatever prefix steps are needed (fab-new, fab-switch, git-branch) before handing off to `/fab-fff` for the full pipeline. Zero-argument, zero-flag — the skill infers everything from context. Idempotent — re-running detects completed steps and skips them.
-
-Conversation context is the interpretive lens for any unactivated intakes that exist: an unactivated intake is only resumed when it is either clearly relevant to the current conversation or there is no competing conversation signal. An unrelated draft NEVER hijacks the pipeline when the current conversation is about a different topic.
+Detect the pipeline state, run any required prefix steps, and hand off to `/fab-fff`. Reruns skip steps already completed.
 
 ---
 
@@ -46,7 +43,7 @@ Detect the current state by executing the following checks. The skill MUST NOT p
 fab resolve --folder --or-none
 ```
 
-If it prints a folder name, an active change exists — capture it and go to Step 2. If it prints `(none)`, no change is active — skip Step 2 and proceed to Steps 3 and 4. (A non-zero exit is a real error — e.g. `fab/ directory not found`, an uninitialized project — not the no-active-change state: STOP and surface stderr per `_preamble.md`'s failure rule.)
+Use a returned folder name in Step 2. On `(none)`, go to Steps 3 and 4. On error, follow `_preamble.md` § Common fab Commands (Failure rule).
 
 ### Step 2: Branch Check
 
@@ -73,7 +70,7 @@ Classify the prior conversation as **substantive** or **empty/thin**. Substantiv
 - Specific values (config structures, API shapes, exact behaviors)
 - Problem statements with enough detail to generate an intake
 
-Anything else — greeting-only, chatty, literally empty — is **empty/thin**. This is the single classifier for `/fab-proceed`: there is no separate "thin but non-empty" tier, no word-count threshold, no domain-terminology match.
+Classify every other conversation as **empty/thin**. Use these criteria without word-count or terminology thresholds.
 
 ### Step 4: Unactivated Intake Scan
 
@@ -103,9 +100,7 @@ Combine the signals from Steps 1–4 per the dispatch table below.
 | No | — | Empty/thin | ≥1 | — | `/fab-switch` → `/git-branch` → `/fab-fff` (pick by date-recency) |
 | No | — | Empty/thin | None | — | Error — stop |
 
-The `_intake`-prefixed rows chain `/fab-switch` → `/git-branch`: the shared Create-Intake Procedure stops at intake `ready` and does NOT activate or branch (activate/branch is `/fab-new`'s call-site tail, not part of the procedure). So `/fab-proceed` runs the dedicated `/fab-switch` (activate) and `/git-branch` prefix steps to reach the same end state — active change + matching branch — that the prior full-`/fab-new` dispatch produced inline. The `/fab-switch`-relevant-intake rows already chained both; this makes the create-new rows symmetric.
-
-The `Relevant?` column is evaluated only when Conversation is Substantive AND Unactivated intake is ≥1. In the Empty/thin + ≥1 intake row, no relevance check runs — pick the most-recent by `YYMMDD` prefix. This preserves the "resume yesterday's draft" flow, and is safe because an empty/thin conversation carries no competing signal that could conflict with the intake's content.
+Use § Relevance Assessment for substantive conversations with candidate intakes. For empty/thin conversations, pick the newest draft in the Step 4 scan order.
 
 ---
 
@@ -123,16 +118,7 @@ For each candidate intake, score its topical relevance to the current conversati
 
 ### Asymmetric-Bias Rule
 
-When a candidate's relevance is genuinely ambiguous (neither clearly relevant nor clearly unrelated), it MUST be classified as **not clearly relevant**. This biases toward creating a new intake.
-
-The failure modes are asymmetric:
-
-- **False positive** (activate unrelated draft): corrupts the draft and conflates two unrelated features in pipeline output — recovery requires manual rollback.
-- **False negative** (create new when draft was relevant): leaves the draft intact — the user sees the bypass note and can run `/fab-switch <name>` to recover.
-
-Biasing toward the recoverable failure is the design intent.
-
-Relevance judgment is performed by the invoking agent inline — no external classifier, embedding index, or `fab` subcommand is added.
+Classify ambiguous matches as **not clearly relevant** and follow the corresponding row in § Dispatch Table. Make this judgment inline without an external classifier, index, or CLI.
 
 ---
 
@@ -140,7 +126,7 @@ Relevance judgment is performed by the invoking agent inline — no external cla
 
 ### Subagent Dispatch (Prefix Steps)
 
-For each prefix step, follow `_preamble.md` § Subagent Dispatch (core) to resolve the assigned role below and dispatch a `general-purpose` subagent with the standard context and native model and effort seams. A resolved `dispatch:` mapping (selected by the shared `dispatch.mode` capability ladder) is visible but not taken: gig role names are not pipeline stages accepted by `fab dispatch start`, and prefix steps have no `{stage}-result.yaml` contract. The prefix skill never executes `dispatch.command`.
+For each prefix step, follow `_preamble.md` § Subagent Dispatch (core) to resolve the assigned role below and dispatch a `general-purpose` subagent with the standard context and native model and effort seams. Use the native arm for prefix roles even when resolution shows `dispatch:`. Skip `fab dispatch start` and never execute `dispatch.command`. Prefix steps have no stage-result YAML contract.
 
 | Prefix step | Resolve command |
 |-------------|-----------------|
@@ -148,36 +134,35 @@ For each prefix step, follow `_preamble.md` § Subagent Dispatch (core) to resol
 | `/fab-switch` | `fab dispatch resolve quick -o yaml` |
 | `/git-branch` | `fab dispatch resolve quick -o yaml` |
 
-The final `/fab-fff` invocation owns pipeline-stage dispatch under `_dispatch.md` § CLI-Adapter Dispatch.
+For the pipeline handoff, see § fab-fff Terminal Delegation.
 
 #### Micro-Change Backstop (create-new rows only)
 
-Runs immediately before the Create-Intake Dispatch below — only when the dispatch table selected a create-new (`_intake`) row. Resume and active-change paths never evaluate it (a follow-up to a change in flight is an amend, handled by the anti-trigger description text, not this check).
+Run immediately before § Create-Intake Dispatch for create-new rows only.
 
-Evaluate the conversation's described change against the micro criteria owned by `fab-new.md` § Step -1: Micro-Change Backstop — read that section; the criteria are deliberately not restated here (owner-or-pointer, `fab/project/code-quality.md`).
+Evaluate the described change using only the micro-change criteria and tie-breaker in `fab-new.md` § Step -1: Micro-Change Backstop.
 
-- **Suppressed** when the conversation already carries an explicit user go-ahead (e.g., "use fab anyway", or the user explicitly asked to run the pipeline for this work) — conversation is this skill's inference surface; no argument or flag exists or is added.
+- **Suppressed** when the conversation already carries an explicit user go-ahead, such as "use fab anyway" or a request to run the pipeline for this work.
 - **Triggered** (all three criteria hold, no go-ahead): STOP with exactly:
 
   ```
   This looks like a direct fix — handle it without fab unless you want a tracked change. Say "use fab anyway" to proceed.
   ```
 
-  This is a gate-failure-style stop, preserving the zero-prompt posture: no interactive prompt, no state created, and the skill does NOT perform the fix itself. A re-invocation after an explicit go-ahead dispatches the create-new path normally.
+  Stop without prompting, creating state, or making the fix. A rerun with the user's go-ahead follows the create-new row.
 
 #### Create-Intake Dispatch
 
-Runs when the dispatch table selects the create-new path (`_intake`): either substantive conversation + no intake, or substantive conversation + ≥1 intake but none clearly relevant — and the Micro-Change Backstop above did not stop the run. The create-an-intake sub-operation is routed through the shared `_intake` Create-Intake Procedure (the same Steps 0–9 `/fab-new` runs) in its `promptless-defer` mode — `/fab-proceed` decides *whether* to create an intake; `_intake` performs it. After it returns (intake at `ready`, not activated), the dispatch table chains `/fab-switch` → `/git-branch` to activate and branch.
+Use the `_intake` row in § Dispatch Table after the micro-change check.
 
-1. Synthesize a description from the conversation (see Conversation Context Synthesis below). The synthesis MUST NOT pull from bypassed drafts — only the live conversation is the source.
-2. **Resolve and dispatch** per the prefix-step role table above.
-3. Dispatch subagent: read `.agents/skills/_intake/SKILL.md`, execute the **Create-Intake Procedure** with `{questioning-mode} = promptless-defer` and the synthesized description, passing `--skill fab-proceed` in the procedure's Step 3. `promptless-defer` is the defer-and-surface contract per `_srad.md` § Critical Rule (promptless-dispatch carve-out): the procedure asks NO questions; any would-be-asked decision lands in the intake's `## Assumptions` table as an Unresolved row with Rationale `Deferred — promptless dispatch`, and is listed in the subagent result. The procedure stops at intake `ready`; it does NOT activate or branch (those are `/fab-new`'s tail) — the `/fab-switch`/`/git-branch` prefix steps are dispatched separately per the dispatch table.
-4. Capture the created change folder name **and any deferred Unresolved decisions** from the subagent result
-5. **Surface deferred decisions**: before delegating to `/fab-fff`, emit one line per deferred decision (informational — `/fab-proceed` stays zero-prompt). The intake gate is the structural backstop: deferred Unresolved rows penalize the gate per `_srad.md` § Critical Rule (promptless-dispatch carve-out); a genuine unknown (scored with honestly-low dimensions) fails it and the pipeline stops normally for the user to resolve via `/fab-clarify`.
+1. Prepare the description per § Conversation Context Synthesis.
+2. Resolve and dispatch using the prefix-step table.
+3. In the worker, read `.agents/skills/_intake/SKILL.md` and run the Create-Intake Procedure in `promptless-defer` mode with the synthesized description. Pass `--skill fab-proceed` in its Step 3. Use `_srad.md` § Critical Rule for deferred decisions.
+4. Capture the folder name and deferred Unresolved decisions. Continue with the activation and branch steps from § Dispatch Table. Surface each deferred decision before handoff per § Step Report Format. For the gate's treatment of these decisions, see `_cli-fab.md` § fab score (extended) and `_srad.md` § Critical Rule.
 
 #### fab-switch Dispatch
 
-Runs when the dispatch table selects `/fab-switch` (substantive + clearly relevant, or empty/thin + ≥1 intake).
+Run for rows selecting `/fab-switch`.
 
 1. **Resolve and dispatch** per the prefix-step role table above.
 2. Dispatch subagent: read `.agents/skills/fab-switch/SKILL.md`, invoke `fab change switch "<change-name>"`
@@ -185,7 +170,7 @@ Runs when the dispatch table selects `/fab-switch` (substantive + clearly releva
 
 #### git-branch Dispatch
 
-Runs when the dispatch table selects `/git-branch`: the branch-mismatch row (active change, branch doesn't match), the `/fab-switch`-prefixed relevant-intake rows, and the `_intake`-prefixed create-new rows (which chain `/git-branch` after `/fab-switch` — see the dispatch-table note above).
+Run for rows selecting `/git-branch`.
 
 1. **Resolve and dispatch** per the prefix-step role table above.
 2. Dispatch subagent: read `.agents/skills/git-branch/SKILL.md`, follow its behavior for the active change
@@ -200,13 +185,11 @@ When `/fab-proceed` dispatches the `_intake` Create-Intake Procedure (the create
 - **Constraints identified** — boundaries or requirements surfaced
 - **Specific values agreed upon** — config structures, API shapes, exact behaviors
 
-The synthesized description MUST be substantive enough for the Create-Intake Procedure to generate a complete intake without prompting. Do not fabricate details — capture what was said. Do not mix in content from bypassed drafts; if a bypassed draft contains overlapping details, ignore them during synthesis — the bypassed draft is left untouched for the user to reconcile later.
+Give the procedure enough detail to generate the intake without prompting. Use only conversation evidence and leave bypassed drafts untouched.
 
 ### fab-fff Terminal Delegation
 
-The final `/fab-fff` invocation is NOT dispatched as a subagent — it is invoked via the Skill tool in the current context. This ensures `/fab-fff` runs in the main context with full user visibility of its output, confidence gates, and pipeline progress.
-
-The skill SHALL NOT pass `--force` or any other flags to `/fab-fff`. If `/fab-fff` fails a confidence gate, it stops normally and the user intervenes.
+Invoke `/fab-fff` via the Skill tool in the current session with no arguments or flags. It owns gate handling, pipeline output, and the closing `Next:` line.
 
 ---
 
@@ -215,13 +198,8 @@ The skill SHALL NOT pass `--force` or any other flags to `/fab-fff`. If `/fab-ff
 | Condition | Action |
 |-----------|--------|
 | Empty/thin conversation and no intake | Output: `Nothing to proceed with — start a discussion or run /fab-new (or /fab-draft) first.` Stop. |
-| Micro-change backstop triggered (create-new row, all criteria hold, no go-ahead) | Stop with the direct-fix message (§ Micro-Change Backstop); no state created. Re-invoke after an explicit go-ahead ("use fab anyway") to proceed. |
-| `_intake` (create-intake) subagent fails | Surface the error from the Create-Intake Procedure and stop. Do not proceed to further steps. |
-| fab-switch subagent fails | Surface the error from fab-switch and stop. |
-| git-branch subagent fails | Surface the error from git-branch and stop. |
-| fab-fff gate failure | `/fab-fff` stops normally with its own gate failure message. `/fab-proceed` does not retry or bypass the gate. |
 
-Errors from any sub-skill propagate to the user and halt execution. The skill does not retry failed steps. When a decision is genuinely irresolvable (e.g., malformed intake files that cannot be parsed for relevance), the skill SHALL error with a descriptive message rather than prompt — the zero-prompt posture applies to error paths as well.
+Surface sub-skill errors and stop. Skip automatic retries or gate bypasses. If a decision is irresolvable (e.g., an intake cannot be parsed for relevance), stop with a descriptive error without prompting.
 
 ---
 
@@ -240,15 +218,11 @@ Handing off to /fab-fff...
 
 ### Bypass Notes
 
-Emitted only when the dispatch table selected the create-new path (`_intake`) despite ≥1 unactivated intake being present (the "Substantive + ≥1 intake + Not clearly relevant" row). For each scanned unactivated intake, emit one line using this exact wording:
+When § Dispatch Table calls for bypass notes, emit one line per scanned draft in scan order, before step reports:
 
 ```
 Note: unactivated draft {name} exists — not relevant to current conversation, left untouched.
 ```
-
-When multiple drafts are bypassed, Note lines SHALL be emitted in date-descending order (matching the scan order). Bypass notes appear BEFORE any step reports so the reader sees context before action.
-
-When the skill activates an existing intake (the "clearly relevant" row or the "empty/thin + ≥1 intake" row), or when no unactivated intakes were scanned, NO bypass notes are emitted.
 
 ### Step Report Format
 
@@ -260,19 +234,3 @@ Only for steps actually executed:
 - `Deferred: {decision summary}` (one line per Unresolved decision the `_intake` subagent recorded as `Deferred — promptless dispatch` — emitted after the step reports, before the handoff line)
 
 When only `/fab-fff` is needed (active change + matching branch), output shows only the detecting-state line and the handoff line before `/fab-fff` output.
-
----
-
-## Key Properties
-
-| Property | Value |
-|----------|-------|
-| Arguments | None |
-| Flags | None |
-| Requires active change? | No — can create one from conversation context or activate a relevant draft |
-| Runs preflight? | No — delegates to `/fab-fff` |
-| Read-only? | No — may create change, switch pointer, create branch |
-| Idempotent? | Yes — re-running detects completed steps and skips them |
-| Advances stage? | No directly — `/fab-fff` handles stage advancement |
-| Outputs Next line? | Inherits from `/fab-fff` |
-| Micro-change backstop? | Create-new rows only — stop-with-message, zero-prompt preserved (criteria owned by `fab-new.md` § Step -1) |

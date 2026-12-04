@@ -1,12 +1,15 @@
 ---
 type: memory
-# description: a curated ONE-LINE index-row summary — a routing signal, not a summary of record.
-# Cap: 500 characters (FKF §3.2). Keep it a single line; detail (requirements, design decisions,
-# prose) belongs in the BODY sections below, NEVER in the description. NO change-ids in the
-# description (no `— xu0k` suffix, no `(d9rs)` citation) — provenance citations belong in the body.
+# Stamp `type: memory` when editing a legacy memory file that lacks it.
+# description: a curated ONE-LINE index-row summary capped at 500 characters (FKF §3.2).
+# Use it to route readers. Put requirements, design decisions, and other detail in the body.
+# Keep change-ids out of the description (no `— xu0k` suffix or `(d9rs)` citation).
+# Put provenance citations in the body.
 # `fab docs-index docs/memory` warns (advisory) at 501–1000 chars and BLOCKS `--check` past 1000 chars
 # (gross over-cap) or on any change-id in the description (FKF §3.2, enforced).
-description: "{One-line summary used by the generated domain-index row — ≤500 chars.}"
+# After any body edit, re-read `description:` and confirm it still routes readers accurately
+# and meets the rules above.
+description: "{One-line summary used by the generated domain-index row.}"
 ---
 # {File Name}
 
@@ -20,7 +23,9 @@ description: "{One-line summary used by the generated domain-index row — ≤50
      sections the content warrants and delete the rest. NO `## Changelog` section —
      change history lives in the per-folder generated `log.md` (§6).
 
-     BODY STYLE — state current truth in present tense (FKF §3.3). Describe what IS,
+     BODY STYLE — find and rewrite the existing topic section to state current truth
+     in present tense (FKF §3.3). Keep one account per topic and omit change-keyed delta
+     entries so repeated writes update the same section. Describe what IS,
      not how it came to be: NO transition narration ("renamed X→Y in {id}", "this
      inverts {id}'s claim", "was `old.value`"), and NEVER describe superseded behavior
      — the previous state lives in `log.md`, git history, and archived change folders.

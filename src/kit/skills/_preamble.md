@@ -28,29 +28,19 @@ metadata:
 
 ## Path Convention
 
-All script and file paths in skills are **relative to the repo root** (the agent's CWD). Never expand them to absolute paths.
-
-```
-# correct
-fab preflight
-
-# wrong
-bash /home/user/.fab-kit/versions/0.47.0/fab-go preflight
-```
+Resolve script and file paths relative to the repository root (the agent's working directory). Keep them relative.
 
 ---
 
 ## Context Loading
 
-Before generating or validating any artifact, load the relevant context layers below. This ensures output is grounded in the actual project state, not assumptions.
+Load the relevant layers before generating or validating artifacts.
 
 ### 1. Always Load
 
-This layer applies to every skill **unless the skill's own Context Loading section says otherwise** — the skill file wins. The exception set is **derived, never enumerated here**: consult the skill file itself (its `## Context Loading` section, or an explicit context note near its header) for any override — e.g., `/fab-setup` and `/docs-hydrate-memory` skip the layer entirely, `/fab-incognito` loads a reduced 5-file `fab/project/` set and skips both doc indexes. A skill that declares no override loads the full layer.
+Read this layer unless the skill overrides it in its Context Loading section or header. Derive exceptions from those declarations and never enumerate the exception set here.
 
-Read these files first — they define the project's identity, constraints, and documentation landscape:
-
-- **`fab/project/config.yaml`** — project configuration: identity (name/description), `source_paths`/`test_paths`, true-impact excludes, plan-acceptance extra categories, `dispatch.mode` (the `pane → native → headless` preference ceiling; default `native`), `dispatch.column_width` (the pane-worker column's width), `dispatch.min_cols`/`dispatch.min_rows` (the split geometry floor; defaults `50`/`18` — a below-floor split opens a manually-sized window instead) and `dispatch.reap_done` (reclaim a done pane worker's pane; default `true`), optional `stage_hooks`
+- **`fab/project/config.yaml`** — project identity and workflow configuration
 - **`fab/project/constitution.md`** — project principles and constraints (MUST/SHOULD/MUST NOT rules)
 - **`fab/project/context.md`** — free-form project context: tech stack, conventions, architecture *(optional — no error if missing)*
 - **`fab/project/code-quality.md`** — coding standards for apply/review: principles, anti-patterns, test strategy *(optional — no error if missing)*
@@ -58,9 +48,7 @@ Read these files first — they define the project's identity, constraints, and 
 - **`docs/memory/index.md`** — memory landscape (which domains exist; a domain may contain sub-domains — see § Memory File Lookup)
 - **`docs/specs/index.md`** — specifications landscape (pre-implementation design intent, human-curated)
 
-> **Note**: If the skill runs `fab preflight` (Section 2 above), the init check (config.yaml and constitution.md existence) is already covered by the script. Skills using preflight don't need separate existence checks for these files — they only need to read them for content.
-
-Additional helpers beyond this preamble are declared by each skill in its frontmatter `helpers:` list (see **Skill Helper Declaration** below). `_preamble` loads nothing extra by default.
+When the skill runs preflight (§ 2 below), read the required project files for content. Preflight checks that they exist. For additional helpers, see § Skill Helper Declaration.
 
 ### 2. Change Context (when operating on an active change)
 
@@ -72,34 +60,17 @@ Resolve the active change and load its state by running the preflight script:
 4. **Log command**: Call `fab log command "<skill-name>" "<id>"` where `<skill-name>` is the invoking skill (e.g., `fab-continue`) and `<id>` is the `id` field from the preflight YAML output.
 5. Load all completed artifacts in the change folder (`intake.md`, `plan.md`) — read each file that exists so you have full context of what has been decided so far.
 
-> **Change-name override**: When a `[change-name]` argument is passed to the preflight script, it resolves the change using case-insensitive substring matching against `fab/changes/` folder names (excluding `archive/`) instead of reading the `.fab-status.yaml` symlink. The override is **transient** — `.fab-status.yaml` is never modified. This enables parallel workflows where multiple tabs target different changes concurrently. Supports full folder names, partial slugs, or 4-char IDs (e.g., `r3m7`).
+> **Change-name override**: An explicit change resolves by case-insensitive substring against unarchived change folders. It accepts full folder names, partial slugs, and four-character IDs, and leaves the active pointer intact.
 
-> **What the script validates internally** (for reference — agents do not need to duplicate these checks):
-> 1. `fab/project/config.yaml` and `fab/project/constitution.md` exist (project initialized)
-> 2. `.fab-status.yaml` symlink exists (active change set) — OR `$1` override resolves to a valid change
-> 3. Change directory `fab/changes/{name}/` exists
-> 4. `.status.yaml` exists within the change directory
+See `_cli-fab.md` § fab preflight (extended) for validation.
 
 ### 3. Memory File Lookup (when operating on an active change)
 
-Selectively load relevant memory files based on the change's scope. An Affected Memory entry is either flat (`{domain}/{name}`) or sub-domained (`{domain}/{sub-domain}/{name}` — used after a domain has been split). Load via an **up-to-3-hop walk**:
-
-1. Read the intake's **Affected Memory** section to identify which domains (and sub-domains) are relevant
-2. **Domain index**: for each referenced domain, read `docs/memory/{domain}/index.md` to understand the domain's memory files and any sub-domains it lists
-3. **Sub-domain index (only if the entry is sub-domained)**: if the referenced file lives in a sub-domain (3-part `{domain}/{sub-domain}/{name}` form), read `docs/memory/{domain}/{sub-domain}/index.md` next
-4. **File**: read the specific memory file referenced by each Affected Memory entry (those marked `(new)`, `(modify)`, or `(remove)`) — `docs/memory/{domain}/{name}.md` for a flat entry, or `docs/memory/{domain}/{sub-domain}/{name}.md` for a sub-domained entry — for each listed file that exists
-5. If a referenced file, sub-domain, or domain does not exist yet (e.g., listed as `(new)`), note this and proceed without error — it will be created during hydrate (via `/fab-continue` or `/fab-ff`)
-6. Use this context to ground all artifact generation (plan, reviews) in the real current state, not assumptions
+Use the intake's **Affected Memory** entries (`domain/name` or `domain/sub-domain/name`). Under the memory root, read the domain index, then the sub-domain index if applicable, then each referenced topic file marked new, modify, or remove. Note missing files or domains and continue. Hydrate creates new entries.
 
 ### 4. Source Code Loading (during implementation and review)
 
-Load only the source files relevant to the current work:
-
-1. Read the relevant source files referenced in the task descriptions or the plan's `## Requirements` affected areas
-2. Scope to files actually touched by the change — do not load the entire codebase
-3. This applies primarily to apply and review behavior in `/fab-continue`
-4. **Apply stage**: Also read neighboring files in the same directories to extract pattern context (naming conventions, error handling style, typical structure, reusable utilities). This supports Pattern Extraction in `/fab-continue` Apply Behavior
-5. **Review stage**: Re-read all files modified during apply, plus their surrounding code in the same directories, to validate consistency with codebase patterns
+Read the files touched by the change from the tasks and requirements. For apply's neighboring-code read, see `fab-continue.md` § Pattern Extraction. For review, re-read the touched files and their surroundings to verify consistency.
 
 ---
 
@@ -116,8 +87,6 @@ helpers: [_generation, _review, _srad, _pipeline, _dispatch]
 ```
 
 **Allowed values**: `_generation`, `_review`, `_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`.
-
-**Not allowed**: `_naming` (see § Naming Conventions), `_cli-rk` (see § HexoKit (rk) Reference for detection and `_dispatch.md` / `_cli-external.md` for usage).
 
 **Implicit** (never list): `_preamble` itself is loaded universally.
 
@@ -156,16 +125,6 @@ The `{YYMMDD}-{XXXX}` prefix is immutable. Only the slug can be changed via `fab
 
 The branch name equals the change folder name directly. No prefix. For standalone branches (no matching change), the raw argument is used as-is.
 
-### Worktree Directory
-
-| Field | Value |
-|-------|-------|
-| **Pattern** | `{adjective}-{noun}` |
-| **Example** | `swift-fox` |
-| **Generated by** | `wt create` |
-
-Random adjective-noun combo from predefined word lists. Overridable via `--worktree-name`. Worktrees are created at `$(dirname {repo_root})/{repo_name}.worktrees/`.
-
 ---
 
 ## HexoKit (rk) Reference
@@ -178,20 +137,20 @@ See `_cli-external.md` § rk (HexoKit) for tool delegation and `_dispatch.md` §
 
 ## Common fab Commands
 
-These command families cover ~90% of skill usage. The full reference for command signatures and flags spans `_cli-fab.md`, `_cli-fab-lifecycle.md`, `_cli-fab-pr.md`, `_cli-fab-docs.md`, and `_cli-fab-pane.md`.
+Command signatures and flags are documented in `_cli-fab.md`, `_cli-fab-lifecycle.md`, `_cli-fab-pr.md`, `_cli-fab-docs.md`, and `_cli-fab-pane.md`.
 
 | Command | Purpose | Canonical form |
 |---------|---------|----------------|
 | `fab preflight [<change>]` | Validate init + resolve active change; outputs YAML with `id`/`name`/`change_dir`/`stage`/`display_stage`/`display_state`/`progress`/`plan`/`confidence`. Non-zero exit on error. | `fab preflight` |
-| `fab score [--check-gate] [--stage intake] <change>` | Compute SRAD confidence from `intake.md` (the sole scoring source). `--check-gate` returns non-zero below the single intake gate (flat 3.0 for all types). `--stage` defaults to `intake`. | `fab score --check-gate --stage intake <id>` |
+| `fab score [--check-gate] [--stage intake] <change>` | See § Confidence Scoring. | `fab score --check-gate --stage intake <id>` |
 | `fab log command "<skill>" [<change>]` | Best-effort command telemetry — always exits 0 given valid usage (internal failures become a stderr warning, never an error; cobra arg-count errors are usage errors that exit 2 before RunE). No shell guard needed. | `fab log command "fab-continue" "<id>"` |
 | `fab change <sub>` | Change lifecycle: `new --slug <slug>`, `switch <name>\|--none`, `resolve [<override>]`, `rename`, `list [--archive] [--show-stats]`, `archive <change>`, `restore <change> [--switch]`. | `fab resolve --folder` *(note: the query flags live on top-level `fab resolve` only — `fab change resolve` takes a bare `[<override>]`, no flags)* |
 | `fab resolve [--id\|--folder\|--dir\|--status\|--pane\|--base-branch\|--default-branch] [--or-none] [<change>]` | Read-only lookup for a change (4-char ID by default) or a branch name. `--or-none` prints exactly `(none)` and exits 0 when the change is missing or bare resolution is ambiguous. Other errors stay non-zero. Use `--default-branch` on its own for the repository default. `fab preflight` is the validation gate. See `_cli-fab.md` § fab resolve. | `fab resolve --folder --or-none` |
-| `fab status <sub> <change>` | State machine + metadata. Key subcommands: `finish <stage>` (auto-activates next, except after `ship` — the automatic pipeline ends there and `review-pr` is entered only by an explicit `start`), `advance <stage>`, `start <stage>`, `reset <stage>`, `skip <stage>`, `fail <stage>` (review/review-pr only), `set-change-type <type>`, `set-acceptance <field> <value>` (updates `plan:` block), `add-issue <id>`, `add-pr <url>`. | `fab status finish <id> <stage>` |
+| `fab status <sub> <change>` | State machine + metadata. Key subcommands: `finish <stage>`, `advance <stage>`, `start <stage>`, `reset <stage>`, `skip <stage>`, `fail <stage>` (review/review-pr only), `set-change-type <type>`, `set-acceptance <field> <value>` (updates `plan:` block), `add-issue <id>`, `add-pr <url>`. | `fab status finish <id> <stage>` |
 
 **Key behaviors** to remember without loading `_cli-fab`:
 
-- `fab status finish <change> <stage>` auto-activates the next pending stage — never call `start` after `finish`.
+- `fab status finish <change> <stage>` auto-activates the next pending stage. Do not start it again. After `ship`, the automatic pipeline ends and only an explicit `start` enters `review-pr`.
 - `fab status finish <change> review` auto-logs review `"passed"`; `fab status fail <change> review` auto-logs `"failed"`.
 - `<change>` argument everywhere accepts 4-char ID, folder substring, or full folder name.
 - **Failure rule**: any fab command that exits non-zero → STOP and surface stderr; resumability handles the re-run. This rule defers to explicit per-command or per-skill handling.
@@ -200,11 +159,11 @@ These command families cover ~90% of skill usage. The full reference for command
 
 ## Next Steps Convention
 
-Skills MUST end their output with a `Next:` line derived from the State Table below, unless the skill's own Output or Key Properties section defines a different ending (e.g., `/fab-discuss`'s and `/fab-incognito`'s ready signals, the `/git-*` skills' own completion output) — the skill file wins, mirroring the §1 context-loading contract. Look up the state reached (not the skill name) and list the available commands. The default command SHOULD be listed first.
+End with a `Next:` line per § Lookup Procedure unless the skill's own Output or Key Properties defines a different ending.
 
 **Format**: `Next: /fab-command` or `Next: /fab-commandA, /fab-commandB, or /fab-commandC`
 
-**No-command terminal state**: when the state reached has no available commands (the `review-pr (pass)` row), omit the `Next:` line and print `Pipeline complete.` instead. This does not change `/fab-ff`'s and `/fab-fff`'s existing `Pipeline complete.` + `Next: {per state table}` rendering — their terminal states (`hydrate` and `ship` respectively) still carry a command.
+At `review-pr (pass)`, print `Pipeline complete.` and omit `Next:`.
 
 ### State Table
 
@@ -271,31 +230,11 @@ See `_dispatch.md` § Stage Dispatch Procedure for pipeline stages, including wo
 
 ## SRAD Autonomy Framework (pointer)
 
-SRAD is the decision framework planning skills use to score decision points (Signal, Reversibility, Agent Competence, Disambiguation → Certain/Confident/Tentative/Unresolved) and decide when to ask vs. assume. The full framework — scoring dimensions, grade thresholds, Critical Rule, artifact markers, and the Assumptions Summary block — lives in the `_srad` helper, loaded via `helpers:` or an explicit in-body read.
+See `_srad.md` for decision grades, autonomy, artifact markers, and assumption summaries.
 
 ---
 
 ## Confidence Scoring
 
-`fab score` computes confidence from `intake.md`; agents never compute it. `_cli-fab.md` § fab score owns the `.status.yaml` schema, formula, and template details.
-
-### Gate Threshold
-
-| Gates | Stage/source | Threshold | Checked by | Bypass / future change |
-|-------|--------------|-----------|------------|------------------------|
-| One | Intake / `intake.md` | Flat **3.0** for all seven change types | `/fab-ff` and `/fab-fff` via `fab score --check-gate --stage intake` | `--force` bypasses; `getGateThreshold(changeType)` makes future per-type divergence data-only |
-
-A failed gate prevents the automated bracket from entering apply. Apply has no Unresolved-to-intake bounce; the SRAD Critical Rule is enforced by intake-time skills (`/fab-new`, `/fab-clarify`).
-
-The seven change-type names are enumerated in `_cli-fab.md` § fab status (`set-change-type`); `fab status set-change-type` sets the type on a change.
-
-### Invocation
-
-- `/fab-new` and `/fab-draft` persist the intake score through `_intake.md` Step 7.
-- `/fab-clarify` re-persists it after resolving assumptions.
-- `/fab-ff` and `/fab-fff` check the one intake gate before the automated bracket.
-- `/fab-continue` never scores at apply entry or later; intake is authoritative.
-
-### Bulk Confirm (pointer)
-
-`/fab-clarify` offers a bulk-confirm flow for Confident assumptions — defined in `fab-clarify.md` (Step 2, Suggest Mode), the sole authority for its trigger and semantics.
+Compute intake confidence only through `fab score`. See `_cli-fab.md` § fab score (extended) for scoring, persistence, and the intake gate.
+For bulk confirmation of Confident assumptions, see `fab-clarify.md` Step 2 (Suggest Mode).
