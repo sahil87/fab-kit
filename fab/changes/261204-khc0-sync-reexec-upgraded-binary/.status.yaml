@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,13 +33,14 @@ stage_metrics:
     apply: {started_at: "2026-12-04T15:45:23Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-04T15:46:14Z"}
     review: {started_at: "2026-12-04T15:46:14Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-04T15:47:15Z"}
     hydrate: {started_at: "2026-12-04T15:47:15Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T15:48:11Z"}
-    ship: {started_at: "2026-12-04T15:48:11Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-04T15:48:11Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T15:48:38Z"}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/739
 base_branch: main
 true_impact:
-    added: 533
-    deleted: 9
-    net: 524
+    added: 540
+    deleted: 13
+    net: 527
     excluding:
         added: 188
         deleted: 9
@@ -48,9 +49,9 @@ true_impact:
         added: 138
         deleted: 4
         net: 134
-    computed_at: "2026-12-04T15:48:11Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-04T15:48:38Z"
+    computed_at_stage: ship
 summary: fab sync re-execs the upgraded fab-kit after an in-guard auto-update (one-shot FAB_KIT_REEXEC loop guard, single env entry) instead of failing with re-run guidance
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T15:48:11Z
+last_updated: 2026-12-04T15:48:38Z
