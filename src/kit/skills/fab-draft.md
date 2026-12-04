@@ -38,6 +38,7 @@ If no description: ask *"What change do you want to make?"*
 Read `.agents/skills/_intake/SKILL.md` and execute the **Create-Intake Procedure** (Steps 0–9) with:
 
 - **`{questioning-mode} = interactive`** — Step 8 asks the user via SRAD (no fixed cap; conversational mode when 5+ Unresolved). Same intake-creation behavior as `/fab-new`.
+- Pass `--skill fab-draft` in Step 3.
 
 Then **STOP after the procedure's Step 9** (intake at `ready`):
 

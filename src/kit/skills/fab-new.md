@@ -64,6 +64,7 @@ Two cases the criteria deliberately separate: a **follow-up tweak to a change st
 Read `.agents/skills/_intake/SKILL.md` and execute the **Create-Intake Procedure** (Steps 0–9 — parse input, slug, gap analysis, create change, conversation context mining, generate `intake.md`, verify change type, confidence, SRAD question selection, advance to ready) with:
 
 - **`{questioning-mode} = interactive`** — Step 8 asks the user via SRAD (no fixed cap; conversational mode when 5+ Unresolved). This is `/fab-new`'s existing intake-creation behavior.
+- Pass `--skill fab-new` in Step 3.
 
 The procedure advances intake to `ready` at its Step 9 and stops. `/fab-new`'s own tail (Steps 10–11 below) then activates the change and creates the git branch — these are `/fab-new`-specific and stay here; they are NOT part of the shared procedure.
 

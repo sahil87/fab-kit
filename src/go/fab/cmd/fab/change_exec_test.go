@@ -11,12 +11,15 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/sahil87/fab-kit/src/go/fab/internal/kitpath"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/statusfile"
 	"github.com/spf13/cobra"
 )
 
@@ -95,6 +98,70 @@ func execCapture(t *testing.T, cmd *cobra.Command, args ...string) (string, erro
 	w.Close()
 	data, _ := io.ReadAll(r)
 	return string(data), execErr
+}
+
+func TestChangeNewCmd_RecordsCreatingSkill(t *testing.T) {
+	repoRoot, _ := setupChangeRepo(t)
+	kitDir := t.TempDir()
+	templateDir := filepath.Join(kitDir, "templates")
+	mustMkdir(t, templateDir)
+	mustWrite(t, filepath.Join(templateDir, "status.yaml"), "id: {ID}\nname: {NAME}\nprogress:\n  intake: pending\n")
+	t.Setenv(kitpath.KitPathEnv, kitDir)
+	t.Setenv("PATH", t.TempDir())
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "omitted", want: "fab-new"},
+		{name: "explicitly empty", args: []string{"--skill", ""}, want: "fab-new"},
+		{name: "named", args: []string{"--skill", "fab-draft"}, want: "fab-draft"},
+		{name: "YAML-like name", args: []string{"--skill", "null"}, want: "null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"new", "--slug", "skill-test", "--log-args", "x"}, tc.args...)
+			out, err := execCapture(t, changeCmd(), args...)
+			if err != nil {
+				t.Fatalf("change new: %v", err)
+			}
+			changeDir := filepath.Join(repoRoot, "fab", "changes", strings.TrimSpace(out))
+			status, err := statusfile.Load(filepath.Join(changeDir, ".status.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if metric := status.StageMetrics["intake"]; metric == nil {
+				t.Error("missing intake stage metrics")
+			} else if metric.Driver != tc.want {
+				t.Errorf("intake driver = %q, want %q", metric.Driver, tc.want)
+			}
+
+			history, err := os.ReadFile(filepath.Join(changeDir, ".history.jsonl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			commands := 0
+			for _, line := range strings.Split(strings.TrimSpace(string(history)), "\n") {
+				var entry struct {
+					Event string `json:"event"`
+					Cmd   string `json:"cmd"`
+					Args  string `json:"args"`
+				}
+				if err := json.Unmarshal([]byte(line), &entry); err != nil {
+					t.Fatalf("decode history entry: %v", err)
+				}
+				if entry.Event == "command" {
+					commands++
+					if entry.Cmd != tc.want || entry.Args != "x" {
+						t.Errorf("command entry = %+v, want cmd %q and args %q", entry, tc.want, "x")
+					}
+				}
+			}
+			if commands != 1 {
+				t.Errorf("command entry count = %d, want 1", commands)
+			}
+		})
+	}
 }
 
 // --- fab change archive ---

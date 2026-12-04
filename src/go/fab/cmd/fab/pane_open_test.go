@@ -10,6 +10,7 @@ import (
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
+	"github.com/spf13/pflag"
 )
 
 // runPaneCmd executes a `fab pane` subcommand through the real parent (so the
@@ -60,12 +61,43 @@ exit 0`)
 }
 
 func TestPaneOpenCmd(t *testing.T) {
+	t.Run("cli help uses a string placeholder", func(t *testing.T) {
+		flag := paneOpenCmd().Flags().Lookup("cli")
+		if flag == nil {
+			t.Fatal("expected --cli flag to exist")
+		}
+		if strings.ContainsRune(flag.Usage, '`') {
+			t.Errorf("--cli flag usage contains a backtick: %q", flag.Usage)
+		}
+		if name, _ := pflag.UnquoteUsage(flag); name != "string" {
+			t.Errorf("--cli help placeholder = %q, want string", name)
+		}
+	})
+
 	t.Run("requires --cli", func(t *testing.T) {
-		cmd := paneOpenCmd()
-		cmd.SilenceUsage = true
-		cmd.SilenceErrors = true
-		if err := cmd.Execute(); err == nil {
-			t.Fatal("expected a usage error without --cli, got nil")
+		_, _, err := runPaneCmd(t, "open")
+		if want := `required flag(s) "cli" not set`; err == nil || err.Error() != want {
+			t.Errorf("error = %v, want %q", err, want)
+		}
+	})
+
+	t.Run("rejects the former CLI alias", func(t *testing.T) {
+		_, fake := agentGigRepo(t, "project:\n  name: test\n")
+		answer := gigtest.ClaudeAnswer("session")
+		answer.CLI = "kimi"
+		fake.WhoCLI(t, "session", "kimi", answer)
+		argLog := paneOpenStubTmux(t)
+
+		flag := "--" + "provider"
+		stdout, stderr, err := runPaneCmd(t, "open", flag, "kimi")
+		if want := "unknown flag: " + flag; err == nil || err.Error() != want {
+			t.Errorf("error = %v, want %q", err, want)
+		}
+		if stdout != "" || stderr != "" {
+			t.Errorf("stdout = %q, stderr = %q, want both empty", stdout, stderr)
+		}
+		if _, err := os.Stat(argLog); !os.IsNotExist(err) {
+			t.Errorf("tmux argv log should not exist, stat error = %v", err)
 		}
 	})
 
@@ -255,7 +287,7 @@ func TestPaneOpen_JSON(t *testing.T) {
 		if err := json.Unmarshal([]byte(stdout), &got); err != nil {
 			t.Fatalf("unmarshal: %v\n%s", err, stdout)
 		}
-		if got["pane"] != "%42" || got["cli"] != "kimi" {
+		if len(got) != 3 || got["pane"] != "%42" || got["cli"] != "kimi" {
 			t.Errorf("json = %v", got)
 		}
 		if s, ok := got["server"]; !ok || s != nil {

@@ -1,12 +1,16 @@
 package change
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/kitpath"
+	sf "github.com/sahil87/fab-kit/src/go/fab/internal/statusfile"
 )
 
 const statusTemplate = `id: {ID}
@@ -93,7 +97,7 @@ func setupChangeFixture(t *testing.T) string {
 func TestNew_ValidSlug(t *testing.T) {
 	fabRoot := setupChangeFixture(t)
 
-	folder, err := New(fabRoot, "my-feature", "", "")
+	folder, err := New(fabRoot, "my-feature", "", "", "")
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}
@@ -127,10 +131,80 @@ func TestNew_ValidSlug(t *testing.T) {
 	}
 }
 
+func TestNew_RecordsCreatingSkill(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		skill     string
+		logArgs   string
+		wantSkill string
+	}{
+		{name: "named skill with log args", skill: "fab-draft", logArgs: "x", wantSkill: "fab-draft"},
+		{name: "default skill with log args", skill: DefaultSkill, logArgs: "x", wantSkill: "fab-new"},
+		{name: "named skill without log args", skill: "fab-draft", wantSkill: "fab-draft"},
+		{name: "empty skill with log args", logArgs: "x", wantSkill: "fab-new"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fabRoot := setupChangeFixture(t)
+			folder, err := New(fabRoot, "my-feature", "", tc.skill, tc.logArgs)
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+
+			changeDir := filepath.Join(fabRoot, "changes", folder)
+			status, err := sf.Load(filepath.Join(changeDir, ".status.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			intake := status.StageMetrics["intake"]
+			if intake == nil {
+				t.Fatal("missing intake stage metrics")
+			}
+			if intake.Driver != tc.wantSkill {
+				t.Errorf("intake driver = %q, want %q", intake.Driver, tc.wantSkill)
+			}
+
+			history, err := os.Open(filepath.Join(changeDir, ".history.jsonl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer history.Close()
+			decoder := json.NewDecoder(history)
+			var commandCount int
+			for {
+				var entry struct {
+					Event string `json:"event"`
+					Cmd   string `json:"cmd"`
+					Args  string `json:"args"`
+				}
+				err := decoder.Decode(&entry)
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				if err != nil {
+					t.Fatalf("decode history: %v", err)
+				}
+				if entry.Event == "command" {
+					commandCount++
+					if entry.Cmd != tc.wantSkill || entry.Args != tc.logArgs {
+						t.Errorf("logged command and args = %q, %q, want %q, %q", entry.Cmd, entry.Args, tc.wantSkill, tc.logArgs)
+					}
+				}
+			}
+			wantCount := 1
+			if tc.logArgs == "" {
+				wantCount = 0
+			}
+			if commandCount != wantCount {
+				t.Errorf("command entries = %d, want %d", commandCount, wantCount)
+			}
+		})
+	}
+}
+
 func TestNew_ExplicitID(t *testing.T) {
 	fabRoot := setupChangeFixture(t)
 
-	folder, err := New(fabRoot, "my-feature", "ab12", "")
+	folder, err := New(fabRoot, "my-feature", "ab12", "", "")
 	if err != nil {
 		t.Fatalf("New with explicit ID failed: %v", err)
 	}
@@ -143,7 +217,7 @@ func TestNew_ExplicitID(t *testing.T) {
 func TestNew_InvalidSlug(t *testing.T) {
 	fabRoot := setupChangeFixture(t)
 
-	_, err := New(fabRoot, "my feature!", "", "")
+	_, err := New(fabRoot, "my feature!", "", "", "")
 	if err == nil {
 		t.Fatal("expected error for invalid slug")
 	}
@@ -155,7 +229,7 @@ func TestNew_InvalidSlug(t *testing.T) {
 func TestNew_InvalidSlugLeadingHyphen(t *testing.T) {
 	fabRoot := setupChangeFixture(t)
 
-	_, err := New(fabRoot, "-starts-with-hyphen", "", "")
+	_, err := New(fabRoot, "-starts-with-hyphen", "", "", "")
 	if err == nil {
 		t.Fatal("expected error for slug with leading hyphen")
 	}
@@ -177,7 +251,7 @@ func TestNew_InvalidSlugFormats(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			fabRoot := setupChangeFixture(t)
 
-			_, err := New(fabRoot, c.slug, "", "")
+			_, err := New(fabRoot, c.slug, "", "", "")
 			if err == nil {
 				t.Fatalf("expected error for slug %q", c.slug)
 			}
@@ -201,7 +275,7 @@ func TestNew_SlugBoundariesAccepted(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			fabRoot := setupChangeFixture(t)
 
-			folder, err := New(fabRoot, c.slug, "", "")
+			folder, err := New(fabRoot, c.slug, "", "", "")
 			if err != nil {
 				t.Fatalf("New failed for slug %q: %v", c.slug, err)
 			}
@@ -219,7 +293,7 @@ func TestNew_IDCollision(t *testing.T) {
 	existingFolder := "260310-ab12-existing"
 	os.MkdirAll(filepath.Join(fabRoot, "changes", existingFolder), 0755)
 
-	_, err := New(fabRoot, "other-thing", "ab12", "")
+	_, err := New(fabRoot, "other-thing", "ab12", "", "")
 	if err == nil {
 		t.Fatal("expected error for ID collision")
 	}
@@ -231,7 +305,7 @@ func TestNew_IDCollision(t *testing.T) {
 func TestNew_EmptySlug(t *testing.T) {
 	fabRoot := setupChangeFixture(t)
 
-	_, err := New(fabRoot, "", "", "")
+	_, err := New(fabRoot, "", "", "", "")
 	if err == nil {
 		t.Fatal("expected error for empty slug")
 	}
