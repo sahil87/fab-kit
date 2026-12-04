@@ -275,7 +275,7 @@ Print: `  ✓ push   — origin/<branch>`
 
    **Fab context** comes from Step 0: `{has_fab}`, `{name}`, `{has_intake}` (controls Summary/Changes sourcing below). Do NOT re-run `fab change resolve` — reuse the Step 0 resolution.
 
-   **Render the `## Meta` block** only when `{has_fab}`. `fab pr-meta` owns the complete ordered block and its impact/provenance semantics (see `_cli-fab.md` § fab pr-meta); pass Step 0 `{name}`, Step 0b `{type}`, and Step 1 `{issues}`:
+   **Render the `## Meta` block** only when `{has_fab}`. `fab pr-meta` owns the complete ordered block and its impact/provenance semantics (see `_cli-fab-pr.md` § fab pr-meta); pass Step 0 `{name}`, Step 0b `{type}`, and Step 1 `{issues}`:
 
    ```bash
    META=$(fab pr-meta "{name}" --type {type} --issues "{issues}" 2>/dev/null) || META=""
@@ -332,7 +332,7 @@ Gated on BOTH — skip the entire sub-step otherwise:
 - `{has_fab}` (Step 0) is true, AND
 - the PR was **already OPEN** at Step 1 (`pr_state` = `OPEN`) — i.e. Step 3c did NOT just create it (a freshly created PR already carries the current `## Meta` from 3c, so syncing would be redundant).
 
-When both hold, delegate the whole render → splice → compare → apply dance to `fab pr-sync` (`_cli-fab.md` § fab pr-sync) — same `{name}`, resolved `{type}`, space-joined `{issues}`:
+When both hold, delegate the whole render → splice → compare → apply dance to `fab pr-sync` (`_cli-fab-pr.md` § fab pr-sync) — same `{name}`, resolved `{type}`, space-joined `{issues}`:
 
 ```bash
 fab pr-sync "{name}" --type {type} --issues "{issues}"

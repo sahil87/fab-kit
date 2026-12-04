@@ -90,7 +90,7 @@ The handler accepts exactly the tokens Step 5 offers (plus one alias):
 - **yes** → use the branch shown in the preview.
   - **Existing spec** → insert at the specified location, preserve existing content, and move to the next gap with the index untouched.
   - **New spec (no-target gap)** → create the proposed file, then update navigation.
-    - **Configured specs root** → run `fab docs-index docs/specs --check` and follow the exit table in `_cli-fab` § fab docs-index. On exit 2, report the losses and leave the index untouched. With a clean or benign-drift check, regenerate with `fab docs-index docs/specs`.
+    - **Configured specs root** → run `fab docs-index docs/specs --check` and follow the exit table in `_cli-fab-docs.md` § fab docs-index. On exit 2, report the losses and leave the index untouched. With a clean or benign-drift check, regenerate with `fab docs-index docs/specs`.
     - **Unconfigured specs root** → add the new file's row by hand to `docs/specs/index.md`.
 - **no** → skip, show next
 - **done** (alias: **skip rest**) → proceed to summary

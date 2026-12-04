@@ -115,7 +115,7 @@ helpers: [_generation, _review, _srad, _pipeline, _dispatch]
 ---
 ```
 
-**Allowed values**: `_generation`, `_review`, `_cli-fab`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`.
+**Allowed values**: `_generation`, `_review`, `_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`.
 
 **Not allowed**: `_naming` (see § Naming Conventions), `_cli-rk` (see § HexoKit (rk) Reference for detection and `_dispatch.md` / `_cli-external.md` for usage).
 
@@ -178,7 +178,7 @@ See `_cli-external.md` § rk (HexoKit) for tool delegation and `_dispatch.md` §
 
 ## Common fab Commands
 
-These command families cover ~90% of skill usage. See `_cli-fab` for the full reference (argument formats, every subcommand, flag details).
+These command families cover ~90% of skill usage. The full reference for command signatures and flags spans `_cli-fab.md`, `_cli-fab-lifecycle.md`, `_cli-fab-pr.md`, `_cli-fab-docs.md`, and `_cli-fab-pane.md`.
 
 | Command | Purpose | Canonical form |
 |---------|---------|----------------|

@@ -21,7 +21,7 @@ As of 1.10.0 the `spec` stage and the separate `spec.md` artifact are removed. R
 
 Every skill MAY declare additional helper files it needs to load via a `helpers:` frontmatter list. The agent reads each declared helper's `.agents/skills/{helper}/SKILL.md` after reading `_preamble` and before executing the skill body — or, when that deployed file does not exist (a skill launched outside any `fab sync`-deployed project, such as the operator from a neutral directory via its user-level pointer skill), the flat kit copy `$(fab kit-path)/skills/{helper}.md`.
 
-**Allowed values** (10): `_generation`, `_review`, `_cli-fab`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`.
+**Allowed values** (13): `_generation`, `_review`, `_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`.
 
 **Default**: omitted (or `[]`) — the skill loads only `_preamble` before its body.
 
@@ -59,7 +59,7 @@ Validation is **convention-only** — `fab sync` does not reject skills with unk
 
 ### Partial Flow Skeletons
 
-The behavioral partials carry their condensed flow skeletons here; the pure-reference partials (`_cli-fab`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`) carry no flow.
+The behavioral partials carry their condensed flow skeletons here; the pure-reference partials (`_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`) carry no flow.
 
 `_preamble` — shared context preamble with path, context, helper and naming conventions, native dispatch essentials, and confidence scoring.
 
@@ -218,7 +218,7 @@ Adding a skill to the kit touches nine integration points. Work through all of t
 
 1. **Frontmatter fields** — `name` (matches the filename) and `description` (the one-liner agents use for model invocation — name the actual behavior, including non-obvious modes like draft PRs or `--none` flags). Internal partials additionally set `user-invocable: false`, `disable-model-invocation: true`, and `metadata.internal: true`.
 2. **Preamble-read line** — the body opens with the standard blockquote: ``> Read the `_preamble` skill first (deployed to `.agents/skills/` via `fab sync`). Then follow its instructions before proceeding.``
-3. **`helpers:` declaration** — list any additional partials the skill needs (`_generation`, `_review`, `_cli-fab`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`) in frontmatter; skills without the list load only `_preamble` before the body. See § Skill Helpers for point-of-use reads.
+3. **`helpers:` declaration** — list any additional partials the skill needs (`_generation`, `_review`, `_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`) in frontmatter; skills without the list load only `_preamble` before the body. See § Skill Helpers for point-of-use reads.
 4. **`Next:` line** — the skill's output ends with a state-derived `Next:` line per `_preamble.md` § Next Steps Convention (or documents an explicit opt-out, as `fab-discuss`, `fab-incognito` do).
 5. **Error Handling + Key Properties tables** — the body closes with the two standard tables (skill-specific errors only; idempotency, write surface, stage effects).
 6. **Flow skeleton in skills.md** — add the skill's Flow skeleton to its `skills.md` section: the Flow diagram, plus the Tools and Sub-agents one-liners where they add information beyond the section's prose. Behavioral partials carry theirs in § Skill Helpers (§ Partial Flow Skeletons); pure-reference partials carry none.
@@ -1160,7 +1160,7 @@ User invokes /fab-help
 4. Rank by impact (core behaviors > supporting concepts > implementation detail)
 5. Present top 3 with exact markdown previews
 6. Per-gap interactive confirm: yes (write), no (skip), done (stop)
-7. Update navigation only after creating an approved new spec file. For a configured root, consult `fab docs-index docs/specs --check` and follow `_cli-fab` § fab docs-index. Report exit-2 losses and leave the index untouched. For an unconfigured root, add the row by hand.
+7. Update navigation only after creating an approved new spec file. For a configured root, consult `fab docs-index docs/specs --check` and follow `_cli-fab-docs.md` § fab docs-index. Report exit-2 losses and leave the index untouched. For an unconfigured root, add the row by hand.
 
 **Key properties**: No active change required. No git operations. Idempotent. Specs modified only with user confirmation.
 
@@ -1275,7 +1275,7 @@ User invokes /docs-distill-memory [<domain>]
 2. Identify themes (up to 10) with cohesion assessment (concentrated / scattered)
 3. Diagnose current structure — what works, pain points, missing connections
 4. Propose reorganization with migration map and navigation layout
-5. User confirmation — apply all, cherry-pick specific migrations, or skip; after approved moves, regenerate configured specs navigation using the `_cli-fab` § fab docs-index procedure (unconfigured roots retain manually maintained navigation).
+5. User confirmation — apply all, cherry-pick specific migrations, or skip; after approved moves, regenerate configured specs navigation using the `_cli-fab-docs.md` § fab docs-index procedure (unconfigured roots retain manually maintained navigation).
 
 **Key properties**: No active change required. No git operations. Idempotent. Spec files modified only with explicit confirmation.
 

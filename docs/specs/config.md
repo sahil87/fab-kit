@@ -343,7 +343,7 @@ batch, prmeta — sees effective config with zero per-caller change):
    existing point-of-use seams (the nil-safe accessors)
    and projected as a materialized read-model tier by `configref.DefaultsMap` (below)
 
-The deployed one-line restatement an agent needs lives in `_cli-fab.md` § fab config show (the deployed owner); this section owns the design rationale.
+The deployed one-line restatement an agent needs lives in `_cli-fab-lifecycle.md` § fab config show (the deployed owner); this section owns the design rationale.
 
 **The system tier outranks the project file.** For a *preference-class* key — "which dispatch mode do
 I like on this machine" — a repo's committed suggestion losing to the user's own machine-wide choice is

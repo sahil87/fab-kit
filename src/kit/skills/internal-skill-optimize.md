@@ -26,7 +26,7 @@ The skill runs two kinds of pass with **different scoping rules**. This section 
 | Pass | Targets | `_*.md` partials |
 |------|---------|------------------|
 | **Content optimization** (the bloat-signal trim) | The named skill(s); with no argument, every non-partial skill | Read-only reference context — never trimmed as a side effect. A partial is a target only when named explicitly (e.g. `/internal-skill-optimize _preamble`); the same content signals then apply to it |
-| **Structural checks** (TOC + reference depth) | All skill files | Included — a long partial with no TOC (e.g. a 700+ line `_cli-fab.md`), or one that chains references more than one level deep, is a real structural defect the content rule would wrongly exempt. These checks only add a `## Contents` block or report a depth finding — they never trim a partial's prose |
+| **Structural checks** (TOC + reference depth) | All skill files | Included — a long partial with no TOC (e.g. a 700+ line CLI reference partial), or one that chains references more than one level deep, is a real structural defect the content rule would wrongly exempt. These checks only add a `## Contents` block or report a depth finding — they never trim a partial's prose |
 
 ---
 

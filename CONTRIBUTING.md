@@ -107,7 +107,7 @@ cd src/go/fab && go test ./...
 
 For complete documentation, see:
 - [docs/memory/pipeline/schemas.md](docs/memory/pipeline/schemas.md) — stage/state schemas and `.status.yaml` reference
-- [src/kit/skills/_cli-fab.md](src/kit/skills/_cli-fab.md) — the full `fab` CLI reference (updated with every CLI change, per the constitution)
+- [src/kit/skills/_cli-fab.md](src/kit/skills/_cli-fab.md) — the core `fab` CLI reference and the routing table to the family references (`_cli-fab-lifecycle.md`, `_cli-fab-pr.md`, `_cli-fab-docs.md`, `_cli-fab-pane.md`); a CLI change updates the reference that owns its command family, per the constitution
 
 ## Creating a Release
 

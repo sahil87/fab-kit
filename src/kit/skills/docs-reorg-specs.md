@@ -27,7 +27,7 @@ Read all spec files in `docs/specs/`, identify themes (up to 10), and propose a 
 
 > **Specs remain human-curated; navigation may be generated.**
 > 1. **Generated navigation, no required backfill.** For configured roots, `fab docs-index docs/specs`
-> owns index generation. Consult `_cli-fab` § fab docs-index for landing ownership, seed-import,
+> owns index generation. Consult `_cli-fab-docs.md` § fab docs-index for landing ownership, seed-import,
 > sparse-description handling, superseded patterns, and the exit-2 guard. No frontmatter
 > backfill is required to index specs.
 > 2. **Frontmatter-neutral moves.** Moving a spec MUST NOT stamp, add, or synthesize
@@ -95,7 +95,7 @@ Constraints: prefer fewer files, preserve existing names, keep files under ~300 
 
 Options: **Apply all**, **Cherry-pick** (select specific migrations), **Skip** (keep analysis only).
 
-On approval: execute migrations under Human-Curated Spec Rules rule 2. For a configured specs root, regenerate navigation using the `_cli-fab` § fab docs-index procedure referenced in rule 1. For an unconfigured root, retain the human-maintained index and update its approved navigation manually; include adding the root configuration in a future proposal if generation is desired. Verify no headings or links were lost, then present the change summary.
+On approval: execute migrations under Human-Curated Spec Rules rule 2. For a configured specs root, regenerate navigation using the `_cli-fab-docs.md` § fab docs-index procedure referenced in rule 1. For an unconfigured root, retain the human-maintained index and update its approved navigation manually; include adding the root configuration in a future proposal if generation is desired. Verify no headings or links were lost, then present the change summary.
 
 ---
 
