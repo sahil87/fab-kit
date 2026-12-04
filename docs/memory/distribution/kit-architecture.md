@@ -28,7 +28,7 @@ src/kit/
 │   ├── _cli-fab-docs.md     # Fab CLI reference for docs-index
 │   ├── _cli-fab-pane.md     # Fab CLI reference for `fab pane` and `fab dispatch`
 │   ├── _cli-external.md     # Fab-owned external-tool content (escalation rk-notify usage, tmux/fab pane); wt/idea/rk/hop usage delegated to `<tool> skill` (selective via `helpers:`)
-│   ├── _cli-agents.md       # Agent-orchestration reference (selective via `helpers:`)
+│   ├── _cli-agents.md       # Agent interaction procedures, observed CLI quirks, and discovery pointers
 │   ├── _generation.md       # Plan Generation Procedure (declared or read at apply entry)
 │   ├── _review.md           # Review procedures (selective via `helpers:`)
 │   ├── _srad.md             # SRAD autonomy framework (selective via `helpers:`)
@@ -328,7 +328,7 @@ The `_` (underscore) prefix denotes internal partial files that are loaded by sk
 | File | Load strategy | Purpose |
 |------|--------------|---------|
 | `_preamble.md` | Always-load (every skill) | Context loading, confidence scoring, Next Steps, helper declaration, naming, native dispatch core, rk detection, and common fab commands |
-| `_cli-fab.md` | By section pointer | Core command signatures and flags, calling conventions, exit codes, and the CLI reference routing table |
+| `_cli-fab.md` | By section pointer | Core command signatures and caller behavior, calling conventions, exit codes, and the CLI reference routing table |
 | `_cli-fab-lifecycle.md` | By section pointer | Workspace lifecycle, configuration, diagnostics, and setup |
 | `_cli-fab-pr.md` | By section pointer | Impact calculation and PR Meta rendering and synchronization |
 | `_cli-fab-docs.md` | By section pointer | Docs-index generation, checks, and fallback |
@@ -339,8 +339,8 @@ The `_` (underscore) prefix denotes internal partial files that are loaded by sk
 | `_pipeline.md` | Selective (via `helpers: [_pipeline]`) | Shared ff/fff pipeline bracket — intake gate, apply → review → hydrate, the auto-rework loop and its exhaustion stop. Used by `fab-ff`, `fab-fff` (full bracket) and `fab-adopt` (partial consumer — the rework loop + hydrate dispatch only) |
 | `_dispatch.md` | Declared by the pipeline drivers and `fab-incognito`, read in-body by the `fab-continue` sequencer | Stage dispatch, worker continuation, CLI adapter and pane readiness, prompt obligations, and self-managed stage dispatch |
 | `_intake.md` | Declared or read at point of use | Intake Generation Procedure and shared Create-Intake Procedure. Creation uses the `{questioning-mode}` parameter |
-| `_cli-agents.md` | Selective (via `helpers: [_cli-agents]`) | Agent-CLI interaction reference — generic spawn / pre-send-validation / peek / await procedures for driving another agent CLI in a tmux pane, plus a four-CLI operational dictionary (claude, codex, agy, kimi). No skill declares it currently; consumers (the pane readiness gate, `_cli-fab-pane.md`) reach it by pointer |
-| `_cli-external.md` | Selective (via `helpers: [_cli-external]`) | **Fab-owned** external-tool content only (clix): the escalation `rk notify` usage, the agent-messaging and pane peek/kill/process usage pointers (`rk mux send`/`await` usage owned by `_cli-agents.md` § Pre-Send Validation / § Await; `rk mux capture`/`kill`/`process` usage owned by `_cli-agents.md` § Peek; the verbs' contracts are tool-owned), the absent-binary discipline, and `tmux` (reduced — captures ride `rk mux capture`, sends ride `rk mux send`, `fab pane capture` staying dispatch-internal; `new-window` remains). Each owned binary's *usage knowledge* — `wt`/`idea` (bare) and `rk`/`hop` (`command -v`-gated fail-silent) — is delegated at use-time to `<tool> skill` (with a silent `https://shll.ai/<tool>/skill` version-skew fallback), its command tree to `<tool> help-dump`. No skill declares it currently; consumers reach it by pointer |
+| `_cli-agents.md` | On demand, via a helper declaration or section pointer | Agent interaction procedures, a dictionary of observed CLI quirks and model-discovery pointers, and the Codex MCP bridge recipe. `gig clis show <cli>` owns argv, prompt mode, fills, and capabilities. |
+| `_cli-external.md` | On demand, via a helper declaration or section pointer | Fab integration for `wt`, `idea`, `hop`, tmux, and `rk` (HexoKit), including escalation sends and pane-command pointers. The binary gate applies to informational reads of the four tools. Use `<tool> skill` for usage and `<tool> help-dump` for the command tree. For an installed tool whose skill call fails or returns empty, use its hosted bundle. [wt](https://hexokit.com/wt/skill/) · [idea](https://hexokit.com/idea/skill/) · [hop](https://hexokit.com/hop/skill/) · [HexoKit](https://hexokit.com/docs/skill/) |
 
 `_preamble.md` is the universal helper. Skills load additional helpers via `helpers:` or explicit in-body reads. The preamble's Skill Helper Declaration owns the closed allow-list, and [Context Loading](/_shared/context-loading.md) records the consumer mapping. The preamble covers naming and rk detection. Pipeline rk escalation uses `_dispatch.md` and the tool reference in `_cli-external.md`.
 
@@ -367,10 +367,14 @@ Outputs the tmux pane ID for a change's worktree. Signature: `fab resolve <chang
 *Introduced by*: doc/fab-spec/README.md, fab/project/constitution.md, 260401-46hw-brew-install-system-shim, 260402-3ac3-three-binary-architecture
 
 ### The CLI Reference Is Split by Consumer
-**Decision**: Five partials cover the CLI. `_cli-fab.md` owns calling conventions, exit codes, and core pipeline commands, with short entries for `batch`, `shell-init`, `skill`, `fab-help`, and `help-dump`. `_cli-fab-lifecycle.md` covers workspace lifecycle, configuration, diagnostics, and setup. `_cli-fab-pr.md` covers impact calculation and PR metadata. `_cli-fab-docs.md` covers docs-index. `_cli-fab-pane.md` covers pane and dispatch commands, including `fab dispatch resolve`.
-**Why**: Skills follow section pointers, which load the entire referenced file. Splitting by consumer lets docs, PR, and workspace callers load only the command reference they need.
-**Rejected**: A two-file layout sends docs and PR consumers to a 99 KB core file that includes 26 KB of config prose. Section-addressable reads inside a single file conflict with the file-based helper model. Declaring family files in `helpers:` loads them unconditionally, including when the caller needs no CLI detail.
+**Decision**: Five partials document the CLI by consumer. `_cli-fab.md` owns core pipeline commands, calling conventions, and general exit codes, with entries for `batch`, `shell-init`, `skill`, `fab-help`, and `help-dump`. The lifecycle, PR, docs, and pane partials cover workspace setup and config, impact and PR metadata, docs-index, and pane and dispatch commands, respectively. The partials carry signatures, exit codes, output forms, refusals, and ordering constraints. The installed binary's `--help` owns flag descriptions. Internal implementation and change history live in source and project records.
+
+**Why**: A section pointer loads the whole file, so narrower partials limit how much a caller reads. Help comes from the binary that accepts the flags. The references supply command-specific details callers need in order to branch on an exit, parse a result, or sequence operations safely.
+
+**Rejected**: A shared reference that loads unrelated command families for every caller. Copying flag descriptions, which makes the references drift. Generating the partials from help alone, which leaves caller contracts such as refusal order and state tables undocumented.
+
 *Introduced by*: 260910-si4k-operator-rk-mandatory-helper-split, 261204-c0z4-split-cli-fab-by-consumer
+*Updated by*: 261204-o6ke-prose-sweep-cli-references
 
 ### Agent Skill Deployment Strategy
 **Decision**: Agent skills are deployed as **copies** to three project-level target locations. The target table uses an explicit `AlwaysOn` field for the portable `.agents/skills/` row; the brand-specific `.claude/skills/` and `.opencode/commands/` rows are gated on `claude` and `opencode`, respectively. The Claude availability result also gates `.claude/` scaffold destinations and legacy agent cleanup. `FAB_AGENTS` overrides availability only for gated rows. `syncAgentSkills` retains a symlink mode, but no shipped target selects it. Separately, `Sync` writes no machine-level skill and cleans up stale fab-generated user-level `fab-operator` copies — covered by the Design Decision "Retired User-Level Operator Skill Is Cleaned by Marker, Never Rewritten" below.

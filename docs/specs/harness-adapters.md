@@ -201,8 +201,8 @@ Mechanics, all fixed by this spec:
   (HexoKit-spawned agent windows and `fab batch new`/`switch`) carry a shell fallback
   (`; exec "$SHELL"`) so the pane survives the agent's exit; dispatch pane workers do **not**, because this
   adapter's `running`/`done`/`orphaned` subset treats pane death as the worker's terminal event.
-- **Where the pane opens — TWO SHAPES, one identity.** Both are the `_cli-agents.md` § Spawn Composition
-  form with cwd = the repo root, and both record the new **pane ID** in
+- **Where the pane opens — TWO SHAPES, one identity.** See `_cli-fab-pane.md` § fab dispatch → § open
+  for the caller contract. Both shapes start at the repo root and record the new **pane ID** in
   `.fab-dispatch/{id}/{stage}.yaml` alongside the `fab-{id}-{stage}` identity string and the tmux socket
   label. The shape is a **pure decision** from the dispatching process's own tmux position
   (`$TMUX_PANE`) and whether `--server` was supplied:

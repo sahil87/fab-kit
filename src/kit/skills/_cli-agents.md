@@ -1,6 +1,6 @@
 ---
 name: _cli-agents
-description: "Agent-CLI interaction reference — the generic spawn / pre-send-validation / peek / await procedures for driving another agent CLI in a tmux pane (extracted from the retired fab-operator skill), plus a four-CLI operational dictionary (claude, codex, agy, kimi) carrying stable invocation grammar and model-discovery recipes rather than volatile model catalogs. Opt-in via `helpers:`; not part of the always-load layer."
+description: "Agent CLI interaction reference for spawning, verified delivery, pane inspection, waiting, and per-CLI quirks."
 user-invocable: false
 disable-model-invocation: true
 metadata:
@@ -8,7 +8,7 @@ metadata:
 ---
 # Agent CLI Interaction Reference
 
-> Loaded via a skill's `helpers: [_cli-agents]` frontmatter (or an in-body point-of-use read) — **not** part of the always-load layer. Any skill or ad-hoc session that needs to spawn another agent CLI, deliver a prompt into its TUI, peek at its output, or wait for it can load this file.
+> Load on demand via `helpers: [_cli-agents]` or a point-of-use read.
 
 ## Contents
 
@@ -28,215 +28,103 @@ metadata:
   - kimi
   - Codex MCP Bridge (recipe)
 
----
-
 ## Scope Boundary
 
-This file carries **only the generic mechanics** of interacting with an agent CLI: composing its invocation, opening it in a pane, delivering a prompt reliably, reading its output and state, and waiting for it.
-
-It deliberately carries **no orchestration policy**. Repo targeting, worktree creation, change-pointer activation, confirmation tiers, and bounded-retry budgets are the consumer's policy. This file supplies only the reusable primitives.
-
-The `fab` commands referenced here (`fab dispatch resolve`, `fab pane open`/`ready`/`deliver`, `fab pane map`) are documented in `_cli-fab-pane.md` (`fab dispatch …`, `fab pane …`); the agent commands (`gig who`/`start`/`run`) are gig's own — load them too when you need their exhaustive flag surface. Messaging into an existing agent pane rides `rk mux send`/`rk mux await`, and pane peek, removal, and process-tree inspection ride the substrate twins `rk mux capture`/`rk mux kill`/`rk mux process` (tool-owned contracts: `rk skill`; fab-owned usage summarized in § Pre-Send Validation, § Peek, and § Await below). fab's own `fab pane capture`/`kill`/`process` are dispatch-internal — kept for the rk-less pane arm per cli-layering Part 7 (`_cli-fab-pane.md` § fab pane).
-
----
+This helper owns agent-CLI interaction. The caller chooses the repo, branch, change, confirmation requirements, and wait or retry budget. Use `gig skill` for role resolution and command composition, `rk skill mux` for pane messaging and inspection commands, and `_cli-fab-pane.md` § fab pane for the fab primitives. Fab deploys the portable `.agents/skills/<skill>/SKILL.md` form for agy and kimi, which both discover it natively.
 
 ## Half A — Agent-Interaction Procedures
 
 ### Spawn Composition
 
-An interactive agent session command is **never hand-assembled**. Ask **gig** to compose it: `gig who <role> --json` answers which CLI, model and effort play the role and carries the composed `start` argv (`result.command.start`, with its `env` references), and `gig start <role>` replaces the current process with that agent in the current terminal (`gig run <role>` is the headless form, prompt on stdin). The role is one of gig's shipped roles (`session`, `worker`, `review`, `quick`; omitted means `session`). Open the composed argv in a pane. gig resolves from the directory it is called in, so to resolve as gig would for another repo, run it from there (`cd <target-repo> && gig who session --json`) — never from your own:
+Resolve a launch with gig from the target repo. Use `gig who <role> --json` for the role's composed `result.command.start` argv and environment references. `gig start <role>` launches in the current terminal, while `gig run <role>` takes a headless prompt on stdin. For a specific CLI, resolve the session role with `--cli <name>` so gig still supplies the CLI's fills. Model and effort overrides apply to that query or invocation only. For a pipeline stage, use `fab dispatch resolve <stage> -o yaml` and see `_cli-fab-pane.md` § fab dispatch resolve. Config retirement is documented in `_cli-fab-lifecycle.md` § fab config.
 
-```sh
-# gig supplies {cli, model, effort} and the command for the role.
-gig who                              # the session role, this repo (human form)
-gig who worker --json                # a gig role, as a schema 1 envelope (result.command.start is the argv)
-gig who worker --cli codex --model <id> --effort <level> --json   # one-launch overrides, never saved
-gig start worker -- --resume         # launch it here; args after -- pass through to the agent
+**Open it in a pane.** Run `fab pane open --cli <name> [--role <role>] [-c <dir>]`. Use the returned pane ID with `fab pane ready <pane>`. Inspect a parked screen and re-probe after resolving the wall. When the report is `ready`, use `fab pane deliver <pane> --text "<prompt>"`. To probe a CLI, use this flow with a test prompt and record the actual first-run walls. See `_cli-fab-pane.md` § fab pane for output forms and mechanics.
 
-# A pipeline stage's mapped role, plus fab's dispatch decision for it.
-fab dispatch resolve apply -o yaml   # the stage's gig role, gig's answer under result:, and the dispatch rung; schema: _cli-fab-pane.md § fab dispatch resolve
-```
-
-> **gig decides, fab launches.** Which CLI, model and effort a role gets is gig's answer — presets (`gig preset`), hooks, repo `gig.yaml` — never fab config (the retired `agent.*`, `clis` and `FAB_AGENT_*` are ignored with a notice). A resolved CLI whose gig definition has no command for the form you asked for (`start`, or `run` headless) errors actionably, pointing at `gig clis show <cli>`. With gig not installed fab falls back to Claude Code with its default model for every role, after one notice.
-
-**Which form to use.** Use the **role** form when the spawn should inherit the machine's role/budget policy (a pipeline-shaped worker, a named coordinator role); `fab dispatch resolve` maps a stage name to its role for you. Use `--cli` when the question is mechanical — "give me a codex session right here" — with no role to speak of: `gig who session --cli codex` resolves the `session` role on that CLI, so the model and effort are gig's fills for that CLI, not empty. `--model`/`--effort` are one-launch overrides on any form.
-
-**Open it in a pane** — the mechanized form composes *and* spawns in one step, with **no prompt attached**:
-
-```sh
-fab pane open --cli <name> [--role <role>] [-c <dir>]
-```
-
-It asks gig for `--role` with the CLI pinned (`gig who <role> --cli <name>`) and spawns gig's quoted `start` command in a plain split of the invoking pane (`split-window -t $TMUX_PANE`) when `$TMUX_PANE` is set and `--server` is omitted. In other cases it opens an unnamed new window. It prints the new pane id and writes no dispatch state. The prompt goes in afterwards, verified: loop `fab pane ready %N` until it reports `ready` — answering any wall the non-`ready` report's snippet shows between probes — then `fab pane deliver %N --text "<prompt>"`. This 3-command flow is also the **CLI-probe recipe** (a pre-ship probe, a first-run wall discovery — the rpsr/ki9v flow): open, probe, answer walls, deliver a probe prompt, and record what the walls turned out to be.
-
-The raw form — for when the prompt should ride the spawn itself:
+For a prompt that can be passed at spawn time, use the composed argv:
 
 ```sh
 rk tab new [--session =<session>] --cwd <dir> --name <name> --ready --json -- <composed-argv…> ["<initial-prompt>"]
 ```
 
-- The composed command goes after `--` as **argv tokens, never a composed shell string** — each token is its own argv element, so no shell quoting, escaping, or `;`-chaining is applied (or needed). An initial prompt the CLI's interactive command accepts rides as one trailing argv token.
-- **rk resolves the landing session** — its role-aware default (an `_rk-*` caller never gets the window beside itself; `--session =S` overrides) — and reports it as `session`/`session_rung` in the `--json` result; `--cwd` and `--name` still pin directory and name.
-- **`--ready` makes rk probe readiness before returning**; read the `--json` report's `ready:` verdict — the report is the `result` object of run-kit's `{"ok":true,"result":{…}}` envelope, and its `session`/`session_rung`/`window_id`/`pane_id` live there too. A non-ready verdict is an ordinary judgment round — answer the wall the snippet shows, then probe again — the same loop `fab pane ready` mechanizes (§ Delivery Probe).
-- **rk appends the interactive shell fallback itself**: when the agent exits for any reason (`/exit`, crash, a `C-c` too many), a fresh interactive shell takes over the tab — same cwd, scrollback and position survive. Never append your own `; exec …`; a composed shell string is exactly what the argv form exists to prevent. **Scope rule: interactive spawns only.** `fab dispatch open` pane workers and `fab pane open` are excluded — their `running`/`done`/`orphaned` state machine treats pane death as the worker's terminal event, so a surviving fallback shell would read as a live worker. The full `rk tab new` contract is tool-owned (`rk skill`).
-- **One prompt, one leading command.** The embedded prompt token is delivered as a single prompt to the agent, where `&&` is *not* a shell operator and a skill prompt carries one leading invocation rendered per § Skill Prompts — so an `&&`-joined pair of skill invocations does not run two commands; the tail is swallowed into the first command's argument. Embed exactly one command; if a second step is genuinely required, run it as a synchronous CLI call before opening the tab, or as a separate Enter-terminated send afterwards.
-- **Embedding at spawn also sidesteps the printed-prompt trap** (§ Delivery Probe): the trap needs a *pre-existing* input buffer to mistake printed output for, and a tab created with its prompt already attached has none. Prefer spawn-embedding over "open the tab, then send the prompt" whenever the prompt is known up front **and the send is one you can afford not to verify** — a one-shot argument either is or is not ingested, and you cannot tell which. Where that matters, verify instead of embedding: `fab pane ready` → `fab pane deliver --text` mechanizes exactly that sequence (echo-checked send, submit, screen-advance confirm — § Delivery Probe), with the manual recipe as the fallback for non-fab driving. That is exactly the trade the pane dispatch adapter makes (below).
-
-> **Pipeline consumer**: `fab dispatch open <change> <stage>` (the interactive-pane dispatch adapter — `_cli-fab-pane.md` § fab dispatch, contract in `_dispatch.md` § CLI-Adapter Dispatch) is built on this procedure's LAUNCH half only. It launches gig's `start` command for the stage's role and opens it with **no prompt attached** (launched under the user's interactive shell — `_cli-fab-pane.md` § Interactive-shell launch) — because a multi-thousand-token stage prompt cannot ride argv, and a positional one-shot cannot be verified. The prompt arrives afterwards as a **one-line pointer** typed by `fab dispatch deliver` behind the `fab dispatch ready` gate, which is the adapter's own answer to the printed-prompt trap: an echo-checked send beats an unverifiable spawn argument. Since 260810-1lah the dispatch verbs are thin record-keeping bindings over this section's own primitives — `fab pane open`/`ready`/`deliver` — so adapter and procedure share one gate and one delivery choreography. Completion detection follows § Await's "prefer asking for an artifact over a screen pattern" rule (the worker's `{stage}-result.yaml`).
+- Pass literal argv tokens after `--`. Pass a supported interactive initial prompt as one trailing token. For skill prompts, embed one leading invocation. A second command joined with `&&` becomes text in the first invocation's arguments. Execute a prerequisite separately or send a second prompt after the first completes.
+- Read `result.session`, `session_rung`, `window_id`, `pane_id`, and `ready` in the JSON receipt. An exact session selector is `--session =S`. For a non-ready verdict, inspect the pane before submitting.
+- `rk tab new` supplies the interactive shell fallback after the agent exits. See `_cli-fab-pane.md` § Interactive-shell launch for fab launches.
+- Spawn-time prompting has no receipt from the agent. Use `open`, `ready`, and `deliver` when receipt matters. For stage-worker sequencing, see `_dispatch.md` § CLI-Adapter Dispatch and `_cli-fab-pane.md` § fab dispatch.
 
 #### Skill Prompts
 
-An explicit skill invocation is `<prefix><skill>[ <arguments>]`, where the prefix belongs to the **receiving** harness: `codex` ⇒ `$`, every other or unknown CLI ⇒ `/`. gig reports the prefix with the resolved CLI (`result.skill_prefix`); `fab dispatch resolve … -o yaml` exposes it as `result.skill_prefix` (`_cli-fab-pane.md` § fab dispatch resolve). This applies to initial prompts and to skill commands routed into existing panes.
-
-1. **Identify the receiver.**
-   - *Fresh default-role spawn*: resolve the target repo once with `gig who session --json`, run from `<target-repo>`, and read both `result.command.start` (the session command) and `result.skill_prefix` from that one document. Do not resolve the CLI a second way.
-   - *Other fresh roles*: the `skill_prefix` of the resolution already made for that launch (`gig who <role> --json`, or `fab dispatch resolve <stage> -o yaml`).
-   - *Existing pane*: the live agent process per § Peek's process-tree command; the interactive harness executable — including a child beneath a wrapper shell — is the receiver. Never identify it from prompt text, a nested tool worker, the launcher's CLI, a model ID, or the repo's current default. Unknown ⇒ `/`. This does not bypass the caller's state/confirmation gate.
-2. **Compose and quote once.** Render `<prefix><skill>[ <arguments>]` with the arguments verbatim, then deliver the whole prompt as **one token** exactly like any other initial prompt — one trailing argv token for a new tab (§ Spawn Composition's spawn-embedding rule, no shell quoting), the normal send mechanism (`rk mux send <pane> "<prompt>"`) plus the pre-send gate for an existing pane. Never embed a literal `$`-prefixed skill inside an outer double-quoted shell string.
-3. **Keep message types distinct.** Only explicit skill invocations take a prefix. Ordinary prompts, answers, keys, `Read <path> and execute it.` pointers, and native TUI controls such as `/loop` or `/clear` use their own contracts and are not transformed.
+1. **Identify the receiver.** For a fresh launch, use `result.skill_prefix` and the command from a single gig query in the target directory or from a single `fab dispatch resolve … -o yaml` response. For an existing pane, identify the interactive CLI through its live process tree (see § Peek), including a CLI under a wrapper. Treat launch defaults, model labels, screen text, and nested tool processes as insufficient evidence. The explicit skill prefix is `$` for Codex and `/` for other or unknown receivers.
+2. **Compose one prompt.** Render `<prefix><skill>[ <arguments>]` with arguments verbatim. Pass it as one argv token at spawn or through `rk mux send <pane> "<prompt>"` after § Pre-Send Validation. Protect a literal Codex `$` prefix from expansion by the invoking shell.
+3. Apply prefixes only to explicit skill invocations. Send ordinary prompts, answers, keys, `Read <path> and execute it.` pointers, and native controls such as `/loop` and `/clear` in their own input forms.
 
 ### Pre-Send Validation
 
-Before sending keys into an *existing* agent pane:
-
-1. **Verify the pane exists** — refresh the pane map (`fab pane map [--all-sessions] [--json]`). A dead pane accepts keys silently into nothing, so a stale pane ID is a silent-failure hazard, not an error you will see.
-2. **Verify the agent's state fits the send intent** — read the pane's agent state. The state is the three-state `@rk_pane_agent_state` convention plus unknown: `idle` is the only state safe to route a *command* to unattended; `active` (turn in progress) risks corrupting work; `waiting` (blocked on a human) means the pane wants an *answer*, not a command — sending anything else cuts across the pending prompt (classify it first: `rk mux capture <pane> --lines 40 --classify --json` names the pending-prompt class and the matched line — § Peek); `—`/unknown means the pane is uninstrumented. `rk mux send` enforces this gate with a mode per intent: plain send for command routing (`active`/`waiting` refuse), `--answer` for delivering a detected prompt's answer to a `waiting` agent (still refuses `active`), `--force` as the deliberate skip-everything override. Unknown only **warns** and sends in both non-force modes, since an uninstrumented or foreign-agent pane is ordinary, not refused. So prefer `rk mux send` over raw `tmux send-keys` and let the binary hold the gate — the flags map one-to-one (plain, `--answer`, `--force`, `--no-enter`, `-L/--server`), probe-verified delivery is built in (§ Delivery Probe), and `--key Enter|Up|C-c` covers the key-name input a literal-text send cannot express, closing the old raw-keys carve-out. The convention's exact semantics (value format, the mandatory epoch suffix, what counts as unknown, the no-staleness-heuristic rule) are in `_cli-fab-pane.md` § fab pane → § agent state; the full `rk mux send` contract is tool-owned (`rk skill`).
-
-3. **Raw sends only — clear any pane mode first.** Keys sent into a pane that is in a tmux mode (`#{pane_in_mode}` = 1 — copy-mode from a human scrolling up, choose-tree, …) are consumed as mode key bindings: `send-keys` exits 0 and **nothing reaches the application** (verified tmux 3.7c) — a silent no-op, not an error you will see. Before a raw `tmux send-keys` (the pre-delivery judgment rounds, any manual driving), probe `tmux [-L <server>] display-message -p -t <pane> '#{pane_in_mode}'` and, only when it prints `1`, run `tmux [-L <server>] send-keys -X -t <pane> cancel` (unconditional cancel errors outside a mode). fab's own senders (`fab pane deliver`/`ready`, `fab dispatch deliver` — everything riding the Go send seam) apply this guard automatically; `rk mux send` does not yet carry it, so probe/cancel first when the target pane may have been scrolled. Mode commands (`send-keys -X`) are not blocked by a read-only tmux client, so the guard still works in environments where ordinary sends are blocked.
-
-Anything beyond these mechanics (whether to ask the user, how many times to retry, whether the target pane is on the right change or branch) is the consumer's policy.
+1. **Refresh pane identity.** Use `fab pane map [--all-sessions] [--json]` to check that the pane and socket are current.
+2. **Match intent to state.** Route an unattended command to an idle agent. Use `rk mux send --answer` for a question on a waiting agent after checking the current screen with § Peek. Leave active agents to finish. Unknown state can still allow a send with a warning, so capture before acting. See `rk skill mux` for the gate, explicit override, and named-key inputs. See `_cli-fab-pane.md` § Agent state for the state convention.
+3. **Clear pane mode before raw input.** Use `tmux [-L <server>] display-message -p -t <pane> '#{pane_in_mode}'`. If it prints `1`, run `tmux [-L <server>] send-keys -X -t <pane> cancel` before typing. A mode can consume keys while the send reports success. Unconditional cancel errors outside a mode. A read-only tmux client can permit the mode command while ordinary typing remains blocked. Fab delivery and current `rk mux send` apply the mode check internally.
 
 ### Delivery Probe (the printed-prompt trap)
 
-**The trap.** A `/command` visible at an agent's `❯` prompt may be *printed output*, not a live input buffer. Pressing Enter then submits nothing — a **silent no-op**. The pane looks exactly like a pane that is about to run your command.
+A slash command visible after a prompt glyph can be printed output. Enter then submits nothing. For fab's verified delivery see `_cli-fab-pane.md` § fab pane → § deliver. With `rk mux send`, a failed probe can leave text staged. Inspect the pane before retrying so a second paste cannot duplicate it. See `rk skill mux` for the send report words.
 
-**The mechanized probe.** `fab pane ready <pane>` runs the classification half (agent-takeover precondition first — a shell foreground reports `booting` with NOTHING typed, since a cooked-mode shell echoes the sentinel by itself; the classification itself, including its rk delegation, is owned by `_cli-fab-pane.md` § fab pane ready), and `fab pane deliver <pane> --text "<cmd>"` IS the probe-and-retype recovery mechanized: readiness probe → `C-u` clear → type → echo-verify → Enter → confirm the screen advanced, with one retry and the pane's snippet on stderr if nothing verifies. For message sends into an existing pane, `rk mux send` mechanizes the same probe with delivery verification built in — a probe failure stages the text, warns on stderr, and exits 1: re-capture and decide, never blind-resend. Reach for these first; the manual recipe below is the fallback for non-fab/raw-tmux driving and the explanation of what the binaries are doing.
+When driving raw tmux, follow § Pre-Send Validation and use this recovery:
 
-**The probe-and-retype recovery (manual fallback):**
-
-1. Send a literal, harmless sentinel (e.g. `XYZTEST`) with **no** Enter.
-2. Re-capture the pane. If the sentinel appears appended to the visible prompt text, the buffer is live. If it does not appear, what you are looking at is printed output.
-3. Either way, clear the line with `C-u`, retype the intended command, then send Enter.
-4. **Confirm delivery** — re-capture and look for a working indicator (a spinner / "thinking" line / the agent's own turn start). Absence of a working indicator after a send means the command did not land; do not assume success from the send call's exit status.
-
-Treat "the send call succeeded" and "the agent received the command" as independent facts. Only the post-send capture establishes the second.
+1. Type a literal harmless sentinel such as `XYZTEST` without Enter.
+2. Capture the pane and look for the sentinel in the composer. An echo appended to the visible command shows a live input buffer.
+3. Clear the line with `C-u`, type the intended command, and press Enter.
+4. Capture again and confirm a working indicator such as a spinner, thinking line, or turn start. A successful send call alone gives no confirmation. Inspect the screen before sending again.
 
 ### Peek
 
-Two independent axes, read separately:
-
-- **Output** — `rk mux capture <pane> [-l N] [--json|--raw]` (every `rk … --json` report in this section arrives in one of two shapes — the bare document on older run-kit, or the `result` of run-kit's `{"ok":true,"result":…}` envelope on current releases; read whichever is present, and treat an `{"ok":false,"error":{…}}` document as the failure form): substrate-enriched capture — `-l N` returns the last N lines (blank screen-padding stripped, tailed internally), `--raw` the bare captured text, `--json` the metadata wrapper carrying the pane's reconciled agent state. A wide window (`-l 50`+) compensates for line wrapping when scanning for a prompt.
-- **Agent state** — the pane's `@rk_pane_agent_state` option (surfaced by `fab pane map`'s Agent column and by `rk mux capture --json`'s reconciled agent-state fields — read from the bare object on older run-kit, or from `result` in run-kit's `{"ok":true,"result":{…}}` envelope form; an object for this verb either way).
-- **Process tree** (when the question is what is *running*, not what is on screen) — `rk mux process <pane> [--json]`: the pane's process tree, with a live agent pid from `@rk_pane_agent_state` classifying its node `agent` authoritatively. Removing a pane rides `rk mux kill <pane>` — agent-state-gated (refuses `active`/`waiting`; `--force` skips the gate).
-
-> **State-writer caveat — uninstrumented panes read unknown.** fab is a pure *consumer* of `@rk_pane_agent_state`; the writer is HexoKit's `rk agent setup` global agent-harness hooks, which cover **Claude Code, Codex, Copilot, Gemini, and OpenCode** — not just Claude (see `_cli-fab-pane.md` § fab pane → § agent state). The unknown case is therefore an **uninstrumented pane**, not a non-claude one: no `rk agent setup` was ever run in that environment, or the pane runs a harness those hooks do not cover. Such a pane reports `—` (unknown) — indistinguishable from "no state". So **capture is the universal fallback**: state reads are an optimization on instrumented panes, not a portable signal. Never gate a flow on a non-unknown state read.
-
-**Question detection rides `rk mux capture --classify`.** When the question is "is this pane blocked on a prompt, and what shape of answer does it want?", run `rk mux capture <pane> --lines 40 --classify --json`: the report — the `result` object of run-kit's `{"ok":true,"result":{…}}` envelope — carries a pending-prompt **class** — yes/no, numbered menu, colon prompt, open question, press-key, or `none` with a reason — plus the **matched line**, which together feed the caller's answer model. The classification contract is tool-owned (`rk skill`); plain capture remains the fallback for reading the screen itself.
+- **Screen:** `rk mux capture <pane> [-l N] [--json|--raw]`. Use a wider tail (for example `-l 50`) when wraps can hide the prompt. Accept the bare JSON object or the object under `result` in an `ok: true` envelope. An `ok: false` envelope with `error` signals a failure.
+- **State:** Use the Agent column in `fab pane map` or the reconciled state in `rk mux capture --json`. See `_cli-fab-pane.md` § Agent state. Capture is the fallback when a pane is uninstrumented or state is unknown.
+- **Waiting question:** `rk mux capture <pane> --lines 40 --classify --json` provides the detected class and matching snippet. Use the screen or report to decide what input fits. See `rk skill mux` for its schema.
+- **Process tree and removal:** `rk mux process <pane> [--json]` identifies the live harness, with the instrumented live PID taking precedence when available. Use the state-gated `rk mux kill <pane>` for removal and consult `rk skill mux` for refusal and override behavior.
 
 ### Await
 
-There is **no cross-CLI completion notification.** The Agent-tool style "sub-agent finished, here is its result" callback has no equivalent when you drive a CLI in a pane. The available signals are:
+Prefer a worker result artifact at a named path. Its presence survives scrollback and is readable even after the pane closes. When the worker's output contract cannot name an artifact, choose a detectable screen pattern or use pane state if instrumented.
 
-1. **`rk mux await`** — `rk mux await <pane> [--until <states>] [--file <path>] [--timeout <dur>]` is the preferred mechanized wait, and the composed `rk mux send --await` covers send-then-wait. It reports one of `idle`/`waiting`/`file`/`running`/`gone` — `gone` = exit 1 (rk's toolkit codes, not fab's old 2/3 scheme); the full contract is tool-owned (`rk skill`).
-2. **Poll** (when no `await` signal fits — e.g. a completion signal that is a screen pattern) — loop `capture` (+ the state read, where instrumented) on an interval until a completion signal appears. Use a fixed, unhurried cadence; a completion signal is a *pattern you defined*, e.g. the agent's own summary line, a sentinel string you asked for in the prompt, or a file the worker was told to write.
-3. **Have the worker announce itself** — instruct the worker in its prompt to run a notification as its last act (e.g. `rk notify`). Follow the fail-silent `rk` detection rule in `_preamble.md` and the version fallback in `_cli-external.md` § Delegation and binary gate. This converts polling into an event, at the cost of depending on the worker honoring the instruction.
-
-Prefer asking for an **artifact** (a file at a path you name) over a screen pattern: a file's presence is unambiguous, survives scrollback, and is readable without the pane. A screen pattern is the fallback when you cannot dictate the worker's output contract.
-
----
+- `rk mux await <pane> [--until <states>] [--file <path>] [--timeout <dur>]` waits for state or file. `rk mux send --await` composes send and wait. A `gone` report exits `1`. See `rk skill mux` for reports and timeout behavior.
+- With only a screen pattern, capture at a fixed, unhurried interval for the chosen signal (for example the agent's summary line or a requested sentinel string).
+- A worker can invoke `rk notify` as its last act when the caller requests a notification. Follow `_cli-external.md` § Delegation and binary gate.
 
 ## Half B — CLI Dictionary
 
 ### Dictionary Discipline
 
-Each entry below carries only **stable invocation grammar** and **discovery recipes**:
+`gig clis show <cli>` owns argv, prompt mode, fills, and capabilities. Use `gig models <cli>` and the installed CLI's discovery surface when selecting a model. Use `gig preset` to pin a result or `--model` for a one-invocation choice. Record interactive quirks only after observing them.
 
-- **Grammar is stable** — whether a CLI's headless mode is a flag or a subcommand, whether it reads the prompt from stdin or an argument, what its structured-output flag is called. These change on major-version boundaries, not weekly.
-- **Model IDs are NOT recorded *here*.** Model catalogs rot in weeks, and this dictionary is read by an agent that may be reasoning about an uninstalled CLI. Instead each entry carries a *discovery recipe*: what to run against the **installed** binary to learn which models it accepts. Never assume a model ID from memory; run the recipe. *(gig ships per-role model fills in its CLI definitions — `gig clis show <name>` — but those are DATA refreshed at gig-release cadence and overridden by a preset, not knowledge an agent should carry. The recipe is still how you verify one.)*
-- **Quirks accrete from real encounters only.** An entry records an interactive quirk (first-run trust prompt, submit-key behavior) only once it has actually been hit and confirmed. Speculating about an uninstalled CLI's behavior is worse than silence — it reads as verified.
-
-- **Built-ins:** gig ships definitions for `claude`, `codex`, `agy`, and `kimi` (`gig clis`, `gig clis show <name>`), each with independent `start` (interactive), `run` (headless) and `can.native` capabilities; they resolve with no setup. Claude is native-capable; codex, agy, and kimi are non-native (pane + headless). fab's `dispatch.mode` chooses the starting rung of the descending `pane → native → headless` ladder.
-- **Exec contract** (the owner statement — point here, never restate): a CLI's `start` command MUST **exec its binary**, so the binary — not a wrapper shell — owns the pane's foreground; all four built-ins already do. The readiness gate requires exactly that takeover (a shell foreground reports `booting` and is typed into never), so a wrapper that keeps a shell in the foreground is **unsupported by design** and fails OBSERVABLY, never silently: every probe reports `booting` with the shell prompt in the snippet until the wiring's consecutive-booting allowance is spent and the run escalates. No time bound, no `spawn_cmd` comparison — the contract is the command's shape.
-- **Fill-consuming paths:** every gig-resolved launch — `gig start`/`gig run`, `fab dispatch`, `fab batch`, `fab pane open --cli` — gets gig's per-role fill for the resolved CLI, a real model for every role (kimi deliberately has none, so the CLI's own `default_model` applies).
-- **Freshness and overrides:** non-Claude fills are release-cadence, unvalidated data. Discover current IDs with each entry's recipe (`gig models <cli>` first); pin one with a `gig preset` or pass `--model` per invocation. A custom CLI is a gig definition (`~/.config/gig/clis/<name>.yaml`; `gig clis show <name>`), not a fab `clis:` block.
+**Exec contract** (the owner statement — point here, never restate): a CLI's `start` command MUST **exec its binary** so the CLI owns the pane foreground. A wrapper that leaves a shell in the foreground is unsupported. Readiness reports `booting` until the caller's allowance is spent and the run escalates.
 
 ### claude
 
-| Aspect | Value |
-|--------|-------|
-| Interactive | `claude` |
-| Headless | `claude -p` — reads the prompt from **stdin** |
-| Native capability | `can.native: true` — the Claude Agent-tool seam; independent of both command fields |
-| Structured output | `claude -p --output-format stream-json` |
-| Profile flags | `--model <id> --effort <level>` (the CLI accepts full IDs *and* short aliases) |
-| Session naming | `-n <name>` names the session (gig's built-in `start` names it for the directory it was called from) |
-| Model discovery | Start with `gig models claude` for aliases, configured `modelPicker` options, and the tool default. The installed CLI's own help is authoritative for accepted `--model` forms: `claude --help`. fab's own `model_alias` mapping (`opus`/`sonnet`/`haiku`/`fable`) is an Agent-tool adapter, not a claude-CLI constraint — see `_cli-fab-pane.md` § fab dispatch resolve |
-
-**Agent-state instrumentation.** Claude Code is one of the harnesses `rk agent setup` instruments (alongside Codex, Copilot, Gemini, and OpenCode); instrumentation is an environment property, not a CLI guarantee.
+- Invocation definition: `gig clis show claude`.
+- Model discovery: `gig models claude`, then `claude --help` for the installed CLI's accepted model forms. For Agent-tool aliases see `_cli-fab-pane.md` § fab dispatch resolve.
 
 ### codex
 
-| Aspect | Value |
-|--------|-------|
-| Interactive | `codex` (TUI) |
-| Headless | `codex exec` — a **subcommand**, not a flag; reads the prompt from **stdin** |
-| Structured output | `codex exec --json` |
-| Profile flags | `-m <id>` for the model; reasoning effort rides a config override: `-c model_reasoning_effort=<level>` |
-| MCP server mode | `codex mcp-server` — starts codex AS a stdio MCP server (distinct from `codex mcp`, which *manages* the external MCP servers codex itself connects to); see § Codex MCP Bridge below |
-| Model discovery | Start with `gig models codex` for the bounded `codex debug models` rows, per-model efforts and the `$CODEX_HOME` default. Capability-probe the installed binary with `codex --version`, then `codex --help` / `codex exec --help` for the `-m` flag's accepted values; the installed CLI also caches its live catalog at `~/.codex/models_cache.json` (per model: slug, priority, description, supported reasoning levels, visibility) — the verified source the shipped fills were read from. gig ships per-role codex fills (`session`, `worker`, `review`, `quick`) and validates none of them, so the recipe is how you verify one. Pin a discovered ID in a `gig preset` or pass `--model` per invocation |
-
-**Why independent CLI capabilities matter here.** `codex` (TUI) and `codex exec` (headless) are different invocations of the same binary, which is exactly why a gig CLI definition carries separate `start` and `run` commands; `can.native` records an Agent-tool seam when one exists. These fields say how a rung runs, never which dispatch mode to prefer.
+- Invocation definition: `gig clis show codex`. Its headless entry is the `codex exec` subcommand.
+- Model discovery: `gig models codex`, then `codex exec --help` for installed argument forms.
+- For a multi-turn stdio connection, see § Codex MCP Bridge (recipe).
 
 ### agy
 
-The Antigravity CLI. Verified against v1.1.11.
-
-| Aspect | Value |
-|--------|-------|
-| Interactive | `agy --dangerously-skip-permissions --model {model}` — gig's shipped `start` |
-| Headless | `agy -p "<prompt>"` — `-p` takes the prompt as an **ARGUMENT** and **ignores stdin** |
-| stdin delivery | gig defines a bare `run` argv with `prompt: flag:-p`. In the headless command, fab appends `-p "$(cat)"` inside its own shell wrap to pass the prompt as an argument |
-| Timeout | `--print-timeout <dur>` — the 5m default kills long stage workers, so the built-in `run` raises it to `120m` |
-| Profile flags | `--model <id>`. **No effort flag is used** — agy's model IDs *embed* the reasoning level as a suffix (`gemini-3.1-pro-high`), so a separate `--effort` would fight the suffix; the built-in grammar omits `{effort}` entirely |
-| Approvals | `--dangerously-skip-permissions` on both forms — unattended stage workers cannot answer approval prompts |
-| Model discovery | Start with `gig models agy`; `agy models` on the installed binary lists the accepted `--model` values (effort-suffixed families plus cross-vendor entries). gig ships sparse per-role agy fills and validates none, so the recipe is how you verify one. Pin a discovered ID in a `gig preset` or pass `--model` per invocation |
-
-**Template consequence.** Because the agy grammar carries no `{effort}` placeholder, gig drops the placeholder when its value is empty and substitutes the ones present: a resolved effort simply has nowhere to go and is not injected. That is the intended behavior — CLI grammar is the CLI's, and neither gig nor fab appends a flag the CLI does not have.
-
-**First-run trust wall.** agy ships both commands (`start` and `run`), so it is eligible for interactive sessions and pane-mode dispatch. A fresh workspace can park at agy's interactive trust prompt even under `--dangerously-skip-permissions`; treat that as an ordinary readiness-gate judgment round, answer it, then probe again before delivery. The answer is remembered for the exact workspace path. Operators may pre-seed that exact path in `trustedWorkspaces` in `~/.gemini/antigravity-cli/settings.json`; fab neither guesses paths nor writes the CLI's trust store. Backlog `[agik]` retains the live open → ready → deliver verification after the current agy quota resets; the command grammar and gate behavior are fixture-pinned meanwhile.
-
-**Skill discovery.** agy reads `<workspace>/.agents/skills/<skill>/SKILL.md` natively — which is why `fab sync` deploys **one** skill set to `.agents/skills/` and no `.agy/skills/` directory. One target per skill set is what makes duplicate-skill conflicts impossible.
+- Invocation definition: `gig clis show agy`. The `-p` headless flag requires a prompt argument and ignores stdin.
+- Model discovery: `gig models agy`; `agy models` on the installed binary lists accepted IDs.
+- A fresh workspace can show a trust prompt even if permission skipping was requested. Resolve it and re-probe before delivery. Trust is remembered for the exact path. A caller can pre-seed that path in `trustedWorkspaces` in `~/.gemini/antigravity-cli/settings.json`. Fab leaves the trust store to the CLI.
 
 ### kimi
 
-The kimi-code CLI (Moonshot's Kimi K3 agent). Verified against v0.34.0.
-
-| Aspect | Value |
-|--------|-------|
-| Interactive | `kimi --auto -m {model}` — gig's shipped `start` (`--auto` is the full-auto posture the headless form rejects; `--yolo` is the same idea and equally interactive-only) |
-| Headless | `kimi -p "<prompt>"` — `-p` takes the prompt as an **ARGUMENT** and ignores stdin. gig defines a bare `run` argv with `prompt: flag:-p`. In the headless command, fab appends `-p "$(cat)"` inside its own shell wrap |
-| Approvals | `-p` is **already** non-interactive and auto-approves tool calls. It **REJECTS** `--yolo`/`--auto` (`Cannot combine --prompt with --yolo`), so the built-in `run` carries no approval flag at all — the full-auto flag is meaningful only on an interactive invocation, which is why the built-in `start` is the one carrying `--auto` |
-| Profile flags | `-m <alias>` — note this is a **user-config model alias**, not a vendor catalog ID |
-| Fills | **gig ships NONE**, deliberately: the `-m` alias set differs per install (managed installs expose `kimi-code`/`k3`; custom providers differ), so a pinned value would break non-managed setups. The empty `{model}` drops `-m` entirely and kimi falls back to the user's configured `default_model` |
-| Model discovery | Start with `gig models kimi` for the aliases in `~/.kimi-code/config.toml`, their per-model efforts, and `default_model`. The installed CLI's own configuration / `kimi --help` remains authoritative for the aliases *that install* accepts — there is no portable catalog to quote. Pin one per role in a `gig preset` if you want role differentiation; otherwise every role inherits `default_model` |
-
-**Pane-capable.** kimi ships **both** commands (`start` and `run`), so it is eligible for interactive sessions and for pane-mode dispatch. Its lack of an interactive-initial-prompt flag (`-p` is non-interactive; upstream issue #2240 tracks the gap) does not matter: delivery moved off the launch command, and fab types the pointer into the running TUI itself. The two things that had to be established were probed live on 2026-08-10 against v0.34.0:
-
-- **First run**: kimi gates a fresh folder behind a `Trust this folder?` wall. That is an ordinary readiness-gate **judgment round** — the pane reads `parked`, one Enter clears it, and the answer is remembered per folder — so it needs no code and amortizes across every later pane worker in the same checkout.
-- **Input echo**: kimi draws **vertical side rules** down its input box, so a wrapped line arrives in a capture with `││` interleaved between the halves. `fab dispatch deliver`'s echo verification ignores box-drawing runes as well as whitespace, so the pointer verifies.
-
-**Caveat**: the trust wall is the one interactive step a first pane worker in a fresh worktree spends a judgment round on. Budget is 2 rounds, so it costs one and leaves one.
-
-**Skill discovery.** kimi reads the generic workspace `.agents/skills/` directory alongside its brand group, merged by priority — which is why `fab sync` deploys **one** skill set to `.agents/skills/` and no `.kimi/skills/` directory. One target per skill set is what makes duplicate-skill conflicts impossible.
+- Invocation definition: `gig clis show kimi`. The `-p` flag requires a prompt argument and ignores stdin. Pairing it with `--yolo` fails with `Cannot combine --prompt with --yolo`.
+- Model discovery: `gig models kimi`. The installed configuration and `kimi --help` determine the local aliases and default.
+- A fresh folder can park at `Trust this folder?`. Enter accepts this wall and the answer is remembered for that folder. Re-probe before delivery.
+- Wrapped echoes can interleave vertical box rules (`││`) in a capture. See `_cli-fab-pane.md` § fab pane → § deliver for verification.
 
 ### Codex MCP Bridge (recipe)
 
-For tool-mediated, multi-turn cross-CLI conversation (rather than one-shot output scraping), register the codex CLI as an **MCP server** inside a claude session. This is **session configuration, not fab machinery** — fab ships nothing for it.
+For a multi-turn conversation from a Claude session to Codex:
 
-Recipe:
-
-1. **Capability-probe the installed codex** for MCP-server support before relying on it: `codex --version`, then confirm `codex mcp-server` is present in `codex --help`. An older binary may not expose it. Do **not** reach for `codex mcp` — that subcommand *manages the external MCP servers codex connects to* (list/add/remove/login); `codex mcp-server` is the one that starts codex itself as a stdio MCP server.
-2. **Register `codex mcp-server` as an MCP server** in the claude session's MCP configuration (the harness's own MCP server config — a stdio server whose command is `codex mcp-server`).
-3. **Converse through the resulting tools** — the codex-side tools appear in the claude session's tool list, so a multi-turn exchange becomes ordinary tool use with full context retained on both sides, instead of piping temp files and reading back terminal scrollback.
-
-Prefer this over pane-driving whenever the goal is a *conversation* (asking codex about a diff, iterating on its answer). Prefer pane-driving (Half A) when the goal is a *long-running autonomous task* you want to watch and steer.
+1. Run `codex --version` and check for `codex mcp-server` in the installed `codex --help`.
+2. Configure the Claude session to use `codex mcp-server` as a stdio MCP server. Use `codex mcp` when managing servers that Codex itself connects to.
+3. Converse using the server's tools in Claude's tool list. Use § Half A for a long-running pane task that needs terminal observation and steering.
