@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,13 +33,14 @@ stage_metrics:
     apply: {started_at: "2026-12-04T07:34:42Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T07:40:57Z"}
     review: {started_at: "2026-12-04T07:40:57Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T07:44:03Z"}
     hydrate: {started_at: "2026-12-04T07:44:03Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T07:46:36Z"}
-    ship: {started_at: "2026-12-04T07:46:36Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-04T07:46:36Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T07:47:51Z"}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/732
 base_branch: main
 true_impact:
-    added: 366
-    deleted: 39
-    net: 327
+    added: 383
+    deleted: 42
+    net: 341
     excluding:
         added: 81
         deleted: 39
@@ -48,9 +49,9 @@ true_impact:
         added: 57
         deleted: 14
         net: 43
-    computed_at: "2026-12-04T07:46:36Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-04T07:47:51Z"
+    computed_at_stage: ship
 summary: Target fab pane open splits at the invoking tmux pane using $TMUX_PANE
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T07:46:36Z
+last_updated: 2026-12-04T07:47:51Z
