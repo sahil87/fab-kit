@@ -88,40 +88,44 @@ Every other `src/kit/skills/` reference that names `_generation.md` as the home 
 ### Phase 2: Specs and memory sweep
 
 - [x] T007 Update `docs/specs/skills.md` (helper mapping, `_generation`/`_intake` skeletons, fab-continue, fab-adopt, fab-incognito) and sweep `glossary.md`, `architecture.md`, `harness-adapters.md`, `stage-models.md` <!-- R7 -->
-- [x] T008 Update memory: `_shared/context-loading.md`, `pipeline/planning-skills.md`, `pipeline/execution-skills.md`, `memory-docs/templates.md`, `distribution/kit-architecture.md` <!-- R7 -->
+- [x] T008 Update memory: `_shared/context-loading.md`, `pipeline/planning-skills.md`, `pipeline/execution-skills.md`, `memory-docs/templates.md`, `distribution/kit-architecture.md` <!-- R7 --> <!-- rework: planning-skills.md:77 parenthetical still sends Create-Intake Step 5 mechanics to _generation.md -->
 
 ## Acceptance
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `_intake.md` contains the Intake Generation Procedure verbatim, listed in Contents; Step 5 points in-file
-- [ ] A-002 R2: `_generation.md` contains only the Plan Generation Procedure, with description/table/Contents matching
-- [ ] A-003 R3: `fab-adopt.md` contains both diff procedures verbatim and its pointers are in-file
-- [ ] A-004 R4: fab-new/fab-draft declare `[_srad, _intake]`; fab-adopt drops `_generation`; allow-list unchanged at 10
-- [ ] A-005 R5: fab-continue regenerates intake via `_intake` and generates plans via `_generation`
-- [ ] A-006 R6: no `src/kit` reference attributes intake generation or diff procedures to `_generation.md`
-- [ ] A-007 R7: specs and memory state the new ownership
+- [x] A-001 R1: `_intake.md` contains the Intake Generation Procedure verbatim, listed in Contents; Step 5 points in-file
+- [x] A-002 R2: `_generation.md` contains only the Plan Generation Procedure, with description/table/Contents matching
+- [x] A-003 R3: `fab-adopt.md` contains both diff procedures verbatim and its pointers are in-file
+- [x] A-004 R4: fab-new/fab-draft declare `[_srad, _intake]`; fab-adopt drops `_generation`; allow-list unchanged at 10
+- [x] A-005 R5: fab-continue regenerates intake via `_intake` and generates plans via `_generation`
+- [x] A-006 R6: no `src/kit` reference attributes intake generation or diff procedures to `_generation.md`
+- [x] A-007 R7: specs and memory state the new ownership
 
 ### Behavioral Correctness
 
-- [ ] A-008 R1: procedure text is byte-identical apart from heading level and pointer retargets (no behaviour change)
+- [x] A-008 R1: procedure text is byte-identical apart from heading level and pointer retargets (no behaviour change)
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R4: every consumer of a moved procedure still loads it (fab-new, fab-draft, fab-proceed subagent, fab-continue intake regeneration, fab-adopt)
+- [x] A-009 R4: every consumer of a moved procedure still loads it (fab-new, fab-draft, fab-proceed subagent, fab-continue intake regeneration, fab-adopt)
 
 ### Code Quality
 
-- [ ] A-010 Pattern consistency: new sections follow the surrounding files' heading and Contents conventions
-- [ ] A-011 No unnecessary duplication: each procedure has exactly one owner; all other mentions point at it
-- [ ] A-012 Deployed content cites no fab-kit-only path (`src/go/*`, `docs/memory/*`, `docs/specs/*`, `docs/site/*`)
-- [ ] A-013 Canonical source only: no edits under `.agents/skills/` or `.claude/skills/`
+- [x] A-010 Pattern consistency: new sections follow the surrounding files' heading and Contents conventions
+- [x] A-011 No unnecessary duplication: each procedure has exactly one owner; all other mentions point at it
+- [x] A-012 Deployed content cites no fab-kit-only path (`src/go/*`, `docs/memory/*`, `docs/specs/*`, `docs/site/*`)
+- [x] A-013 Canonical source only: no edits under `.agents/skills/` or `.claude/skills/`
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None. Each procedure has one definition and a current caller.
 
 ## Assumptions
 
