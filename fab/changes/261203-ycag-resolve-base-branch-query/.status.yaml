@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-03T16:27:08Z", driver: fab-new, iterations: 1, completed_at: "2026-12-03T16:32:31Z"}
     apply: {started_at: "2026-12-04T03:51:01Z", driver: fab-fff, iterations: 5, completed_at: "2026-12-04T03:51:47Z"}
     review: {started_at: "2026-12-04T03:51:47Z", driver: fab-fff, iterations: 5, completed_at: "2026-12-04T03:56:01Z"}
-    hydrate: {started_at: "2026-12-04T03:56:01Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-04T03:56:01Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T04:02:54Z"}
+    ship: {started_at: "2026-12-04T04:02:54Z", driver: fab-fff, iterations: 1}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 900
-    deleted: 117
-    net: 783
+    added: 1228
+    deleted: 134
+    net: 1094
     excluding:
-        added: 291
-        deleted: 97
-        net: 194
+        added: 478
+        deleted: 112
+        net: 366
     tests:
-        added: 159
+        added: 300
         deleted: 24
-        net: 135
-    computed_at: "2026-12-04T03:51:47Z"
-    computed_at_stage: apply
+        net: 276
+    computed_at: "2026-12-04T04:02:54Z"
+    computed_at_stage: hydrate
+summary: Centralized base and default branch resolution in fab resolve, pinned diff bases to verified remote commits, and kept review active for retry when the worker cannot run the review.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T03:56:01Z
+last_updated: 2026-12-04T04:02:54Z
