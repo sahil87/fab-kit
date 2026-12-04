@@ -67,7 +67,7 @@ fab dispatch resolve apply -o yaml   # the stage's gig role, gig's answer under 
 fab pane open --cli <name> [--role <role>] [-c <dir>]
 ```
 
-It asks gig for `--role` with the CLI pinned (`gig who <role> --cli <name>`) and spawns gig's quoted `start` command in a plain split of your window inside tmux (an unnamed new window otherwise), prints the new pane id, and writes no dispatch state. The prompt goes in afterwards, verified: loop `fab pane ready %N` until it reports `ready` — answering any wall the non-`ready` report's snippet shows between probes — then `fab pane deliver %N --text "<prompt>"`. This 3-command flow is also the **CLI-probe recipe** (a pre-ship probe, a first-run wall discovery — the rpsr/ki9v flow): open, probe, answer walls, deliver a probe prompt, and record what the walls turned out to be.
+It asks gig for `--role` with the CLI pinned (`gig who <role> --cli <name>`) and spawns gig's quoted `start` command in a plain split of the invoking pane (`split-window -t $TMUX_PANE`) when `$TMUX_PANE` is set and `--server` is omitted. In other cases it opens an unnamed new window. It prints the new pane id and writes no dispatch state. The prompt goes in afterwards, verified: loop `fab pane ready %N` until it reports `ready` — answering any wall the non-`ready` report's snippet shows between probes — then `fab pane deliver %N --text "<prompt>"`. This 3-command flow is also the **CLI-probe recipe** (a pre-ship probe, a first-run wall discovery — the rpsr/ki9v flow): open, probe, answer walls, deliver a probe prompt, and record what the walls turned out to be.
 
 The raw form — for when the prompt should ride the spawn itself:
 

@@ -221,6 +221,9 @@ func TestPaneOpen_SpawnShapes(t *testing.T) {
 		if strings.Contains(spawn, " -n ") {
 			t.Errorf("spawn = %q, want NO window name (titling is dispatch's convention)", spawn)
 		}
+		if strings.Contains(spawn, " -t ") {
+			t.Errorf("spawn = %q, want an untargeted window", spawn)
+		}
 		if _, err := os.Stat(filepath.Join(dir, ".fab-dispatch")); !os.IsNotExist(err) {
 			t.Errorf("fab pane open must write no .fab-dispatch state")
 		}
@@ -241,11 +244,11 @@ func TestPaneOpen_SpawnShapes(t *testing.T) {
 		}
 		calls := readLog(t, argLog)
 		spawn := calls[len(calls)-1]
-		if !strings.HasPrefix(spawn, "split-window ") {
-			t.Errorf("spawn = %q, want a plain split of the current window", spawn)
+		if !strings.HasPrefix(spawn, "split-window ") || !strings.Contains(spawn, " -t %7 ") {
+			t.Errorf("spawn = %q, want a split targeting pane %%7", spawn)
 		}
-		if strings.Contains(spawn, " -t ") || strings.Contains(spawn, " -l ") {
-			t.Errorf("spawn = %q, want no target/size (placement is dispatch policy)", spawn)
+		if strings.Contains(spawn, " -l ") {
+			t.Errorf("spawn = %q, want tmux's default split size", spawn)
 		}
 	})
 
@@ -266,6 +269,9 @@ func TestPaneOpen_SpawnShapes(t *testing.T) {
 		spawn := calls[len(calls)-1]
 		if !strings.HasPrefix(spawn, "-L work new-window ") {
 			t.Errorf("spawn = %q, want a socket-scoped unnamed window even from inside tmux", spawn)
+		}
+		if strings.Contains(spawn, " -t ") {
+			t.Errorf("spawn = %q, want an untargeted window with --server", spawn)
 		}
 	})
 }

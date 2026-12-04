@@ -6,6 +6,7 @@
 - **Update** [dispatch](/runtime/dispatch.md) — Continue review workers across rework, defer their pane reaps, guard fresh launches, and use the current worktree for review and adoption. (2izi)
 - **Update** [dispatch](/runtime/dispatch.md) — hydrate-in-apply-worker (czgr)
 - **Update** [dispatch](/runtime/dispatch.md) — skill-correctness-drift-fixes (hq51)
+- **Update** [pane-commands](/runtime/pane-commands.md) — Target fab pane open splits at the invoking tmux pane using $TMUX_PANE (vp94)
 
 ## 2026-12-02
 - **Update** [agent-primitives](/runtime/agent-primitives.md) — Agent resolution and launch are gig-backed: stage→gig-role map and aliases, Claude fallback, inert legacy agent keys, gig argv composition for pane/headless/batch, presets/models passthrough; F2 follow-ups recorded (6lnw)

@@ -2,6 +2,7 @@ package pane
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -173,19 +174,17 @@ func TestPointerPromptNamesThePromptFile(t *testing.T) {
 	}
 }
 
-// TestPlainPaneArgs pins the CLI-generic spawn's argv shapes: a plain
-// split carries no target, size, or title (placement is dispatch policy, and
-// tmux resolves the current pane from the invoking client), and the window
-// fallback is UNNAMED. Both print the pane id so no follow-up lookup can race
-// a fast-exiting command.
+// TestPlainPaneArgs pins the CLI-generic spawn's argv shapes: a split targets
+// the invoking pane and uses tmux's default size and direction. An empty
+// target opens an unnamed window. Both shapes print the pane ID.
 func TestPlainPaneArgs(t *testing.T) {
-	split := plainPaneArgs(true, "/repo", "kimi --agent")
-	wantSplit := []string{"split-window", "-P", "-F", "#{pane_id}", "-c", "/repo", "kimi --agent"}
+	split := plainPaneArgs("%7", "/repo", "kimi --agent")
+	wantSplit := []string{"split-window", "-t", "%7", "-P", "-F", "#{pane_id}", "-c", "/repo", "kimi --agent"}
 	if !reflect.DeepEqual(split, wantSplit) {
 		t.Errorf("split argv = %q, want %q", split, wantSplit)
 	}
 
-	window := plainPaneArgs(false, "/repo", "kimi --agent")
+	window := plainPaneArgs("", "/repo", "kimi --agent")
 	wantWindow := []string{"new-window", "-P", "-F", "#{pane_id}", "-c", "/repo", "kimi --agent"}
 	if !reflect.DeepEqual(window, wantWindow) {
 		t.Errorf("window argv = %q, want %q", window, wantWindow)
@@ -194,6 +193,44 @@ func TestPlainPaneArgs(t *testing.T) {
 		if arg == "-n" {
 			t.Errorf("the window fallback must be unnamed, got %q", window)
 		}
+	}
+}
+
+func TestOpenPlainPaneTargetsInvokingWindow(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not available")
+	}
+
+	const server = "fabtest"
+	t.Setenv("TMUX_TMPDIR", tmuxSocketDir(t, server))
+	tmux := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("tmux", append([]string{"-L", server}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("tmux %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+
+	invoker := tmux("-f", "/dev/null", "new-session", "-d", "-s", "s", "-x", "80", "-y", "24",
+		"-P", "-F", "#{pane_id}", "sh")
+	t.Cleanup(func() { _ = exec.Command("tmux", "-L", server, "kill-server").Run() })
+	invokingWindow := tmux("display-message", "-p", "-t", invoker, "#{window_id}")
+	viewedWindow := tmux("new-window", "-t", "s:", "-P", "-F", "#{window_id}", "sh")
+	currentWindow := tmux("display-message", "-p", "-t", "s:", "#{window_id}")
+	if currentWindow != viewedWindow || currentWindow == invokingWindow {
+		t.Fatalf("current window = %q, want second window %q (invoking window = %q)", currentWindow, viewedWindow, invokingWindow)
+	}
+
+	opened, err := OpenPlainPane(server, invoker, t.TempDir(), "sh")
+	if err != nil {
+		t.Fatalf("OpenPlainPane: %v", err)
+	}
+	if got := tmux("display-message", "-p", "-t", opened, "#{window_id}"); got != invokingWindow {
+		t.Errorf("new pane window = %q, want invoking window %q", got, invokingWindow)
+	}
+	if panes := tmux("list-panes", "-t", viewedWindow, "-F", "#{pane_id}"); len(strings.Fields(panes)) != 1 {
+		t.Errorf("viewed window %q has panes %q, want one pane", viewedWindow, panes)
 	}
 }
 
@@ -212,8 +249,8 @@ func TestPaneCreatorsNeverShellWrap(t *testing.T) {
 	}
 	for name, args := range map[string][]string{
 		"splitArgs":    splitArgs(SplitPlacement{Direction: SplitRight, Target: "%1"}, "/repo", cmd),
-		"plain split":  plainPaneArgs(true, "/repo", cmd),
-		"plain window": plainPaneArgs(false, "/repo", cmd),
+		"plain split":  plainPaneArgs("%7", "/repo", cmd),
+		"plain window": plainPaneArgs("", "/repo", cmd),
 	} {
 		last := args[len(args)-1]
 		if strings.Contains(last, fallback) || strings.Contains(last, `$SHELL`) {
