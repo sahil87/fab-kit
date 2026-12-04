@@ -70,7 +70,8 @@ Skill reads _preamble.md
 ├─ Subagent Dispatch
 │  ├─ Dispatch pattern + Standard Subagent Context
 │  ├─ Per-stage model resolution: fab dispatch resolve <stage> -o yaml → branch on dispatch: key presence (absent ⇒ native Agent / present ⇒ fab dispatch CLI adapter)
-│  ├─ Worker continuation (apply rework only): native SendMessage / pane deliver / else fresh
+│  ├─ Worker continuation (auto-rework: apply in full lane, review in both): native SendMessage / pane deliver / else fresh
+│  ├─ Existing-record check and stage-progress recheck before any fresh stage launch on either branch (_preamble.md § CLI-Adapter Dispatch)
 │  ├─ CLI-adapter dispatch: fab dispatch start → wait; pane open → ready gate → deliver; stage-aware reap
 │  └─ Dispatch-prompt obligations (all adapters): {stage}-result.yaml, context files, terminal fab status refresh, no status TRANSITIONs
 ├─ SRAD Autonomy Framework (pointer → _srad.md)
@@ -112,9 +113,9 @@ Driver (fab-ff / fab-fff) reads _pipeline.md with {driver}/{terminal} bound
 │  ├─ LIGHT: tasks executed inline (no dispatch, no YAML stage resolution, session model)
 │  ├─ FULL: apply worker dispatched with plan pre-existing (task execution only) via fab dispatch resolve apply -o yaml (dispatch: absent ⇒ native Agent / present ⇒ CLI adapter)
 │  └─ fab status finish intake/apply → PR Boundary: apply-exit open (commit → rebase + lease-push → gh pr create --draft → fab pr-sync; progress.ship untouched)
-├─ Step 2 Review → subagent /fab-continue Review (_review.md) — ALWAYS a fresh dispatched worker, both lanes
+├─ Step 2 Review → subagent /fab-continue Review (_review.md) — initial dispatch in both lanes
 │  ├─ Pass: finish review → PR Boundary: commit + plain push (no rebase) + fab pr-sync → Step 3
-│  └─ Fail: auto-rework loop ≤{max_cycles} (light: rework inline; full: resume apply worker when reachable; fresh review each cycle) — rework cycles never push; exhaustion: fab status fail review → STOP
+│  └─ Fail: auto-rework loop ≤{max_cycles} (light: rework inline; full: resume apply worker when reachable; both lanes: continue review when reachable) — rework cycles never push; exhaustion: fab status fail review → STOP
 ├─ Step 3 Hydrate — LIGHT: inline / FULL: subagent /fab-continue Hydrate → fab status finish hydrate → PR Boundary: commit + docs-index refresh + plain push + fab pr-sync
 └─ {terminal} = hydrate → complete (an OPEN draft PR remains for a later /git-pr to finalize) / ship → driver Steps 3.5–4 (3.5 link Linear issue — optional, inline in BOTH lanes / 4 ship — /git-pr finalizes the open PR) → `Pipeline complete.` (review-pr is entered only manually)
 ```
@@ -125,7 +126,10 @@ Driver (fab-ff / fab-fff) reads _pipeline.md with {driver}/{terminal} bound
 Review worker reads _review.md at entry, runs the whole review inline
 ├─ Mode: full (default) / diff-only (holistic diff only)
 ├─ Preconditions [full]: plan.md tasks all [x], acceptance present
-├─ Context: fab resolve --base-branch <change> → merge-base → full diff; full repo access and, in full mode, plan.md + touched sources + memory
+├─ Context: fab resolve --base-branch <change> → merge-base → merge-base-to-worktree diff; full repo access
+│  ├─ Untracked: inspect in-area files (symlinks as link text) and report outside paths per _review.md § Review Agent Dispatch
+│  ├─ Full: also plan.md + touched sources + memory
+│  └─ Diff-only: exclude untracked files in the change’s own fab/changes/{name}/ folder
 ├─ Plan conformance [full]: acceptance items → run affected tests → spot-check requirements → memory drift → code quality → parsimony pass → deletion-candidate prompt
 ├─ Holistic-diff focus [both]: contract violations, pattern inconsistencies, missing cross-references, regressions, structural issues
 └─ Verdict: one three-tier list (must/should/nice); any must-fix → fail, else pass
@@ -508,7 +512,7 @@ User invokes /fab-continue [change-name] [stage]
 │  APPLY (dispatched): no plan.md → Write plan.md; per unchecked task: Edit/Write sources → Bash: tests → check off plan.md → finish apply
 │  REVIEW (dispatched; worker reads _review.md, runs review inline): read diff/plan/source/memory → tests → unified findings
 │    pass → finish review + set-acceptance / fail → fail review + reset apply (rework options)
-│  HYDRATE (dispatched): Write/Edit docs/memory/** → set-summary → fab docs-index docs/memory → finish hydrate
+│  HYDRATE: take any deferred pane reaps due per _preamble.md § CLI-Adapter Dispatch step 3 → dispatch hydrate (Write/Edit docs/memory/** → set-summary → fab docs-index docs/memory) → finish hydrate
 │  SHIP: delegate to /git-pr <change>
 │  REVIEW-PR: delegate to /git-pr-review <change> (the manual dispatch path)
 └─ Output: summary + Next: line
@@ -530,7 +534,7 @@ Procedure. `fab-ff.md` binds only the `fab-ff`/`hydrate` driver delta.
 
 **Context**: config, constitution, `intake.md`, target memory file(s) from `docs/memory/` (loaded once for the apply → hydrate run)
 
-**Flow**: `plan.md` co-generated inline at apply entry (both lanes) → one-time lane fork on task count (≤ 5 → light: task execution + hydrate inline; > 5 → full: dispatched workers) → review (fresh dispatched worker in both lanes) → hydrate
+**Flow**: `plan.md` co-generated inline at apply entry (both lanes) → one-time lane fork on task count (≤ 5 → light: task execution + hydrate inline; > 5 → full: dispatched workers) → review (dispatched in both lanes, continued across rework when reachable) → hydrate
 
 **When to use**:
 - Small, well-understood changes
@@ -546,9 +550,9 @@ Procedure. `fab-ff.md` binds only the `fab-ff`/`hydrate` driver delta.
 **Behavior**:
 1. Check the intake gate (confidence >= 3.0, flat). Abort if below threshold. Skip if `--force`.
 2. **Apply entry** — co-generate `plan.md` (## Requirements from `intake.md` + ## Tasks + ## Acceptance) INLINE in the sequencer's context (both lanes; an obviously-large intake scope MAY instead dispatch apply-with-co-gen), then fork once on task count: ≤ 5 → light lane (task execution runs inline — no dispatch and no YAML stage resolution), > 5 → full lane (a single apply subagent receives the finished plan via the plan-exists seam and executes unchecked tasks under `## Tasks` in dependency order, running tests after each). Under-specified requirements are resolved inline as graded SRAD assumptions in `plan.md` — no clarify step.
-3. **Review** — dispatch to a single sub-agent (fresh context, in BOTH lanes). The sub-agent returns prioritized findings (must-fix / should-fix / nice-to-have); it inspects items under `plan.md` `## Acceptance` against `## Requirements` and judges the diff on its own merits
+3. **Review** — dispatch the first review to a single sub-agent in both lanes. The sub-agent returns prioritized findings (must-fix / should-fix / nice-to-have); it inspects items under `plan.md` `## Acceptance` against `## Requirements` and judges the diff on its own merits
 4. **On pass** — advance to hydrate
-5. **On fail** — auto-rework loop (up to `{max_cycles}` cycles, default 3): triage findings by priority, autonomously select rework path (fix code, revise plan, revise requirements), re-apply (light lane: inline; full lane — resume-first: continue the named `apply-{id}` worker on the native arm when reachable, else dispatch fresh), spawn fresh sub-agent for re-review. Escalation after 2 consecutive fix-code attempts. Stop after `{max_cycles}` failed cycles with summary.
+5. **On fail** — auto-rework loop (up to `{max_cycles}` cycles, default 3): triage findings by priority, autonomously select rework path (fix code, revise plan, revise requirements), re-apply (light lane: inline; full lane — resume-first: continue the named `apply-{id}` worker on the native arm when reachable, else dispatch fresh). Continue the reviewer in both lanes for the full re-review. A fresh fallback keeps the review target and mode. Escalation after 2 consecutive fix-code attempts. Stop after `{max_cycles}` failed cycles with summary.
 6. Hydrate into `docs/memory/` (inline in the light lane, dispatched in the full lane)
 7. **PR Boundary Procedure** (owned by `_pipeline.md`): the draft PR opens at apply exit (commit → rebase with pre-fetch lease-push → `gh pr create --draft` → `fab pr-sync`); the review-pass and hydrate boundaries commit + plain-push (no rebase) + `fab pr-sync`; the hydrate boundary also refreshes the memory indexes (`fab docs-index docs/memory`, separate commit). Rework cycles never push — one push lands when review passes.
 
@@ -596,7 +600,7 @@ User invokes /fab-ff [change-name] [--force]
 1. **Intake gate** (skip if `--force`): Check confidence >= 3.0 (flat). Abort if below threshold.
 2. **Resumability**: Check `progress` map — skip any stage already marked `done` or `skipped`. Re-invoking after interruption picks up from the first incomplete stage.
 3. **Step 1 — Implementation**: Co-generate `plan.md` (## Requirements from `intake.md` + ## Tasks + ## Acceptance) INLINE in the sequencer's context (both lanes; an obviously-large intake scope MAY instead dispatch apply-with-co-gen), then fork once on task count: ≤ 5 → light lane (tasks executed inline), > 5 → full lane (one apply subagent, plan pre-existing, executes unchecked tasks under `## Tasks` in dependency order, running tests after each). Under-specified requirements are resolved inline as graded SRAD assumptions — no clarify step.
-4. **Step 2 — Review**: Dispatch to review sub-agent (fresh context, prioritized findings — dispatched in BOTH lanes). On failure, triage findings by priority and autonomously select rework path (fix code, revise plan, revise requirements), then re-apply (light lane: inline; full lane — resume-first: continue the named `apply-{id}` worker on the native arm when reachable, else dispatch fresh). Re-review via fresh sub-agent. Retry up to `{max_cycles}` cycles (default 3; escalation after 2 consecutive fix-code). Bail with summary after `{max_cycles}` failed cycles.
+4. **Step 2 — Review**: Dispatch the first review to a sub-agent in both lanes for prioritized findings. On failure, triage findings by priority and autonomously select rework path (fix code, revise plan, revise requirements), then re-apply (light lane: inline; full lane — resume-first: continue the named `apply-{id}` worker on the native arm when reachable, else dispatch fresh). Continue the reviewer in both lanes for the full re-review. A fresh fallback keeps the review target and mode. Retry up to `{max_cycles}` cycles (default 3; escalation after 2 consecutive fix-code). Bail with summary after `{max_cycles}` failed cycles.
 5. **Step 3 — Hydrate**: Hydrate into memory (inline in the light lane, dispatched in the full lane).
 6. **Step 3.5 — Link Linear Issue (optional)**: Run the `/fab-issue` behavior inline in BOTH lanes (no dispatch and no YAML stage resolution) — its gate chain skips gracefully (an unconfigured project sees zero behavior change), the promptless deferral applies, and a skip never blocks ship.
 7. **Step 4 — Ship**: Run `/git-pr` to commit, push, and create or finalize the PR (dispatched in the full lane, inline in the light lane) — the terminal step; reports `Pipeline complete.` after ship.
@@ -678,15 +682,15 @@ User invokes /fab-proceed
 
 **Purpose**: Bring a **completed-but-off-pipeline** change into the Fab pipeline (scenario B — a feature branch authored without fab, with an **OPEN** or **not-yet-created** PR). It is the *real* pipeline entered late, with **apply** marked `skipped` (the only stage that cannot meaningfully re-run when the code already exists); intake/review/hydrate/ship all genuinely run. A **MERGED** PR (scenario A — retroactive backfill) is out of scope and STOPs at Step 0. A thin sequencing skill on the `/fab-proceed`/`/fab-ff` pattern — `helpers: [_srad, _generation, _review, _pipeline]`.
 
-**Prerequisite**: An active branch (not detached HEAD, not the default branch) with a non-empty diff against the base-branch merge-base (PR `baseRefName` when a PR exists, else the default branch), and no fab change already mapping to that branch.
+**Prerequisite**: An active branch (not detached HEAD, not the default branch) with a non-empty changed-file list against the base-branch merge base (PR `baseRefName` when a PR exists, else the default branch), and no fab change already mapping to that branch.
 
-**Context**: config, constitution; the branch diff (`git diff {base}...HEAD`) and PR body — read once in the one main-session generation pass.
+**Context**: config, constitution; the merge-base-to-worktree diff, changed-file list including in-area untracked files, and PR body — read once in the one main-session generation pass.
 
 **Behavior**:
-1. **Step 0 — Guards & diff base**. Get the repository default using `fab resolve --default-branch`. Reuse `/git-pr`'s guards for detached HEAD, the default branch, a MERGED PR, or a branch that already maps to a change. `OPEN` and `none` PR states proceed. Use the open PR's `baseRefName` when its ref resolves, otherwise use the repository default. Compute the merge-base, capture the diff, and STOP if it is empty.
+1. **Step 0 — Guards & diff base**. Get the repository default using `fab resolve --default-branch`. Reuse `/git-pr`'s guards for detached HEAD, the default branch, a MERGED PR, or a branch that already maps to a change. `OPEN` and `none` PR states proceed. Use the open PR's `baseRefName` when its ref resolves, otherwise use the repository default. Compute the merge-base and capture the worktree diff and changed-file list per `_review.md` § Review Agent Dispatch, including its untracked symlink rule. Apply `git-pr.md` Step 3a's expected-area guard before reading untracked files or creating the change, per `fab-adopt.md` Step 0. STOP if the changed-file list is empty.
 2. **Steps 1+2 — one main-session generation pass** (same agent, not dispatched): `fab change new --slug {slug}` + activate (branch exists — `/fab-new` Step 11 row 1/2) + record the Step 0 base via `fab status set-base-branch {name} {base_branch}`; reconstruct `intake.md` via the **Intake-from-Diff Procedure** (`_generation.md`); **human-confirmation checkpoint** (confirm/correct the reconstructed intent — the late deliberation the bypass skipped) → `fab status advance/finish {name} intake`; write a deliberately MINIMAL `plan.md` via the **Plan-from-Diff Procedure**.
 3. **Step 2 (state)**: `fab status skip {name} apply` (cascades downstream → skipped) then `fab status reset {name} review fab-adopt` (skipped → active, downstream → pending) — yields `apply=skipped, review=active`, **no Go change**; record the fact via `fab status set-summary`.
-4. **Step 3 — Review** (dispatched, `mode: diff-only` — the `_review.md` parameter): the sequencer owns the verdict (pass incl. zero-findings best-effort → `finish review`; fail → auto-rework per `_pipeline.md` budget when autonomous, hand findings back when interactive).
+4. **Step 3 — Review** (dispatched, `mode: diff-only` — the `_review.md` parameter, also used by a replacement reviewer): the sequencer owns the verdict (pass incl. zero-findings best-effort → `finish review`; fail → auto-rework per `_pipeline.md` budget when autonomous, hand findings back when interactive).
 5. **Step 4 — Hydrate** (dispatched, verbatim per `_pipeline.md` Step 3): the permanent-loss recovery — `docs/memory/` finally reflects what shipped → `finish hydrate`.
 6. **Step 5 — Ship**: `/git-pr {name}` syncs `## Meta` on the OPEN PR (its Step 3d, delegated to `fab pr-sync` — marker splice, no-op when current) or creates the PR fresh when `none`, then `finish ship`.
 7. **Step 6 — Land at ship done**: print the honest-state summary and `Next: /git-pr-review`.
@@ -702,7 +706,7 @@ User invokes /fab-proceed
 
 ```text
 User invokes /fab-adopt [<slug>]
-├─ Guards (STOP before any mutation): detached/default branch, MERGED PR, already in pipeline, or empty diff vs base
+├─ Guards (STOP before any mutation): detached/default branch, MERGED PR, already in pipeline, out-of-area untracked files, or empty changed-file list
 ├─ Intake (one main-session pass): fab change new + activate; reconstruct intake.md from the diff; human confirmation; write MINIMAL all-[x] plan.md
 ├─ Bash: fab status skip apply / reset review / set-summary
 ├─ Review (dispatched, mode: diff-only): pass → finish review / fail → auto-rework or hand back

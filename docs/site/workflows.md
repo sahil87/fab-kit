@@ -63,7 +63,7 @@ and resume later by re-running the same command; all pipeline skills are idempot
 
 ### The apply ⇄ review loop
 
-Review runs as a **sub-agent in a fresh context** and returns prioritized findings (must-fix,
+Review runs in a **sub-agent separate from the apply author** and returns prioritized findings (must-fix,
 should-fix, nice-to-have). The applying agent triages them and loops back to the right stage:
 
 | Review finds | Priority | Loops back to | What happens |
@@ -77,8 +77,8 @@ should-fix, nice-to-have). The applying agent triages them and loops back to the
 ## Fast-forwarding: ff vs fff vs proceed
 
 When you do not want to step through stages by hand, the fast-forward commands chain them together
-behind the single intake confidence gate, auto-looping between apply and review (each re-review
-spawns a fresh sub-agent, up to 3 cycles) before escalating to you:
+behind the single intake confidence gate and run up to 3 rework cycles before escalating to you.
+Each re-review continues the separate review sub-agent when reachable.
 
 | Command | Covers | Use when |
 |---------|--------|----------|

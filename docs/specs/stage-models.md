@@ -49,9 +49,9 @@ names (`default`, `operator`, `doing`, `fast`) and `hydrate` *as a role* are gon
 stage (→ `worker`), and anything that is neither a stage nor a shipped role is a usage error.
 
 Review runs on its own `review` role so the author (`worker`) and the critic can differ; gig's
-shipped presets give them different models where the user chooses so. The author/critic separation
-that actually does the work is the fresh context and adversarial framing of the single review
-sub-agent, not model diversity — a different model is a cost choice, not a review-quality mechanism.
+shipped presets give them different models where the user chooses so. The single review sub-agent
+works in a context separate from the apply author and judges the diff on its own merits. A different
+model is a cost choice.
 
 ---
 
@@ -261,11 +261,11 @@ project that sees elevated rework pins `worker` to the stronger model in a gig p
 
 ## Foreground limitation (advisory only)
 
-A sub-agent's model is set at dispatch time by the sequencer. Post-intake stages have no
-foreground path: apply/review/hydrate always dispatch a sub-agent (260613-fgxx), and plain
-`/fab-continue` is a one-stage sequencer that resolves `fab dispatch resolve <stage> -o yaml` and
-dispatches the stage's block exactly as a driver does. Intake is pre-boundary: it runs in the main
-session and resolves no role. The residual advisory-only case is narrow: a stage skill genuinely run
+A sub-agent's model is set at dispatch time by the sequencer. Plain `/fab-continue` resolves
+`fab dispatch resolve <stage> -o yaml` and dispatches the post-intake stage's block. The pipeline
+drivers run light-lane apply and hydrate inline, and `/fab-fff` also runs light-lane ship inline.
+Review runs in a worker in both lanes. A continued reviewer keeps its dispatch profile. Intake
+runs in the main session and resolves no role. The advisory-only case is a stage skill genuinely run
 with **no dispatch at all** — fab cannot switch the session model mid-run, so the configured
 profile is advisory: the skill MAY note "this stage is configured for X; you're on Y" but MUST NOT
 attempt to switch models. The lone residual ask is a first-class per-sub-agent `effort` parameter

@@ -154,10 +154,9 @@ metadata:
 > Procedure run in **one main-session pass** by the same agent reading the diff once (no dispatched
 > sub-agent, no re-read between the two artifacts — a context boundary would only invite drift).
 
-**Inputs** (resolved by `/fab-adopt` Step 0, passed into this procedure): the diff against the
-base-branch merge-base (`git diff {base}...HEAD`), the changed file list
-(`git diff --name-only {base}...HEAD`), and the PR body / title when a PR exists (else the branch
-name).
+**Inputs** (resolved by `/fab-adopt` Step 0, passed into this procedure): the diff from the
+base-branch merge base to the current worktree, the changed-file list including untracked files
+and their contents, and the PR body / title when a PR exists (else the branch name).
 
 1. Read the template from `$(fab kit-path)/templates/intake.md` and fill the metadata fields
    (`{CHANGE_NAME}`, `{YYMMDD-XXXX-slug}`, `{DATE}`) as in the Intake Generation Procedure.

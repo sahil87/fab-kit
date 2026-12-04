@@ -74,10 +74,16 @@ gh pr view --json number,state,url,baseRefName 2>/dev/null || echo "NO_PR"
      printf 'Cannot compute a merge base with refs/remotes/origin/%s.\n' "$base_branch" >&2
      exit 1
    }
-   git diff "$base"...HEAD            # the adopted diff
-   git diff --name-only "$base"...HEAD # the changed file list
    ```
-   If the diff is **empty** (no changed files) → STOP: `No diff against {base_branch} — nothing to adopt.`
+   Use this `$base` with the three Git commands after merge-base resolution in `_review.md` § Review Agent Dispatch to capture the current worktree diff, the changed-file list, and the untracked files. Apply the expected-area guard in `git-pr.md` Step 3a item 1 to the listed paths before reading any untracked file's contents. If any untracked file falls outside the expected write areas, STOP before any mutation and list the files.
+
+   ```
+   Unexpected untracked file(s) outside the expected write areas ({areas}):
+     {file list}
+   Stage, remove, or .gitignore them, then re-run /fab-adopt.
+   ```
+
+   Once the guard passes, include the in-area untracked files as additions to the diff, which already includes staged additions. Follow `_review.md` § Review Agent Dispatch for the untracked symlink rule. If the combined changed-file list is **empty** → STOP: `No diff against {base_branch} — nothing to adopt.`
 
 ### Steps 1+2 — ONE main-session generation pass
 
@@ -108,7 +114,7 @@ fab status set-summary {name} "adopted off-pipeline change; apply skipped"
 
 Run the Dispatch Contract for `review` per `_preamble.md` § CLI-Adapter Dispatch: resolve once, surface the profile, dispatch `/fab-continue` Review Behavior with the standard prompt obligations, read the result, and retain verdict-transition ownership here.
 
-The adopt-specific delta is **`mode: diff-only`** (`_review.md`): omit plan-conformance steps and the all-tasks-checked precondition. The single review worker reads `git diff {base}...HEAD` directly; no file-set prompt is needed.
+The adopt-specific delta is **`mode: diff-only`** (`_review.md`): omit plan-conformance steps and the all-tasks-checked precondition. The single review worker follows `_review.md` § Review Agent Dispatch to read the diff directly.
 
 **Verdict** (owned here; a result with `status: failure` is not a verdict — `_preamble.md` § Dispatch-Prompt Obligations, obligation 1):
 - **Pass** (no must-fix, including zero findings — a `diff-only` review with no available external reviewer passes best-effort): `fab status finish {name} review {driver}`.
@@ -120,7 +126,7 @@ Reuse `_pipeline.md` Step 3 and its Stage Dispatch Procedure. This is the perman
 
 ### Step 5 — Ship (refresh Meta on the existing PR)
 
-Dispatch `/git-pr {name}` (pass the **folder name**, not a bare id). Because the PR is OPEN (or `none`), `/git-pr` takes its existing-PR path (or creates the PR fresh when `pr_state == none`). Its **Step 3d Meta sync** delegates to `fab pr-sync`, which refreshes the open PR's `## Meta` block in place — splicing between the markers, or adopting a pre-marker bare `## Meta` section rather than duplicating it (idempotent — a no-op when the block is already current). `/git-pr` runs `finish ship` itself (best-effort) — ship is the terminal stage, so the adoption is complete there.
+Dispatch `/git-pr {name}` (pass the **folder name**, not a bare id) after the existing-record check in `_preamble.md` § CLI-Adapter Dispatch. Because the PR is OPEN (or `none`), `/git-pr` takes its existing-PR path (or creates the PR fresh when `pr_state == none`). Its **Step 3d Meta sync** delegates to `fab pr-sync`, which refreshes the open PR's `## Meta` block in place — splicing between the markers, or adopting a pre-marker bare `## Meta` section rather than duplicating it (idempotent — a no-op when the block is already current). `/git-pr` runs `finish ship` itself (best-effort) — ship is the terminal stage, so the adoption is complete there.
 
 ### Step 6 — Land at ship done
 

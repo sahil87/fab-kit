@@ -370,7 +370,7 @@ AI writes code fast. Without structure, it also skips requirements, ignores arch
 
 - **Stages that can't be skipped** - The pipeline requires intake before any code is written. The AI can't jump straight to implementation. Before code is written, the [SRAD framework](#structured-autonomy-not-guesswork) ensures planning decisions are grounded in context - not silently guessed.
 - **Project constitution** - `fab/project/constitution.md` defines your architectural rules using MUST/SHOULD/MUST NOT. Every plan and review checks against it - not just the change's requirements.
-- **Review that fixes, not just flags** - A **sub-agent** reviews in a fresh context, returning prioritized findings. The applying agent triages by severity and loops back to the right stage:
+- **Review that fixes, not just flags** - A **sub-agent** reviews in a context separate from the apply author and returns prioritized findings. The applying agent triages by severity and loops back to the right stage:
 
 | Review finds | Priority | Loops back to | What happens |
 |-------------|----------|---------------|--------------|
@@ -380,7 +380,7 @@ AI writes code fast. Without structure, it also skips requirements, ignores arch
 | Code quality issue | Should-fix | → apply | Addressed when clear and low-effort |
 | Style suggestion | Nice-to-have | - | May be skipped |
 
-`/fab-fff` and `/fab-ff` auto-loop between apply and review (up to 3 cycles) - each re-review uses a fresh sub-agent. `/fab-ff` falls back to interactive rework after exhausting auto-retries. A typical `/fab-fff` run uses 2-4 agent turns per stage; the sub-agent review spawns a separate context.
+`/fab-fff` and `/fab-ff` auto-loop between apply and review (up to 3 cycles), continuing the separate review sub-agent when reachable. `/fab-ff` falls back to interactive rework after exhausting auto-retries. A typical `/fab-fff` run uses 2-4 agent turns per stage; the sub-agent review spawns a separate context.
 
 #### The 5 Cs of Quality
 
