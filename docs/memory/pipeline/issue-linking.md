@@ -34,7 +34,7 @@ After preflight, three gates evaluate in order; each failed gate reports exactly
 
 ### Three-Branch Find-or-Create
 
-With no argument, the skill builds the match query from the intake (H1 change name + `## Why` + `## What Changes`), searches the user's Linear issues (scoped to their teams) and projects via MCP — matching is agent semantic judgment over intent and scope, and only non-completed, non-canceled issues qualify — then takes exactly one branch:
+With no issue ID, the skill builds the match query from the intake's H1, `## Why`, and `## What Changes`. It searches the user's Linear projects and team-scoped issues through MCP, then matches intent and scope among non-completed, non-canceled issues. Step 4 owns the three outcomes, including when to ask for interactive selection or confirmation (y6k7).
 
 - **(a) Issue match** → link it (`add-issue`); report `Linked: {ID} — {title}`.
 - **(b) Project match, no issue match** → create an issue in that project, then link; report `Created + linked: {ID} in project {project}`. This branch proceeds without user confirmation.
@@ -52,7 +52,7 @@ With no argument, the skill builds the match query from the intake (H1 change na
 
 ### Promptless Carve-Out
 
-When invoked from a driver or any promptless context, branch (c) — and the multiple-candidate ambiguity case — MUST NOT prompt: report `No Linear match — issue creation deferred (run /fab-issue to create one)` and exit cleanly. Branches (a) and (b) proceed unprompted.
+Step 4 points to the skill's Autonomous Carve-Out for driver and promptless invocations. The carve-out defers branch (c) and multiple-candidate selection with `No Linear match — issue creation deferred (run /fab-issue to create one)`. Branches (a) and (b) proceed unprompted (y6k7).
 
 ## Driver Wiring
 

@@ -60,14 +60,9 @@ Exit contract: **0** healthy or warnings-only, **1** when any failure-severity f
 
 ### Config Create-Mode Generates via `fab config init --project`
 
-`/fab-setup config` **create mode** (j0qm) **shells out to `fab config init --project`** with the detected identity seed (`--name`, `--description`, `--source-path`, `--test-path`), which generates the file from the registry: the A-class identity fields live, the managed fence below (see [configuration.md](/_shared/configuration.md) § `fab config init --project`). Notes:
+`fab init` generates `fab/project/config.yaml` from the registry by passing the detected identity seed to `fab config init --project`. `/fab-setup config` create mode refines the live values by targeted replacement, preserves the managed fence, and asks for the project description. The engine pin lives in `fab/.fab-version`. If the installed fab-go lacks `fab config init --project`, `fab init` exits with upgrade guidance. See [Configuration](/_shared/configuration.md) and [Kit Architecture](/distribution/kit-architecture.md) (j0qm).
 
-- **fab-init already seeded the file.** On the canonical install path `fab init` has already generated `config.yaml` (with a mechanically-detected name / `src/` / test-marker seed — see [kit-architecture.md](/distribution/kit-architecture.md) § fab-kit `Init`), so create-mode's job is to **refine the seeded live values and ADD the description** (which the Go detection layer does not derive — only `/fab-setup` asks for it), not to substitute placeholders into a blank template.
-- **`test_paths` stays a create-mode concern**, reframed as confirm/refine: the skill may add JS/TS test dependencies the Go marker layer skips, and confirms the detected patterns. The marker→ecosystem detection table (below) is unchanged.
-- **No `fab_version` step.** `fab_version` lives in `fab/.fab-version` (stamped by `fab init`) (j0qm), not `config.yaml`, so create-mode neither preserves nor stamps it.
-- **Old fab-go fails closed.** When the installed fab-go predates `fab config init --project`, `fab init` exits non-zero with an error instructing the user to upgrade fab-go — no config.yaml is written, so create-mode has nothing to refine until fab-go is current.
-
-The `test_paths` detection derives an **anchored** pattern from a marker→ecosystem table (the same table the `2.7.1-to-2.8.0` migration and the Go `detectTestPaths` use):
+The skill checks the seeded `test_paths` against the root markers, fills missing Go, Python, or JVM patterns, and checks for JS/TS and .NET conventions. The skill's marker table covers JS/TS and .NET, while the setup flow retains the anchored patterns below (y6k7).
 
 | Detected marker | Ecosystem | `test_paths` |
 |---|---|---|
@@ -78,7 +73,7 @@ The `test_paths` detection derives an **anchored** pattern from a marker→ecosy
 | `*.csproj` (test SDK) | .NET | `**/*Tests.cs`, `**/*Test.cs` |
 | `Cargo.toml` (Rust) / *(no marker)* | — | leave empty (Rust tests are inline `#[cfg(test)]`, not glob-addressable) |
 
-The derived value is passed as `--test-path` flags to `fab config init --project` (j0qm); the registry generator writes it live above the managed fence when non-empty, else the fence advertises it. Config Output surfaces a visible note: `Detected {ecosystem} — set test_paths to {patterns}. Edit fab/project/config.yaml if wrong.` when filled, or `No test convention detected — test_paths left empty (impact breakdown will show a single total). Set it later if desired.` for Rust/unrecognized stacks. Multi-marker repos take the union of pattern sets.
+The Go seed passes detected patterns as `--test-path` flags to `fab config init --project`. Setup takes the union of applicable patterns and replaces or inserts a live key above the fence when a convention is found. With no convention, the key stays unset. Config Output reports `Detected {ecosystem} — set test_paths to {patterns}. Edit fab/project/config.yaml if wrong.` or `No test convention detected — test_paths left empty (impact breakdown will show a single total). Set it later if desired.`
 
 **Why anchored, not a substring**: `test_paths` drives the `/git-pr` impact breakdown's test/impl split (`impl = total − tests`). A bare substring (`**/*test*`) miscounts production code like `attestation.go`/`latest.go` — a confidently-wrong number is worse than the absent (collapsed-to-single-total) breakdown, so unrecognized stacks are left empty. The `2.7.1-to-2.8.0` migration backfills the same detection for existing repos (see [migrations.md](/distribution/migrations.md)).
 
@@ -96,7 +91,7 @@ When arguments other than recognized subcommands are passed, setup outputs a red
 
 ### Output
 
-First-run output lists only structural artifacts created. `Next:` lines derive from `_preamble.md`'s State Table (c5tr): bootstrap / config create / constitution create land in the `initialized` state → `/fab-new <description>`, `/fab-proceed`, or `/docs-hydrate-memory <sources>`; config/constitution updates change no state (no `Next:` action needed); after migrations the line re-derives from the *current* state — `initialized` when no change is active, otherwise the active change's stage row.
+Bootstrap displays `fab sync` output, including its migration-version report. Setup's Next Steps Reference takes command selection and order from `_preamble.md`. Bootstrap and create modes use the initialized row, as does migrations with no active change. The initialized line includes `/fab-new <description>`, `/fab-proceed`, and `/docs-hydrate-memory <sources>`. Migrations with an active change use its stage row. Updates to config or constitution end after validation (c5tr) (y6k7).
 
 ### Bootstrap Alternative
 
