@@ -47,10 +47,15 @@
 > loop continues the review worker in both lanes on the native and pane adapters. The continued
 > reviewer checks the current diff in full. Sequencers with an auto-rework loop defer the review
 > pane's reap until the loop ends.
+>
+> **Amended by `261204-czgr-hydrate-in-apply-worker` (2026-12-04)**. Full-lane hydrate continues
+> the apply worker when reachable. Pane handoff adds a hydrate record through
+> `fab dispatch open --reuse-pane apply`, and the sequencer keeps the apply pane through hydrate.
 
 Fab runs a six-stage pipeline (`intake → apply → review → hydrate → ship → review-pr`). A **dispatched
 worker** starts in a fresh context and returns a structured result. The auto-rework loop can continue
-an apply or review worker (§ 1). The `/fab-ff`/`/fab-fff` **light lane** runs its non-review stages
+an apply or review worker, and full-lane hydrate can continue the apply worker (§ 1).
+The `/fab-ff`/`/fab-fff` **light lane** runs its non-review stages
 inline in the sequencer's context (`_pipeline.md` § Light Lane). Historically there was one way to dispatch a worker — the Claude Code **Agent
 tool** (an in-harness sub-agent). Cross-harness dispatch (e.g. a codex sequencer running `apply` on
 claude, or a claude sequencer handing a stage to codex) added a second: a **detached CLI process**
@@ -103,13 +108,14 @@ and non-ignored untracked files in the expected write areas. Review reads untrac
 text and reports outside paths together without opening their contents. Diff-only review excludes untracked files in the change’s own
 `fab/changes/{name}/` folder. A continued reviewer runs the full review for its mode regardless of
 the rework action.
-Both workers re-read `plan.md` and other files the sequencer edited. The
-continued worker owes the result, the block contract, and terminal `fab status refresh <change>`.
+Both workers re-read `plan.md` and other files the sequencer edited. For full-lane hydrate, the
+driver sends Hydrate Behavior to `apply-{id}` and the worker re-reads `plan.md` and every memory
+file it will edit. The continued worker owes the result, the block contract, and terminal
+`fab status refresh <change>`.
 The worker keeps the standard context files and its first-dispatch model and effort. An unreachable
 handle triggers an ordinary fresh dispatch with the full obligations. A replacement reviewer keeps
-the original review target and mode. Continuation is scoped to
-apply and review within the auto-rework loop. Manual review and every other dispatched stage start
-fresh. `_preamble.md` § Worker Continuation owns the mechanics.
+the original review target and mode. Manual `/fab-continue` dispatches fresh.
+`_preamble.md` § Worker Continuation owns the mechanics.
 
 **Adapter 3 carries the same capability through a different mechanism; adapter 2 carries none.**
 
@@ -118,12 +124,11 @@ fresh. `_preamble.md` § Worker Continuation owns the mechanics.
   define and no adapter may improvise.
 - **Interactive pane (adapter 3) IS resumable** (amendment, `260809-3oz7`). A pane worker never exits on
   completion — it sits at its prompt — so the worker the native adapter keeps in memory is, here, simply
-  still on screen. Resume is therefore the **same verified delivery step pointed at a different prompt**:
-  the sequencer writes a continuation prompt under `.fab-dispatch/{id}/` and runs
-  `fab dispatch deliver <change> <stage> --prompt-file <path>`. The same apply and review scope,
-  prompt obligations, and profile fixity apply. Failed delivery triggers the mandatory fresh-dispatch
-  fallback (open → gate → deliver for a pane launch), following the existing-record check in
-  `_preamble.md` § CLI-Adapter Dispatch.
+  still on screen. To continue apply or review, the sequencer writes a continuation prompt under
+  `.fab-dispatch/{id}/` and runs `fab dispatch deliver <change> <stage> --prompt-file <path>`.
+  For hydrate, `fab dispatch open <change> hydrate --reuse-pane apply` writes a hydrate record
+  for the existing pane and persists the handoff prompt. The sequencer then delivers on the hydrate
+  record. Reuse or delivery failure triggers a fresh dispatch per `_preamble.md` § Worker Continuation.
 
 The pipeline still never types into a *delivered* worker — resume delivery happens only while the worker
 is `done` and sitting at its prompt, never mid-stage (§ Steering a pane worker changes no contract).
@@ -163,6 +168,7 @@ the worker its prompt are two separate events with a decision between them, so t
 | Verb | Does | Reports |
 |------|------|---------|
 | `fab dispatch open <change> <stage>` | spawns the pane from gig's composed `start` command (nothing appended; run under the user's interactive shell) and persists the stdin prompt to `{stage}-prompt.md`; delivers **nothing** | `opened <id>/<stage> (…)` |
+| `fab dispatch open <change> <stage> --reuse-pane <from-stage>` | binds a new stage record to a completed stage's identity-checked live pane and persists stdin to `{stage}-prompt.md`; spawns and delivers nothing | `opened <id>/<stage> (pane %N, reusing <id>/<from-stage>)` |
 | `fab dispatch ready <change> <stage>` | mechanically probes whether the pane accepts typed input — gated on **agent takeover**: a shell foreground classifies `booting` with nothing typed; past takeover the classification delegates to `rk mux await --ready` when a sentinel-capable rk is on PATH (fail-open to fab's own raw-tmux classifier) | `ready` \| `booting` \| `parked` (+ pane, socket, capture snippet) |
 | `fab dispatch deliver <change> <stage> [--prompt-file <p>]` | types the prompt pointer and verifies it landed | `delivered <id>/<stage> (…)` |
 
@@ -358,11 +364,14 @@ Mechanics, all fixed by this spec:
   hold their space indefinitely, shrinking the panes the user actually watches with every completed
   stage. The adapter therefore permits a **`fab dispatch reap <change> <stage>`** at a deterministic
   moment the protocol already has. Reap occurs at done-read by default, including manual review.
-  For apply, the sequencer defers reap until review passes or the run stops or escalates past apply
-  for good. Inside the auto-rework loop it also defers review reap until review passes, the loop
+  For apply, the sequencer defers reap until hydrate finishes or the run stops for good. If hydrate
+  reused the apply pane, reap through the hydrate record at done-read satisfies the deferred apply
+  reap. While hydrate occupies the shared pane, reaping through the apply record could terminate it.
+  Inside the auto-rework loop, the sequencer also defers review reap until review passes, the loop
   exhausts, or the run stops for good. Both deferred calls require a pane launch for that stage.
-  The next sequencer to advance past review takes any deferred pane reaps still due, including on
-  manual takeover before hydrate.
+  The sequencer advancing past review takes any deferred review reap still due. On manual takeover,
+  the sequencer takes any still-due apply reap before launching hydrate fresh, after checking the
+  existing hydrate record.
   Reap MUST act only when the record is pane-mode, the derived state is `done`, and the
   `dispatch.reap_done` policy (default *true*) allows it. Other states, headless records, and a disabled
   policy produce reported no-ops. A missing record is an error. Reap MUST leave non-`done` panes alone,
@@ -398,9 +407,10 @@ Whatever adapter dispatches a stage, the prompt handed to the worker MUST:
 2. **Carry the standard subagent context files** — `fab/project/config.yaml`,
    `fab/project/constitution.md`, and (optional) `context.md` / `code-quality.md` / `code-review.md`
    (`_preamble.md` § Standard Subagent Context). A worker in a fresh context/harness has no other
-   awareness of project principles. **This obligation binds every *dispatch*.** A continuation sent
-   to a named native worker or delivered to a completed pane worker (§ 1) carries obligations 1 and 3.
-   The worker already holds the context files. `_preamble.md` § Worker Continuation owns the mechanics.
+   awareness of project principles. **This obligation binds every *dispatch*.** Named native
+   continuations and same-stage pane continuations carry obligations 1 and 3. A pane hydrate
+   handoff also carries the standard context files because its persisted prompt may be reused by
+   a fresh worker on restart. `_preamble.md` § Worker Continuation owns the mechanics.
 3. **End with a post-stage `fab status refresh <change>` epilogue** so the worker recomputes state from
    artifacts after finishing (the pull-based state-recompute surface change 3a lands — `fab status
    refresh`, replacing the removed artifact-write hook). This keeps a dispatched stage's `.status.yaml`
@@ -541,7 +551,7 @@ sequencer MAY and MUST NOT do over the existing states:
   operator's affordance: a pipeline-side input channel would fork this contract, since the native
   adapter has no such channel at all.
 
-  **Bounded carve-out — the pre-delivery pane** (amendment, `260809-3oz7`). Between `fab dispatch open`
+  **Bounded carve-out — the fresh pre-delivery pane** (amendment, `260809-3oz7`). Between fresh `fab dispatch open`
   and a **successful** `fab dispatch deliver`, the pane is **not yet a dispatched worker**: it holds no
   stage context, so there is nothing a keystroke could corrupt and the rule has no subject. In that
   window the sequencer MAY send keys to the pane — the readiness gate's judgment rounds, answering a
@@ -550,7 +560,8 @@ sequencer MAY and MUST NOT do over the existing states:
   a wall that appears mid-stage MUST escalate, never be answered. The gate's round budget and its
   never-answer classes (credential and login walls) are skill-side policy in `_preamble.md`
   § CLI-Adapter Dispatch, and a **resume** delivery is not an exception to the rule — it targets a
-  `done` worker sitting at its prompt, never a running one.
+  `done` worker sitting at its prompt. A reused pane still holds the worker's stage context, so
+  only verified delivery may send input.
 - **Reap is hygiene, not recovery, and belongs to the success path.** `reap` (§ 3) appears in the verb
   set above but takes no part in this policy: it fires **only** on `done` and MUST NOT terminate a
   `running`, `orphaned`, `failed`, or `failed (no-result)` dispatch, so it can never stand in for the

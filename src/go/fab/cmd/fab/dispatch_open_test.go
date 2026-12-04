@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +46,210 @@ func runOpen(t *testing.T, prompt string, args ...string) (string, error) {
 	t.Helper()
 	stdout, _, err := runOpenCapturingStderr(t, prompt, args...)
 	return stdout, err
+}
+
+func TestDispatchOpen_ReusePane(t *testing.T) {
+	repoRoot, id, gig := setupDispatchRepoGig(t, "", "")
+	dir := dispatch.DirFor(repoRoot, id)
+	tmux, source := reusePaneFixture(t)
+	if err := dispatch.Save(dir, "apply", source); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, dispatch.ResultPath(dir, "apply"), "status: success\n")
+	if err := dispatch.Save(dir, "hydrate", &dispatch.Dispatch{PID: os.Getpid()}); err != nil {
+		t.Fatal(err)
+	}
+	stale := []string{
+		dispatch.ExitPath(dir, "hydrate"),
+		dispatch.ResultPath(dir, "hydrate"),
+		dispatch.LogPath(dir, "hydrate"),
+	}
+	mustWrite(t, stale[0], "0\n")
+	mustWrite(t, stale[1], "status: failure\n")
+	mustWrite(t, stale[2], "previous attempt\n")
+	before := mustTmux(t, tmux, "list-panes", "-a", "-F", "#{pane_id}")
+
+	prompt := "Run Hydrate Behavior.\nRe-read plan.md.\n"
+	out, err := runOpen(t, prompt, id, "hydrate", "--reuse-pane", "apply")
+	want := "opened abcd/hydrate (pane " + source.Pane + ", reusing abcd/apply)\n"
+	if err != nil || out != want {
+		t.Fatalf("open = %q, %v; want %q", out, err, want)
+	}
+	if after := mustTmux(t, tmux, "list-panes", "-a", "-F", "#{pane_id}"); after != before {
+		t.Errorf("pane list changed from %q to %q", before, after)
+	}
+	if calls := gig.Calls(t); len(calls) != 0 {
+		t.Errorf("reuse must skip gig; got calls %+v", calls)
+	}
+	rec, err := dispatch.Load(dir, "hydrate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Pane != source.Pane || rec.Window != source.Window || rec.Server != source.Server || rec.PanePID != source.PanePID {
+		t.Errorf("hydrate pane identity = %+v, want identity from %+v", rec, source)
+	}
+	record := readReuseFiles(t, dir)[filepath.Base(dispatch.YAMLPath(dir, "hydrate"))]
+	if rec.Delivered || strings.Contains(record, "delivered:") {
+		t.Errorf("new record should omit delivered: %s", record)
+	}
+	got, err := os.ReadFile(dispatch.PromptPath(dir, "hydrate"))
+	if err != nil || string(got) != prompt {
+		t.Errorf("prompt file = %q, %v; want %q", got, err, prompt)
+	}
+	for _, file := range stale {
+		if _, err := os.Stat(file); !os.IsNotExist(err) {
+			t.Errorf("old %s was not cleared: %v", file, err)
+		}
+	}
+	afterSource, err := dispatch.Load(dir, "apply")
+	if err != nil || *afterSource != *source || !dispatch.ResultPresent(dir, "apply") {
+		t.Errorf("source record or result changed: %+v, %v", afterSource, err)
+	}
+
+	out, err = runStatus(t, id, "hydrate")
+	if err != nil || !strings.Contains(out, "running") {
+		t.Fatalf("status after reuse = %q, %v; want running", out, err)
+	}
+	awaitTakeover(t, tmux, source.Pane)
+	out, stderr, err := runDeliver(t, id, "hydrate")
+	want = "delivered abcd/hydrate (pane " + source.Pane + ", prompt .fab-dispatch/abcd/hydrate-prompt.md)\n"
+	if err != nil || out != want {
+		t.Fatalf("deliver = %q, %v; want %q (stderr: %s)", out, err, want, stderr)
+	}
+	mustWrite(t, dispatch.ResultPath(dir, "hydrate"), "status: success\n")
+	out, err = runStatus(t, id, "hydrate")
+	if err != nil || !strings.Contains(out, "done") {
+		t.Fatalf("status after result = %q, %v; want done", out, err)
+	}
+	if waited, err := runWait(t, id, "hydrate", "--timeout", "1"); err != nil || waited != out {
+		t.Fatalf("wait = %q, %v; want %q", waited, err, out)
+	}
+	out, err = runReap(t, id, "hydrate")
+	if err != nil || !strings.Contains(out, "reaped pane "+source.Pane) || paneWorkerAlive(source) {
+		t.Fatalf("reap hydrate = %q, %v; want shared pane gone", out, err)
+	}
+	out, err = runReap(t, id, "apply")
+	if err != nil || !strings.Contains(out, "already gone") {
+		t.Fatalf("reap apply = %q, %v; want already gone", out, err)
+	}
+}
+
+func TestDispatchOpen_ReusePaneRefusals(t *testing.T) {
+	tests := []struct {
+		name         string
+		stage, from  string
+		extra        []string
+		wantError    string
+		wantExitCode int
+	}{
+		{name: "missing", wantError: "source record is missing"},
+		{name: "headless", wantError: "source is headless"},
+		{name: "not done", wantError: "source dispatch is not done"},
+		{name: "dead", wantError: "source pane is dead"},
+		{name: "aliased", wantError: "identity changed"},
+		{name: "running target", wantError: "target dispatch is already running"},
+		{name: "same stage", from: "hydrate", wantError: "must be different stages"},
+		{name: "unknown source", from: "../apply", wantError: "unknown stage"},
+		{name: "unknown target", stage: "../hydrate", wantError: "unknown stage"},
+		{name: "server conflict", extra: []string{"--server="}, wantError: "mutually exclusive", wantExitCode: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repoRoot, id := setupDispatchRepo(t, "")
+			dir := dispatch.DirFor(repoRoot, id)
+			switch tt.name {
+			case "headless":
+				if err := dispatch.Save(dir, "apply", &dispatch.Dispatch{PID: 123, PGID: 123}); err != nil {
+					t.Fatal(err)
+				}
+			case "not done", "dead", "aliased", "running target":
+				tmux, source := reusePaneFixture(t)
+				switch tt.name {
+				case "dead":
+					mustTmux(t, tmux, "kill-pane", "-t", source.Pane)
+				case "aliased":
+					source.PanePID++
+				case "running target":
+					if err := dispatch.Save(dir, "hydrate", source); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := dispatch.Save(dir, "apply", source); err != nil {
+					t.Fatal(err)
+				}
+				if tt.name != "not done" {
+					mustWrite(t, dispatch.ResultPath(dir, "apply"), "status: success\n")
+				}
+			}
+			if tt.name != "missing" {
+				mustMkdir(t, dir)
+				mustWrite(t, dispatch.PromptPath(dir, "hydrate"), "old prompt\n")
+				mustWrite(t, dispatch.ExitPath(dir, "hydrate"), "0\n")
+				mustWrite(t, dispatch.LogPath(dir, "hydrate"), "old log\n")
+				if tt.name != "running target" {
+					mustWrite(t, dispatch.ResultPath(dir, "hydrate"), "status: success\n")
+				}
+			}
+			before := readReuseFiles(t, dir)
+			stage, from := "hydrate", "apply"
+			if tt.stage != "" {
+				stage = tt.stage
+			}
+			if tt.from != "" {
+				from = tt.from
+			}
+			cmd := []string{"dispatch", "open", id, stage, "--reuse-pane", from}
+			wantCode := 1
+			if tt.wantExitCode != 0 {
+				wantCode = tt.wantExitCode
+			}
+			var out, errOut bytes.Buffer
+			if code := run(append(cmd, tt.extra...), &out, &errOut); code != wantCode || out.Len() != 0 {
+				t.Fatalf("open exit = %d, stdout = %q, stderr = %q; want exit %d and no stdout", code, out.String(), errOut.String(), wantCode)
+			}
+			for _, want := range []string{tt.wantError, "`fab dispatch open " + id + " " + stage + "`"} {
+				if !strings.Contains(errOut.String(), want) {
+					t.Errorf("error = %q, want %q", errOut.String(), want)
+				}
+			}
+			if after := readReuseFiles(t, dir); !reflect.DeepEqual(before, after) {
+				t.Errorf("refusal changed dispatch files: before = %v, after = %v", before, after)
+			}
+		})
+	}
+}
+
+func reusePaneFixture(t *testing.T) (func(...string) (string, error), *dispatch.Dispatch) {
+	t.Helper()
+	tmux, _ := startPrivateTmuxWithPane(t)
+	paneID := mustTmux(t, tmux, "split-window", "-dP", "-F", "#{pane_id}", readyPaneCommand)
+	pid, err := pane.GetPanePID(paneID, "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tmux, &dispatch.Dispatch{
+		Pane: paneID, Window: "fab-abcd-apply", Server: "default", PanePID: pid, Delivered: true,
+	}
+}
+
+func readReuseFiles(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[entry.Name()] = string(data)
+	}
+	return files
 }
 
 // TestDispatchOpen_WithoutTmuxServerErrors: pane mode requires a reachable

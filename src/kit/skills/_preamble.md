@@ -330,15 +330,16 @@ Every post-intake stage uses this resolution before its dispatched sub-agent, in
 
 ### Worker Continuation (native and pane arms)
 
-An auto-rework-capable driver keeps its **apply** and **review** workers alive across rework cycles when the dispatch arm supports continuation. A continued worker still holds the project context and remembers the earlier findings. `_pipeline.md` § Auto-Rework Loop wires this.
+An auto-rework-capable driver continues its **apply** and **review** workers across rework cycles when reachable. In the full lane it also hands hydrate to the apply worker. See `_pipeline.md` § Auto-Rework Loop and Step 3.
 
 The native arm reaches the worker by its named handle in the current sequencer session. The pane arm reaches the worker through its still-live tmux pane (§ Pane-arm continuation). Both arms use the same prompt rules, fallback, and profile fixity.
 
 - **Naming.** On a native dispatch from an auto-rework-capable driver (`/fab-ff`, `/fab-fff`, and `/fab-adopt` when it consumes the loop), pass `name: "apply-{id}"` for apply in the full lane and `name: "review-{id}"` for review in both lanes. `{id}` is the 4-char change ID (e.g. `apply-tv3g`, `review-tv3g`).
-- **Continuation.** On the native arm, use SendMessage to send the new instructions to the stage's named worker. On either arm, build the prompt for the stage:
+- **Continuation.** On the native arm, use SendMessage to send the new instructions to the named worker. Build the prompt for the receiving stage.
   - **Apply.** Carry the **triaged findings** and the chosen **rework action**. Instruct the worker to re-read from disk every artifact the sequencer edited at that item, including `plan.md` each time, since its in-context copies predate the edits.
   - **Review.** Re-compute the current worktree diff per `_review.md` § Review Agent Dispatch. Re-read `plan.md` and every other file the sequencer edited at item 2 from disk. Review the **current state in full** by running every applicable `_review.md` check in the worker's review mode. Use earlier findings as context for the full review. Return the **complete** findings set and verdict for the current state.
-  - **Both prompts** carry § Dispatch-Prompt Obligations 1 and 3 (the native return value or pane result file, and terminal `fab status refresh <change>`) and re-state the block contract (return results only, run no `fab status` transition command). Omit the standard subagent context files, which the worker already holds (§ Standard Subagent Context).
+  - **Hydrate (in the apply worker).** Target `apply-{id}` on the native arm. Instruct the worker to run `/fab-continue` Hydrate Behavior for this change and re-read `plan.md` and every memory file it will edit from disk.
+  - **Every continuation prompt** carries § Dispatch-Prompt Obligations 1 and 3 (the native return value or the new stage's result file, `.fab-dispatch/{id}/hydrate-result.yaml` for a hydrate pane, and terminal `fab status refresh <change>`). Restate the block contract (return results only and run no `fab status` transition command). For native continuations and same-stage pane rework, omit the standard context files already held by the worker. A hydrate pane handoff carries all three obligations so the persisted prompt also works for a fresh worker on restart.
 - **Fallback rule (load-bearing).** Continuation is an **optimization, never a correctness dependency**. On the native arm, attempt the send directly. A failed send is the unreachable signal. Dispatch fresh per the ordinary Stage Dispatch Procedure, including the full § Dispatch-Prompt Obligations, whenever the stage's worker is unreachable:
 
   | Unreachable because | Consequence |
@@ -348,18 +349,18 @@ The native arm reaches the worker by its named handle in the current sequencer s
   | The send errors | Fresh dispatch |
   | The worker was never named (e.g. the stage went through the CLI adapter) | Fresh dispatch |
 
-  A fresh fallback dispatch **re-establishes the name wherever the native branch and the naming capability exist**, so subsequent cycles can continue it. The fallback path is today's behavior verbatim — same prompt, same obligations, same transitions — so a broken resume path degrades to the status quo, never to a pipeline failure (Constitution III).
-- **Profile fixity.** A resumed worker keeps the model and effort it was first dispatched with on either arm. Run and surface `fab dispatch resolve apply -o yaml` or `fab dispatch resolve review -o yaml` only on **fresh** dispatches, initial or fallback. Re-resolving on a resume would surface a profile the cycle cannot honor.
-- **Scope guard.** Only apply and review workers continue, and only inside the auto-rework loop. Apply continuation is full-lane-only because light-lane apply runs inline. Review continuation applies in both lanes. A sequencer with no rework loop, such as manual `/fab-continue`, names and continues no workers and dispatches each time in a fresh context. Hydrate and every other dispatched stage use a fresh worker. The headless arm is non-resumable.
+  For a fresh apply or review dispatch, re-establish the name wherever the native branch and naming capability exist so subsequent work can continue it.
+- **Profile fixity.** A continued worker keeps its original model and effort. Run and surface `fab dispatch resolve <stage> -o yaml` only on fresh dispatches, including fresh hydrate. Continued hydrate inherits the apply profile. Both stages map to the gig role `worker`.
+- **Scope guard.** Apply continuation covers full-lane rework and hydrate. Review continuation covers rework in both lanes. Manual `/fab-continue` names and continues no worker. Dispatched ship and review-pr start fresh, and headless workers are non-resumable.
 
 #### Pane-arm continuation (the `dispatch:`-present branch)
 
-A pane worker writes its result and sits at its prompt after completion. Continuation uses the **same verified delivery step with a different prompt** while the stage's pane remains live (§ CLI-Adapter Dispatch step 3).
+A pane worker writes its result and sits at its prompt after completion. Use verified delivery directly for continuation.
 
-1. Write the prompt using that stage's continuation rules above. Use `.fab-dispatch/{id}/apply-continuation.md` for apply and `.fab-dispatch/{id}/review-continuation.md` for review.
-2. Run `fab dispatch deliver <change> <stage> --prompt-file .fab-dispatch/{id}/<stage>-continuation.md`. A verified delivery clears the previous cycle's result file, so the dispatch reads `running` again. Wait for and handle the new result per § CLI-Adapter Dispatch steps 2 and 3. A delivery that never verifies leaves the prior result in place, allowing a fresh dispatch without a `kill`.
-3. **Fallback rule (load-bearing, same as the native arm).** Attempt the delivery directly. Any failure (the pane was reaped or killed, the record is not pane-mode, the choreography exhausted its retry, or `deliver` refused a mid-stage worker) means dispatch **fresh** with the full obligations, using open → gate → deliver for a pane landing. Follow the existing-record check in § CLI-Adapter Dispatch.
-4. Follow **Profile fixity** above for the resumed stage.
+1. **Apply or review rework.** Write `.fab-dispatch/{id}/<stage>-continuation.md` using the continuation rules above. Run `fab dispatch deliver <change> <stage> --prompt-file .fab-dispatch/{id}/<stage>-continuation.md`. Verified delivery clears the previous cycle's result. A failed delivery leaves that result in place for the existing-record check.
+2. **Hydrate.** Pipe the complete hydrate handoff prompt into `fab dispatch open <change> hydrate --reuse-pane apply`. On success, run `fab dispatch deliver <change> hydrate` directly. It points at the persisted `hydrate-prompt.md`. Skip the sequencer's `ready` loop and judgment rounds.
+3. After verified delivery, wait for and handle the result under the receiving stage per § CLI-Adapter Dispatch steps 2 and 3, including its restart policy.
+4. **Fallback.** A reuse refusal or failed delivery is an unreachable signal and overrides the standing Failure rule. If reuse created the hydrate record and its delivery failed, first run `fab dispatch kill <change> hydrate` to end the abandoned worker and unblock a fresh launch. Then follow the existing-record check and dispatch fresh with the full obligations, including the normal readiness gate on a pane landing.
 
 ### CLI-Adapter Dispatch
 
@@ -383,6 +384,8 @@ Branch once, at the single surfaced `fab dispatch resolve <stage> -o yaml` resul
 | `running` otherwise | Hold the fresh launch. Observe the dispatch with step 2's `wait`, following the recovery policy below for timeout classification and the one-restart budget. A second worker for the same stage could edit `plan.md` and return a conflicting result. When the dispatch leaves `running`, re-read its status and follow the matching row. |
 | `done`, `failed`, `failed (no-result)`, or `orphaned` | Run `fab dispatch reap <change> <stage>` before any replacement launch. The Go guard reaps a live `done` pane when `dispatch.reap_done` is true. It reports a no-op and exits 0 for other cases, including a headless record, a pane already gone, or `dispatch.reap_done: false`. A CLI launch overwrites the record, so reap while it still identifies the old pane. |
 
+On hydrate takeover, check the existing hydrate record before releasing a deferred apply pane. The two records can address the same pane. Follow § Pane-arm continuation if this sequencer opened a reused record and delivery failed.
+
 Immediately before any fresh launch, re-read the stage's progress (`fab status progress-map <change> --json`). If the stage is `done`, return stage completion. Ship and review-pr workers finish their own stage. Otherwise, proceed and use only the result from the worker this sequencer prompts for that launch.
 
 When `dispatch:` is present:
@@ -395,14 +398,18 @@ When `dispatch:` is present:
 
    | Stage | Reap `fab dispatch reap <change> <stage>` |
    |-------|-------------------------------------------|
-   | apply | Defer until **review passes** or the run stops or escalates past apply for good |
+   | apply | Defer until **hydrate is done** or the run stops or escalates for good |
    | review, sequencer with an auto-rework loop | Defer until **review passes**, the loop exhausts, or the run stops for good |
    | review, sequencer with no rework loop (manual `/fab-continue`) | Immediately after reading its `done` result |
    | every other stage | immediately after reading its `done` result, as before |
 
    At **done-read** the call needs no mode or config check: you are inside the `dispatch:`-present branch that just wrote this stage's record, so the record is there and the Go-side guard settles the rest (pane + `done` + `dispatch.reap_done`), reporting every no-op and exiting 0.
 
-   For **either deferred reap**, follow the timing above even when review runs outside `_pipeline.md` Step 2. Whichever sequencer next advances the change past review takes any deferred reap still due, including on resume with `progress.review: done`. Call `fab dispatch reap <change> <stage>` **only if that stage's launch landed on the pane arm**. If the landing is no longer in context, require an existing `.fab-dispatch/{id}/<stage>.yaml` with `pane:` for that launch (`apply.yaml` or `review.yaml`). On the native arm (the default `dispatch.mode`), the stage writes no record, so an ungated `fab dispatch reap` exits non-zero (`_cli-fab-pane.md` § reap) and the Failure rule halts the pipeline right after a passing review. The Go guard handles state and config once a pane launch is established. Reap is idempotent, so replay is safe.
+   The sequencer advancing past review takes any deferred **review** reap still due. The sequencer finishing hydrate takes the deferred **apply** reap. Manual `/fab-continue` takes any still-due apply reap before launching hydrate fresh, after the existing-record check.
+
+   **Shared pane.** When hydrate reuses the apply pane, the hydrate record's reap at done-read satisfies the deferred apply reap. Never reap the apply record while hydrate occupies the pane, including during takeover or a stop with hydrate still running. On replay, reap a completed shared pane through the hydrate record if its reap is still due.
+
+   **Arm gate.** For either deferred reap, call `fab dispatch reap <change> <stage>` only for a pane launch. If the landing is no longer in context, require an existing `.fab-dispatch/{id}/<stage>.yaml` with `pane:` for that launch. The Go guard handles state and config, and a replay against a pane already gone is a no-op. See `_cli-fab-pane.md` § reap for the runtime contract.
 
 4. **Keep state after `done`.** `.fab-dispatch/` has no automatic GC: archive-time deletion and explicit `fab dispatch clean` are its cleanup paths. Reap is pane hygiene and removes no files; the record, result, prompt, and log survive, so a reaped dispatch still reads `done`.
 
@@ -458,7 +465,7 @@ Step 1's pane branch is **open → gate → deliver**, and only then step 2's `w
 
 3. **`fab dispatch deliver <change> <stage>`**, then continue at step 2 of the numbered procedure (`wait`).
 
-**Judgment rounds — the carve-out, and its bounds.** A pane between `open` and a successful `deliver` holds no stage context, so there is nothing a keystroke could corrupt: it is not yet a worker, and the no-input-injection rule has no subject. In that window you MAY answer the wall yourself with raw `tmux [-L <server>] send-keys -t <pane> …`, reading the snippet to decide what it wants (raw sends first clear any pane mode — `_cli-agents.md` § Pre-Send Validation step 3 owns that guard).
+**Judgment rounds — the carve-out, and its bounds.** A freshly opened pane holds no stage context before successful delivery. In that window you MAY answer the wall yourself with raw `tmux [-L <server>] send-keys -t <pane> …`, reading the snippet to decide what it wants (raw sends first clear any pane mode — `_cli-agents.md` § Pre-Send Validation step 3 owns that guard). A reused pane holds stage context and must receive input only through verified delivery. If delivery fails, follow § Pane-arm continuation.
 
 - **Budget: at most 2 rounds per gate.** Re-probe after each. Still not `ready` after the second ⇒ escalate.
 - **Login and credential walls escalate IMMEDIATELY and are never answered** — no round is spent, whatever the budget's state.

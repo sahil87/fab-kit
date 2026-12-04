@@ -406,17 +406,13 @@ func runDispatchLaunch(cmd *cobra.Command, changeArg, stage string, flags *launc
 	// overwritten — last-attempt-only, no per-attempt history. Liveness is read
 	// per the PRIOR record's own mode: a prior pane dispatch is live while its
 	// pane lives, a prior headless one while its pid lives.
-	if prior, err := dispatch.Load(dir, stage); err == nil {
-		running, err := priorRunning(dir, stage, prior)
-		if err != nil {
-			return err
-		}
-		if running {
-			return fmt.Errorf("a dispatch for %s/%s is already running (%s); run `fab dispatch kill` first",
-				changeArg, stage, priorIdentity(prior))
-		}
-	} else if !os.IsNotExist(err) {
+	running, err := loadRunningDispatch(dir, stage)
+	if err != nil {
 		return err
+	}
+	if running != nil {
+		return fmt.Errorf("a dispatch for %s/%s is already running (%s); run `fab dispatch kill` first",
+			changeArg, stage, priorIdentity(running))
 	}
 
 	// Obtain the prompt AFTER the refusal check (so a running dispatch refuses
@@ -425,28 +421,9 @@ func runDispatchLaunch(cmd *cobra.Command, changeArg, stage string, flags *launc
 	// the interactive worker at it (the file must exist by the time the worker
 	// reads the pointer). A `restart` source reads that very file and asks for no
 	// re-write.
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create dispatch dir: %w", err)
-	}
-	promptPath := dispatch.PromptPath(dir, stage)
-	promptBytes, persistPrompt, err := prompt(cmd, dir, stage)
+	promptPath, err := prepareDispatchFiles(cmd, dir, stage, prompt)
 	if err != nil {
 		return err
-	}
-	if persistPrompt {
-		if err := os.WriteFile(promptPath, promptBytes, 0o644); err != nil {
-			return fmt.Errorf("write prompt: %w", err)
-		}
-	}
-
-	// Overwrite of a completed prior attempt: clear the stale exit/result/log so
-	// the new run's status is not contaminated by the previous attempt's files.
-	for _, p := range []string{
-		dispatch.ExitPath(dir, stage),
-		dispatch.ResultPath(dir, stage),
-		dispatch.LogPath(dir, stage),
-	} {
-		_ = os.Remove(p)
 	}
 
 	rec := &dispatch.Dispatch{
@@ -490,6 +467,32 @@ func runDispatchLaunch(cmd *cobra.Command, changeArg, stage string, flags *launc
 			changeArg, stage, changeArg, stage)
 	}
 	return nil
+}
+
+// prepareDispatchFiles persists the next prompt and clears the previous
+// attempt's exit, result and log. Callers check for a running dispatch first.
+func prepareDispatchFiles(cmd *cobra.Command, dir, stage string, prompt promptSource) (string, error) {
+	promptBytes, persistPrompt, err := prompt(cmd, dir, stage)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("create dispatch dir: %w", err)
+	}
+	promptPath := dispatch.PromptPath(dir, stage)
+	if persistPrompt {
+		if err := os.WriteFile(promptPath, promptBytes, 0o644); err != nil {
+			return "", fmt.Errorf("write prompt: %w", err)
+		}
+	}
+	for _, p := range []string{
+		dispatch.ExitPath(dir, stage),
+		dispatch.ResultPath(dir, stage),
+		dispatch.LogPath(dir, stage),
+	} {
+		_ = os.Remove(p)
+	}
+	return promptPath, nil
 }
 
 // launchVerb names what a launch of this mode actually accomplished.
@@ -721,6 +724,22 @@ func launchHeadless(rec *dispatch.Dispatch, resolvedCmd, repoRoot, dir, stage, p
 	rec.PGID = pgid
 	rec.Timeout = timeout
 	return fmt.Sprintf("pid %d, pgid %d", pid, pgid), nil
+}
+
+// loadRunningDispatch returns the prior record only if it is still running.
+func loadRunningDispatch(dir, stage string) (*dispatch.Dispatch, error) {
+	prior, err := dispatch.Load(dir, stage)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	running, err := priorRunning(dir, stage, prior)
+	if !running || err != nil {
+		return nil, err
+	}
+	return prior, nil
 }
 
 // priorRunning reports whether a prior dispatch record is still live, reading
