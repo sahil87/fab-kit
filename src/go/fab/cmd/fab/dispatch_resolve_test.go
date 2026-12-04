@@ -46,7 +46,7 @@ func TestDispatchResolve_EachStageAsksGigForItsMappedRole(t *testing.T) {
 		{"apply", "worker"},
 		{"review", "review"},
 		{"hydrate", "worker"},
-		{"ship", "quick"},
+		{"ship", "fast"},
 		{"review-pr", "worker"},
 	} {
 		t.Run(c.stage, func(t *testing.T) {
@@ -63,7 +63,7 @@ func TestDispatchResolve_EachStageAsksGigForItsMappedRole(t *testing.T) {
 }
 
 func TestDispatchResolve_ShippedRolesPassThroughAsRoles(t *testing.T) {
-	for _, role := range []string{"session", "worker", "review", "quick"} {
+	for _, role := range []string{"session", "worker", "review", "fast"} {
 		t.Run(role, func(t *testing.T) {
 			_, fake := agentGigRepo(t, "project:\n  name: test\n")
 			_, doc := resolveYAML(t, role)
@@ -84,14 +84,14 @@ func TestDispatchResolve_ShippedRolesPassThroughAsRoles(t *testing.T) {
 }
 
 func TestDispatchResolve_AliasesAndUnknownSelectorsExitTwo(t *testing.T) {
-	for _, selector := range []string{"doing", "default", "operator", "fast", "nonsense", "Apply"} {
+	for _, selector := range []string{"doing", "default", "operator", "quick", "nonsense", "Apply"} {
 		t.Run(selector, func(t *testing.T) {
 			_, fake := agentGigRepo(t, "project:\n  name: test\n")
 			stdout, stderr, code := runFabCLI(t, "dispatch", "resolve", selector)
 			if code != 2 {
 				t.Fatalf("exit = %d, want 2 (usage error)\nstdout: %s\nstderr: %s", code, stdout, stderr)
 			}
-			for _, valid := range []string{"intake", "apply", "review", "hydrate", "ship", "review-pr", "session", "worker", "quick"} {
+			for _, valid := range []string{"intake", "apply", "review", "hydrate", "ship", "review-pr", "session", "worker", "fast"} {
 				if !strings.Contains(stderr, valid) {
 					t.Errorf("stderr must name the valid selector %q: %s", valid, stderr)
 				}

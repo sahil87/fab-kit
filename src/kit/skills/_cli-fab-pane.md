@@ -144,9 +144,9 @@ This query needs no change argument and creates no dispatch records. See `_dispa
 | `intake` | `session` |
 | `apply`, `hydrate`, `review-pr` | `worker` |
 | `review` | `review` |
-| `ship` | `quick` |
+| `ship` | `fast` |
 
-The roles `session`, `worker`, and `quick` produce `kind: role`. `review` resolves as a stage. Other selectors, wrong argument counts, and output formats other than `yaml` exit `2`. Only supplied overrides go to gig, including `--model=`. These flags affect this query. Launch verbs re-resolve with gig's current settings.
+The roles `session`, `worker`, and `fast` produce `kind: role`. `review` resolves as a stage. Other selectors, wrong argument counts, and output formats other than `yaml` exit `2`. Only supplied overrides go to gig, including `--model=`. These flags affect this query. Launch verbs re-resolve with gig's current settings.
 
 `-o yaml` uses a stable key order. This example abbreviates command arrays:
 

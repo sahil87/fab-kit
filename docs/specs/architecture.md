@@ -220,10 +220,10 @@ checklist:
     - ux
 
 # Agent choice is NOT configured here: which CLI, model and effort plays a role
-# (session / worker / review / quick) is gig's decision (`gig preset`, a repo gig.yaml,
+# (session / worker / review / fast) is gig's decision (`gig preset`, a repo gig.yaml,
 # a context hook), and fab maps its stages to those roles with a fixed,
 # non-overridable table (intake: session / apply, hydrate, review-pr: worker /
-# review: review / ship: quick). The former agent.*, agent_presets and clis keys were
+# review: review / ship: fast). The former agent.*, agent_presets and clis keys were
 # removed (261202-8ixj); `fab config upgrade` deletes any a file still carries.
 # `fab dispatch resolve <stage|role> -o yaml` reports gig's answer plus fab's dispatch
 # rung at sub-agent dispatch time; see docs/specs/stage-models.md.

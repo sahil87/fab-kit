@@ -508,7 +508,7 @@ func TestSetupCheck_FailureFindingExits1(t *testing.T) {
 	// gig resolves the worker role to agy, whose binary is absent — a real problem.
 	setupCheckFixture(t, "project:\n  name: test\n", "claude")
 	fake := gigtest.Install(t)
-	for _, role := range []string{"session", "review", "quick"} {
+	for _, role := range []string{"session", "review", "fast"} {
 		fake.Who(t, role, gigtest.ClaudeAnswer(role))
 	}
 	worker := gigtest.ClaudeAnswer("worker")

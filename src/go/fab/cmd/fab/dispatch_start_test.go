@@ -91,7 +91,7 @@ func setupDispatchRepoGig(t *testing.T, dispatchCmd, sessionCmd string) (repoRoo
 			worker.Command.Run = shellparse.Words(dispatchCmd)
 		}
 	}
-	for _, role := range []string{"session", "review", "quick"} {
+	for _, role := range []string{"session", "review", "fast"} {
 		fake.Who(t, role, gigtest.ClaudeAnswer(role))
 	}
 	fake.Who(t, "worker", worker)

@@ -16,7 +16,7 @@ const (
 	GigRoleSession = "session" // the agents a user talks to; intake
 	GigRoleWorker  = "worker"  // execution: apply, review-pr, hydrate
 	GigRoleReview  = "review"  // review — author/critic separation
-	GigRoleQuick   = "quick"   // ship and other near-mechanical work
+	GigRoleFast    = "fast"    // ship and other near-mechanical work
 )
 
 // gigStageRoles is the FIXED stage → gig role map: Go policy, not user-overridable
@@ -27,12 +27,12 @@ var gigStageRoles = map[string]string{
 	"review-pr": GigRoleWorker,
 	"review":    GigRoleReview,
 	"hydrate":   GigRoleWorker,
-	"ship":      GigRoleQuick,
+	"ship":      GigRoleFast,
 }
 
 // gigRoleNames are the four gig roles fab uses, accepted as selectors as themselves.
 var gigRoleNames = map[string]bool{
-	GigRoleSession: true, GigRoleWorker: true, GigRoleReview: true, GigRoleQuick: true,
+	GigRoleSession: true, GigRoleWorker: true, GigRoleReview: true, GigRoleFast: true,
 }
 
 // GigRoleForStage returns the gig role a pipeline stage maps to and whether the
@@ -68,7 +68,7 @@ func GigRoleNames() []string {
 // four gig roles fab uses passes through as itself (kind "role"). A stage name wins,
 // so `review` — both a stage and a role, asking gig for the same role either
 // way — reports as the stage the pipeline skills typed. Anything else, including
-// the retired fab role aliases (default, operator, doing, fast), is not a
+// the retired fab role aliases (default, operator, doing), is not a
 // selector: ok is false.
 func GigRole(selector string) (role, kind string, ok bool) {
 	if role, ok := gigStageRoles[selector]; ok {

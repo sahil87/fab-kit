@@ -14,7 +14,7 @@ func TestPaneOpen_ResolvesViaGigWithThePinnedCLI(t *testing.T) {
 	fake := gigtest.Install(t)
 	fake.WhoAny(t, gigtest.ClaudeAnswer("session"))
 	fake.WhoCLI(t, "session", "codex", gigtest.CodexAnswer("session"))
-	fake.WhoCLI(t, "quick", "codex", gigtest.CodexAnswer("quick"))
+	fake.WhoCLI(t, "fast", "codex", gigtest.CodexAnswer("fast"))
 	chdirTestEnv(t, t.TempDir(), map[string]string{"TMUX": "", "TMUX_PANE": ""})
 
 	for _, c := range []struct {
@@ -22,7 +22,7 @@ func TestPaneOpen_ResolvesViaGigWithThePinnedCLI(t *testing.T) {
 		want []string
 	}{
 		{[]string{"open", "--cli", "codex"}, []string{"who", "session", "--cli", "codex", "--json"}},
-		{[]string{"open", "--cli", "codex", "--role", "quick"}, []string{"who", "quick", "--cli", "codex", "--json"}},
+		{[]string{"open", "--cli", "codex", "--role", "fast"}, []string{"who", "fast", "--cli", "codex", "--json"}},
 	} {
 		out, _, err := runPaneCmd(t, c.args...)
 		if err != nil {

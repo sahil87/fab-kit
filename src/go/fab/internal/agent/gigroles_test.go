@@ -17,7 +17,7 @@ func TestGigStageRoleMap(t *testing.T) {
 		"review-pr": "worker",
 		"review":    "review",
 		"hydrate":   "worker",
-		"ship":      "quick",
+		"ship":      "fast",
 	}
 	for stage, role := range want {
 		got, ok := GigRoleForStage(stage)
@@ -47,13 +47,13 @@ func TestGigRole_StagesAndShippedRolesOnly(t *testing.T) {
 		{"session", "session", "role"},
 		{"worker", "worker", "role"},
 		{"review", "review", "stage"}, // both a stage and a role, the same gig role either way; the stage name wins
-		{"quick", "quick", "role"},
+		{"fast", "fast", "role"},
 		// stages
 		{"intake", "session", "stage"},
 		{"apply", "worker", "stage"},
 		{"review-pr", "worker", "stage"},
 		{"hydrate", "worker", "stage"},
-		{"ship", "quick", "stage"},
+		{"ship", "fast", "stage"},
 	}
 	for _, c := range cases {
 		role, kind, ok := GigRole(c.selector)
@@ -64,10 +64,10 @@ func TestGigRole_StagesAndShippedRolesOnly(t *testing.T) {
 }
 
 // TestGigRole_RetiredAliasesAndUnknownNamesAreNotSelectors: fab's retired role
-// names (default, operator, doing, fast) and anything else are not selectors, so
-// they can never reach gig as a role.
+// names (default, operator, doing) and anything else (quick included) are not
+// selectors, so they can never reach gig as a role.
 func TestGigRole_RetiredAliasesAndUnknownNamesAreNotSelectors(t *testing.T) {
-	for _, selector := range []string{"", "default", "operator", "doing", "fast", "scribe", "Apply"} {
+	for _, selector := range []string{"", "default", "operator", "doing", "quick", "scribe", "Apply"} {
 		if role, kind, ok := GigRole(selector); ok {
 			t.Errorf("GigRole(%q) = (%q, %q, true), want not ok", selector, role, kind)
 		}
