@@ -7,10 +7,6 @@ description: "Advance the active change one pipeline stage — intake, apply, re
 
 > Read the `_preamble` skill first (deployed to `.agents/skills/` via `fab sync`). Then follow its instructions before proceeding.
 
-> **Stage-conditional helpers** (see `_preamble.md` § Skill Helper Declaration): The sequencer reads `.agents/skills/_dispatch/SKILL.md` before any post-intake dispatch (Normal Flow Step 1). For intake regeneration, read `.agents/skills/_intake/SKILL.md` and `.agents/skills/_srad/SKILL.md`. For the apply entry's Plan Generation sub-step, read `.agents/skills/_generation/SKILL.md` and `.agents/skills/_srad/SKILL.md`. Read `.agents/skills/_review/SKILL.md` only on entering Review Behavior. The dispatch prompt carries the worker's obligations.
-
----
-
 ## Contents
 
 - [Purpose](#purpose)
@@ -22,7 +18,6 @@ description: "Advance the active change one pipeline stage — intake, apply, re
 - [Hydrate Behavior](#hydrate-behavior)
 - [Reset Flow (with stage argument)](#reset-flow-with-stage-argument)
 - [Error Handling](#error-handling)
-- [Key Properties](#key-properties)
 
 ---
 
@@ -30,7 +25,7 @@ description: "Advance the active change one pipeline stage — intake, apply, re
 
 Advance through the 6-stage Fab pipeline one step at a time. Each invocation handles the current stage's work and transitions to the next. When called with a stage argument, resets to that stage and re-runs from there.
 
-> **One-stage sequencer** — post-intake `/fab-continue` dispatches the current stage per Normal Flow Step 1. Intake runs in the main session. The automatic drivers’ inline stages are governed by `_pipeline.md` § Light Lane.
+Use `/fab-archive` to move the change folder or clear its active pointer.
 
 ---
 
@@ -46,7 +41,7 @@ Both may be provided in any order. Stage names are treated as reset targets; all
 ## Pre-flight
 
 1. Classify arguments: stage name vs. change-name override (stage names take priority)
-2. Run preflight per `_preamble.md` §2
+2. Run preflight per `_preamble.md` § 2. Change Context
 3. Use preflight's `stage` and `progress` fields for all subsequent logic
 
 ---
@@ -55,32 +50,26 @@ Both may be provided in any order. Stage names are treated as reset targets; all
 
 ### Step 1: Determine Current Stage
 
-Dispatch on preflight's derived `stage` and `display_state`. If progress is `pending`, run `fab status start <change> <stage> fab-continue` before dispatching. **Review-failed dispatch**: if `progress.review` is `failed` (an exhausted `/fab-ff`/`/fab-fff` rework loop, or an interrupted fail→reset sequence), do NOT re-run review — use the `review`/`failed` row below: present the rework menu directly. (Driver re-runs of `/fab-ff`/`/fab-fff` instead recover via `fab status start <change> review` per `_pipeline.md` Resumability — that autonomous path is theirs, not this skill's.) **Review-pr-failed dispatch**: if `progress.review-pr` is `failed` (a failed PR-review run — `gh` missing, no PR found, or a processing error), use the `review-pr`/`failed` row below: re-execute `/git-pr-review` behavior — a FAILED PR review MUST NOT fall through to the "all `done`" row and read as complete.
+Run `fab status start <change> <stage> fab-continue` before dispatch when the stage is pending. Check `progress.review` and `progress.review-pr` for `failed` before routing on the derived stage and display state. A failure takes its table row below, even if the derived stage points at a later stage or the run looks complete.
 
-**State-based dispatch**: Intake is the only planning stage, and the only stage `/fab-continue` runs in the main session. **Every post-intake stage (apply / review / hydrate) that `/fab-continue` runs is dispatched as a sub-agent** — `/fab-continue` is a one-stage sequencer for those stages (full contract below). Ship and review-pr delegate to `/git-pr` and `/git-pr-review`, which self-manage their transitions. The automatic drivers use the same block and sequencer contract. See `_pipeline.md` for their choice of worker.
+**State-based dispatch.** Run intake in the main session. Before dispatching any post-intake stage, read `.agents/skills/_dispatch/SKILL.md`. For apply, review, and hydrate, send the matching Behavior block to a fresh worker per `_dispatch.md` § Stage Dispatch Procedure. Skip recursive `/fab-continue` calls. The block returns its result and runs no `fab status` transitions. The sequencer interprets the result and takes the transition. The automatic drivers use the same block contract, with inline apply and hydrate in `_pipeline.md` § Light Lane.
 
-- **`ready`** (intake) → Finish intake (auto-activates apply), then run the apply sequencer (resolve + dispatch the apply sub-agent — its entry sub-step generates `plan.md`, then runs tasks — then finish apply)
-- **`active`** (intake) → Generate intake if missing and advance to `ready` (backward compat for interrupted generations) — main session, no dispatch
-- **`active`/`ready`** (post-intake execution) → follow the stage's row below
-
-**Sub-agent dispatch contract (apply / review / hydrate):** Follow `_dispatch.md` § Stage Dispatch Procedure with a fresh worker and the actions in the matching row below. Do not invoke `/fab-continue` recursively.
-
-Ship and review-pr use `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). This sequencer reconciles any outstanding transition with the only-if-still-active guards below.
+Ship and review-pr follow `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). The sequencer reconciles outstanding transitions using the active-state guards below.
 
 | Derived stage | State | Action |
 |---------------|-------|--------|
 | `intake` | `ready` | finish intake (auto-activates apply) → dispatch Apply Behavior (Plan Generation as needed, then Task Execution) → on success `finish <change> apply fab-continue` (auto-activates review) |
 | `intake` | `active` | generate intake if missing (read `.agents/skills/_srad/SKILL.md` and `.agents/skills/_intake/SKILL.md` first, then follow `_intake.md` § Intake Generation Procedure) → advance to `ready` (main session — no dispatch) |
 | `apply` | `active`/`ready` | Dispatch Apply Behavior (Plan Generation as needed, then Task Execution) → on completion run `finish <change> apply fab-continue` (auto-activates review) |
-| `review` | `active`/`ready` | Dispatch Review Behavior with `mode: full` and `pass: initial` → handle the result per § Verdict (Path A) |
-| `review` | `failed` | *(Keys on `progress.review == failed` via the guard above. Preflight does surface a parked failure — `display_stage`/`display_state` read `review`/`failed` via DisplayStage's failed tier — but the derived routing `stage` lands on the next pending stage, so the progress map is the reliable key.)* Run `reset <change> apply fab-continue` (the same post-fail reset the Verdict fail path runs — review cascades to `pending`, apply re-activates), then present the rework menu (Review Behavior § Verdict, **Fail** options table) directly and stop for the user's choice — do NOT re-run review first |
+| `review` | `active`/`ready` | Dispatch Review Behavior → handle the result per § Verdict |
+| `review` | `failed` | Run `fab status reset <change> apply fab-continue`, present the § Verdict rework menu, and stop for the user's choice. Skip review. |
 | `hydrate` | `active`/`ready` | Run the existing-record check for hydrate, then take any deferred pane reap still due per `_dispatch.md` § CLI-Adapter Dispatch → dispatch fresh Hydrate Behavior → on success run `finish <change> hydrate fab-continue` |
 | `ship` | `active` | *(`ready` is unreachable — ship's AllowedStates are `{pending, active, done, skipped}`.)* Dispatch `/git-pr {name}` per `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). Git-pr finishes ship internally (its Step 4b). Only if the stage is still `active` after it returns, run `finish <change> ship fab-continue` (ship is terminal). |
 | `review-pr` | `active` | *(`ready` is unreachable — review-pr's AllowedStates are `{pending, active, done, failed, skipped}`.)* Dispatch `/git-pr-review {name}` per `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). It routes terminal outcomes through its Step 6. Only if the stage is still `active` after return, run `finish <change> review-pr fab-continue` on success or no reviews, or `fail <change> review-pr` on failure. |
-| `review-pr` | `failed` | *(Keys on `progress.review-pr == failed` via the guard above.)* Dispatch `/git-pr-review {name}` per `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). Its Step 0 runs `fab status start <change> review-pr`, which accepts `failed → active`. Apply the same only-if-still-active guards as the previous row. Do NOT route through `reset` — its From-set is `{done, ready, skipped}`, so the CLI rejects it for `failed`. |
+| `review-pr` | `failed` | Dispatch as in the active row. In Step 0, `/git-pr-review` uses `fab status start <change> review-pr` to recover `failed → active`. Skip reset on failure. |
 | all `done` | — | Block: "Change is complete." |
 
-> **PR boundary actions.** Every `finish` of apply / review / hydrate in the table above is followed by the matching boundary of `_pipeline.md` § PR Boundary Procedure (apply-exit open / review-pass / hydrate) — that section owns the mechanics; this skill points, never restates. The sequencer runs the procedure inline in its own context, after reading the dispatched worker's result. The ship/review-pr rows delegate to `/git-pr` / `/git-pr-review`, which handle the PR themselves.
+> **PR boundary actions.** After a successful apply, review, or hydrate finish, run the matching boundary inline per `_pipeline.md` § PR Boundary Procedure.
 
 ### Step 2: Load Context
 
@@ -88,21 +77,11 @@ Load per `_preamble.md` layers. Stage-specific additions: intake loads memory fi
 
 ### Step 3: SRAD + Generation
 
-**Intake only** (main session — the only non-dispatched stage): For intake regeneration, apply SRAD before generating using the helper read in the intake-`active` row. Budget: 1-2 unresolved questions. Tentative decisions get `<!-- assumed: ... -->` markers. (Inside apply, under-specified requirements are resolved inline as graded SRAD assumptions in `plan.md` `## Assumptions` — not as questions or markers.)
-
-**Post-intake stages** run their procedure **inside the dispatched sub-agent** (per the dispatch contract in Step 1), not in the sequencer: apply → [Apply Behavior](#apply-behavior) (entry reads `_generation.md` and `_srad.md` at point of use when generating a plan), review → [Review Behavior](#review-behavior) (reads `_review.md` at point of use), hydrate → [Hydrate Behavior](#hydrate-behavior). The sub-agent reads its Behavior section and any stage-conditional helper at its point of use.
-
-**No scoring at any stage `/fab-continue` runs.** Intake scoring is authoritative and is performed by `/fab-new` / `/fab-clarify`; `/fab-continue` operates only at apply and later, where there is no scoring.
+For intake regeneration, apply SRAD using the helper in the active-intake row. Budget 1–2 unresolved questions and mark Tentative decisions with `<!-- assumed: ... -->`. For apply assumptions, see `_generation.md` § Plan Generation Procedure. Skip scoring throughout this skill.
 
 ### Step 4: Update `.status.yaml`
 
-Use event commands via CLI to update `.status.yaml`. The `finish` command handles the transition atomically: `fab status finish <change> <completed-stage> fab-continue` (sets `{completed}` → `done`, auto-activates the next pending stage, refreshes `last_updated` + `stage_metrics`).
-
-For other state changes, use the appropriate event command (driver is always optional):
-- `fab status start <change> <stage> fab-continue` — pending → active (plus failed → active for review/review-pr only)
-- `fab status advance <change> <stage>` — active → ready
-- `fab status fail <change> <stage>` — active → failed (review/review-pr only)
-- `fab status reset <change> <stage> fab-continue` — done/ready/skipped → active (cascades downstream to pending)
+Use the transition commands in `_preamble.md` § Common fab Commands and the state guards in Step 1. Attribute sequencer finishes with `fab status finish <change> <completed-stage> fab-continue`.
 
 ### Step 5: Output
 
@@ -112,9 +91,9 @@ Display summary. Include Assumptions summary for planning stages. End with `Next
 
 ## Apply Behavior
 
-> **This section is the apply block — it runs in a dispatched sub-agent** per the sub-agent dispatch contract in Normal Flow Step 1 (the one exception: in the `/fab-ff`/`/fab-fff` **light lane** the sequencer runs it inline in its own context — `_pipeline.md` § Light Lane): the block runs no `fab status` command and returns results only; the sequencer owns the `finish`/`fail`/`reset` transitions. The `finish` steps below are the sequencer's, shown for the end-to-end picture.
+> See Normal Flow Step 1 for the block contract.
 
-Apply runs as **two sub-steps in a single dispatch**: a Plan Generation entry sub-step that produces `plan.md`, followed by the Task Execution main sub-step.
+Apply runs Plan Generation followed by Task Execution in the same dispatch.
 
 ### Preconditions
 
@@ -122,63 +101,39 @@ Apply runs as **two sub-steps in a single dispatch**: a Plan Generation entry su
 
 ### Plan Generation (entry sub-step)
 
-1. **If `plan.md` already exists** with at least a `## Tasks` heading: skip generation entirely. Resumability path — the existing plan is authoritative; user-edited entries are preserved. To force regeneration, the user MUST delete `plan.md` before re-running `/fab-continue`.
-2. **Otherwise**: read `.agents/skills/_srad/SKILL.md` and `.agents/skills/_generation/SKILL.md` if not already loaded, then invoke the **Plan Generation Procedure**. Write `plan.md` to the change folder. `fab status refresh` recomputes `plan.generated`, `plan.task_count`, and `plan.acceptance_count` on `.status.yaml`, self-healed at the next `advance`/`finish`/`preflight` — no manual call needed.
-3. Apply MUST ignore the `## Acceptance` section during the main sub-step — that section is consumed by review.
+1. **If `plan.md` already exists** with at least a `## Tasks` heading: keep the existing plan, including user edits. The user can force regeneration by deleting `plan.md` before rerunning `/fab-continue`.
+2. **Otherwise**: read `.agents/skills/_srad/SKILL.md` and `.agents/skills/_generation/SKILL.md` if not already loaded, then use `_generation.md` § Plan Generation Procedure to write `plan.md` in the change folder. Plan metadata recomputes at the next `advance`, `finish`, or `preflight` without a manual refresh.
 
 ### Pattern Extraction
 
-Before executing the first unchecked task, read existing source files in the areas the change will touch and extract:
-
-1. **Naming conventions** — variable/function/class naming style observed in surrounding code
-2. **Error handling** — how the codebase handles errors (exceptions, Result types, error codes, etc.)
-3. **Structure** — typical function length, module boundaries, import organization
-4. **Reusable utilities** — existing helpers or shared modules that new code should use instead of reimplementing
-
-Hold these patterns as context for all subsequent task execution within the same apply run.
-
-If `fab/project/code-quality.md` exists, load its `## Principles` as additional implementation constraints alongside extracted patterns. If a `## Test Strategy` section is defined, it governs test timing (default: `test-alongside`).
-
-**Skip on resume**: When resuming mid-apply (some tasks already `[x]`), pattern extraction is skipped — patterns are re-derived implicitly from reading task-relevant source files.
+Before the first task, read neighboring source to identify naming, error handling, structure, and reusable utilities. Apply those patterns throughout the run, along with `fab/project/code-quality.md` § Principles and § Test Strategy when defined (default `test-alongside`). When tasks are already checked, derive the patterns from each task's relevant files as you resume.
 
 ### Task Execution (main sub-step)
 
-1. Parse the `## Tasks` section of `plan.md` — content between `## Tasks` and the next `## ` heading (typically `## Execution Order` or `## Acceptance`). The `## Acceptance` section is OUT OF SCOPE for apply.
-2. If a top-level `## Execution Order` heading is present in `plan.md`, parse its body separately (content between `## Execution Order` and the next `## ` heading) and use it to constrain task ordering in step 4. If absent, infer ordering from phase/`[P]`-marker conventions alone.
-3. Parse tasks: `- [ ]` = remaining, `- [x]` = skip
-4. If all checked: return completion status (the sequencer runs `finish <change> apply` — the block runs no `fab status` command). Stop.
-5. Execute in phase order; within phases, non-`[P]` sequential, `[P]` parallelizable. Respect Execution Order constraints parsed in step 2.
-6. For each unchecked task:
-   1. Read source files relevant to this task
-   2. Implement per the plan's `## Requirements`, constitution, and extracted patterns
-   3. Prefer reusing existing utilities over creating new ones
-   4. Keep functions focused — if implementation exceeds the codebase's typical function size, consider extracting
-   5. Write tests per `fab/project/code-quality.md` test strategy (default: `test-alongside`)
-   6. Run tests, fix failures
-   7. Mark `[x]` immediately
-7. On completion: return completion status (or failure with task ID + reason). The sequencer runs `finish <change> apply fab-continue` (auto-activates review) after the block returns success.
+1. Read `## Tasks` and optional `## Execution Order` in `plan.md`, each through the next top-level `##` heading. Leave `## Acceptance` to review.
+2. Skip checked tasks. Run unchecked tasks in phase order and obey the Execution Order. Within each phase, run unmarked tasks sequentially. `[P]` tasks may run in parallel.
+3. For each unchecked task, read its source files and implement against the requirements, constitution, and extracted patterns. Reuse utilities and keep functions focused. Follow the test strategy from § Pattern Extraction, run the tests, fix failures, and mark the task `[x]` immediately.
+4. Return completion once all tasks are checked or return failure with the task ID and reason.
 
 ### Resumability
 
-Plan Generation sub-step is skipped per its step 1 (an existing `plan.md` with a `## Tasks` heading). Task Execution starts from the first unchecked item; checked items assumed complete.
+See § Plan Generation (entry sub-step) and § Task Execution (main sub-step) for the plan and task checkpoints.
 
 ---
 
 ## Review Behavior
 
-> **This section is the review block — it always runs in a dispatched sub-agent** per the sub-agent dispatch contract in Normal Flow Step 1. A manual `/fab-continue` review always dispatches a fresh worker with `mode: full` and `pass: initial`, including after manual rework. The drivers' Auto-Rework Loop owns delta re-review (`_pipeline.md` item 4). The single review worker runs the procedure inline and does not dispatch any further sub-agent. **Findings are the block's return value, not conversation**: the block never branches on caller and returns the result to the sequencer, which owns the transitions below.
+> See Normal Flow Step 1 for the block contract. Manual review always starts a fresh worker with `mode: full` and `pass: initial`, including after manual rework.
 
-The review worker reads `.agents/skills/_review/SKILL.md` (if not already loaded), then executes **Shared Review Dispatch** with the `mode`, `pass`, and `change_type` supplied by the sequencer.
+Read `.agents/skills/_review/SKILL.md` and execute its procedure with the supplied `mode`, `pass`, and `change_type`. Use the same procedure regardless of caller.
 
 ### Verdict
 
-> Verdict transitions are the **sequencer's** (manual `/fab-continue`, Path A), not the dispatched block's. In Paths B/C/D the driver's Auto-Rework Loop (`_pipeline.md`) takes the equivalent actions autonomously.
-
-Follow `_pipeline.md` § Review Result Handling, including its basis-less must-fix downgrade and Deferred Findings update. Use the resulting verdict for Pass or Fail below.
+The sequencer follows `_pipeline.md` § Review Result Handling and uses the rule in `_review.md` § Findings & Verdict. For automated rework, see `_pipeline.md` § Auto-Rework Loop.
 
 **Pass**: Run `fab status finish <change> review fab-continue` (auto-activates hydrate). Update acceptance progress via `fab status set-acceptance <change> acceptance_completed <N>`. Take any deferred review reap still due per `_dispatch.md` § CLI-Adapter Dispatch step 3. Output report + `Next: {per state table}`.
 
-**Fail** (manual rework — Path A, the `/fab-continue` sequencer): Run `fab status fail <change> review` then `fab status reset <change> apply fab-continue`. Update acceptance progress via `fab status set-acceptance <change> acceptance_completed <N>`. Present the returned findings with priority annotations, then offer rework options:
+**Fail** (manual `/fab-continue` rework): Run `fab status fail <change> review` then `fab status reset <change> apply fab-continue`. Update acceptance progress via `fab status set-acceptance <change> acceptance_completed <N>`. Present the returned findings with priority annotations, then offer rework options:
 
 | Option | When | Action |
 |--------|------|--------|
@@ -192,7 +147,7 @@ Address every must-fix finding during rework. Should-fix and scope entries remai
 
 ## Hydrate Behavior
 
-> **This section is the hydrate block.** Manual `/fab-continue` dispatches a fresh sub-agent per Normal Flow Step 1. In the `/fab-ff`/`/fab-fff` **light lane**, the sequencer runs the block inline (`_pipeline.md` § Light Lane). In the **full lane**, the block may run in the continued apply worker (`_dispatch.md` § Worker Continuation). In every case the block returns completion status and runs no `fab status` transition. The sequencer runs `finish`.
+> See Normal Flow Step 1 for the block contract. Full-lane hydrate may run in the continued apply worker per `_dispatch.md` § Worker Continuation.
 
 ### Preconditions
 
@@ -201,36 +156,30 @@ Address every must-fix finding during rework. Should-fix and scope entries remai
 
 ### Steps
 
-1. Final validation: all `## Tasks` and `## Acceptance` items in `plan.md` are `[x]`
+1. Validate § Preconditions.
 2. Concurrent change check: warn on overlap with other changes referencing same memory paths
 3. **Read `## Deletion Candidates`** from `plan.md` when present — informational only. Hydrate MAY reference candidates in memory updates (e.g., a Design Decision noting follow-up cleanup). Hydrate MUST NOT generate or modify the section (generation is review's responsibility) and MUST treat an absent section as "no findings" without error
-4. Hydrate `docs/memory/`:
-   - **FKF frontmatter (from template)**: create new files/domains from the canonical memory-file shape — **read `$(fab kit-path)/templates/memory.md`** (the single source of truth for the shape, the same on-demand template read used for `$(fab kit-path)/templates/intake.md`) and fill its FKF frontmatter (`type: memory` constant plus a curated `description:` one-liner, per `$(fab kit-path)/reference/fkf.md` §3.1–§3.2) and body skeleton. The `description:` is a curated **one-line index-row summary capped at 500 characters and free of change-ids** (FKF §3.2) — a routing signal, not a summary or provenance record; put detail *and* provenance citations in the body (`## Overview`/`## Requirements`/`## Design Decisions`), never in the description (`fab docs-index docs/memory` warns over the 500 cap — advisory to 1000 runes, blocking `--check` past it; a change-id in the description is likewise a blocking finding). Update existing files (Requirements, Design Decisions, keep `description:` accurate, **within the 500-char cap, and free of change-ids**, and **stamp the `type: memory` constant when an edited legacy file is missing it** so the file you touch becomes FKF-conforming — FKF §2/§3.1 require `type: memory` on every memory file, stamped by every memory writer). **After any body edit, re-check the `description:` still routes the file accurately** — one line, ≤500 chars, change-id-free (FKF §3.2). A body edit can leave the description stale (drifted far past cap, or now describing the wrong scope); re-reading it after the body grows is what keeps the routing signal accurate.
-   - **No per-file `## Changelog`**: memory files no longer carry a `## Changelog` section (FKF §3.3) — instead, record what changed once via `fab status set-summary {change} "<one-line what-changed>"` (the C-lite `summary:` source line, FKF §6.3, authored once at hydrate; `fab docs-index docs/memory` joins it with git history to generate the per-folder `log.md`).
-   - **Bundle-relative cross-links**: any memory↔memory link you write MUST use the bundle-relative `/...` form (resolved from `docs/memory/`, FKF §7); links *out* of the bundle (to source, specs, URLs) stay repo-relative/absolute-URL.
-   - **Merge as current truth (present-truth body style, FKF §3.3)**: the unit of memory is the **topic/section**, not the change. Before writing, locate the section that already documents this topic and **rewrite it to state current truth** — do NOT append (or update-in-place) a change-keyed delta entry. Superseded statements are **removed, not narrated**: never write "renamed X→Y in {id}", "this inverts {id}'s claim", or "was `old.value`" in the body. The change's dated *what* is already captured once via `fab status set-summary` → `log.md` (the C-lite step above), so the body carries no transition narration. Provenance in the body is citation-only — a trailing `(change-id)` / `*Introduced by*: {change-name}` (§3.3), and **headings carry no change-ids**: a heading names its topic (`## Dispatch States`), never a change (`### Dispatch States (xu0k)`) — never introduce a change-id-suffixed heading. This is the same present-truth rewrite `docs-hydrate-memory.md` performs; it also gives the idempotency the former by-change-name dedup gave — a re-run rewrites the same section to the same current truth without duplicating it.
-   - **Rationale → Design Decisions, not narration**: any *why*, rejected alternative, or constraint explanation goes into a `## Design Decisions` entry in the four-field shape (**Decision** / **Why** / **Rejected** / *Introduced by*), never as inline narration in Overview/Requirements prose (FKF §3.3). The **changelog-bullet shape is banned inside `## Design Decisions`**: an entry like `- **{change-id} — retired X**` is change history (`log.md`'s job, §6), not a design decision — a DD entry heading is a decision *title*, never a change-id.
-5. **Post-hydrate self-check** (scoped to files touched *this run*, runs **before** the index regen in step 6): re-read every file you touched this run and strip any transition phrasing you just introduced — no "renamed / now / previously / no longer / was `old.value`" narration, no change-keyed delta paragraph left below an older paragraph on the same topic, no change-ids in headings — and confirm each touched file's `description:` still routes (one line, ≤500 chars, change-id-free). This is a self-review of *this hydrate's own writes*, not a corpus sweep (draining pre-existing debt across the tree is `/docs-distill-memory`'s job). A merge that already rewrote each section to current truth leaves nothing to strip — the check is the safety net that catches narration reflexively introduced during the write.
+4. Hydrate `docs/memory/` (including new domains as needed). Read `$(fab kit-path)/templates/memory.md` for the canonical shape and FKF writer rules. Apply them when creating a file or updating Requirements and Design Decisions. Record the change once via `fab status set-summary {change} "<one-line what-changed>"`, the hydrate-authored C-lite source that the indexer joins with git history for each folder's generated `log.md` (FKF §6.3).
+5. **Post-hydrate self-check**: Before index regeneration, re-read only the files touched this run. Strip transition narration and change-keyed entries per the template's body rules, and confirm each touched `description:` still routes accurately. Use `/docs-distill-memory` for existing debt across the tree.
 6. **Regenerate indexes**: run `fab docs-index docs/memory` to regenerate the root (domains-only), domain, and sub-domain indexes — never hand-edit index rows. The hand-managed `manual` block in generated primary landings is likewise preserved verbatim, not edited; its rule is owned by `_cli-fab-docs.md` § fab docs-index. On any merge conflict in a generated `docs/memory/**/index.md` or `log.md`, do **not** hand-merge: resolve the topic files, re-run `fab docs-index docs/memory`, take its output wholesale (FKF §5, `$(fab kit-path)/reference/fkf.md`).
    - **Refuse-before-regen guard (defense-in-depth)**: before that regen, consult `fab docs-index docs/memory --check`; on **exit 2** (destructive loss) refuse to regenerate and surface the pointer `→ run /docs-reorg-memory to remediate ...` (the coordinating skill that relocates tombstone rows and dispatches `/docs-hydrate-memory` backfill mode for descriptions; backfill alone does not relocate tombstones). For first-run adoption semantics, consult `_cli-fab-docs.md` § fab docs-index; retain the guard for subsequent navigation losses.
    - **Shape SHOULD guidance**: aim for ~5–12 files/folder, depth ≤3, introduce a sub-domain only for a cohesive ≥8-file cluster; `_shared/` and `_unsorted/` are width-exempt. Heed any non-fatal shape warnings `fab docs-index docs/memory` prints (advisory only).
-7. Return completion status to the sequencer for the `finish` transition.
-8. **Pattern capture** *(optional)*: If the change introduced non-obvious implementation patterns that future changes should follow (e.g., a new error handling approach, a reusable abstraction), note them in the relevant memory file's `## Design Decisions` section as a **four-field entry** (**Decision** / **Why** / **Rejected** / *Introduced by*) stating present-tense design intent — provenance is the `*Introduced by*: {change-name}` field (or a trailing `(change-id)` citation), never free-text change-name narration in the prose and never a `- **{change-id} — …**` changelog bullet (FKF §3.3). Skip for implementations that follow existing patterns without introducing new ones
+7. Return completion status.
+8. **Pattern capture** (optional): Record new, non-obvious implementation patterns in the relevant file's `## Design Decisions` using the template's guidance. Skip when the implementation follows existing patterns.
 
 ---
 
 ## Reset Flow (with stage argument)
 
-1. **Validate**: Must be one of the 6 stage names. If `tasks` or `spec` is passed, error with: `"tasks"/"spec" stages were removed — use /fab-continue apply to re-run apply (delete plan.md first to force regeneration), or /fab-continue intake then /fab-clarify to rework the intake.`
+1. **Validate** the target against § Arguments. For legacy or unknown targets, use § Error Handling.
 2. **Load context** for the target stage
 3. **Reset `.status.yaml`**: Reset's From-set is `{done, ready, skipped}` — handle the non-resettable current states first:
-   - Target already **`active`** (e.g., re-running an interrupted reset): skip this call — the state is already what the reset would produce; proceed directly to step 4 (re-running a reset is a state-wise no-op — idempotency, a fab-kit design principle).
-   - Target **`failed`** (review/review-pr only — no other stage can hold it): do NOT reset — `failed` recovery belongs to `start` (failed → active). Stop the Reset Flow and follow the matching `failed` dispatch row in Step 1 instead (review → post-fail reset + rework menu; review-pr → re-execute `/git-pr-review` behavior).
+   - Target already **`active`**: skip the reset and execute step 4.
+   - Target **`failed`**: stop the Reset Flow and follow the matching failed row in Normal Flow Step 1.
    - Target **`pending`**: error — `Stage '{stage}' has not run yet — nothing to reset. Run /fab-continue to advance to it.`
    Otherwise run `fab status reset <change> <stage> fab-continue`. This atomically sets the target stage → `active` and cascades all downstream stages → `pending`. Stages before the target are preserved.
-4. **Execute**: Intake reset regenerates the intake artifact. Execution stages (apply onward) re-run (task checkboxes NOT reset; `plan.md` is also preserved on disk — to force plan regeneration the user MUST delete `plan.md` before re-running `/fab-continue`).
-5. **Invalidate downstream**: intake reset → all downstream pending. The `reset` command handles the status cascading automatically.
-6. **Post-execution**: For the **intake reset**, after regenerating the artifact, use `fab status advance <change> <stage>` to move intake back to `ready` and stop there — **do not** run `finish`, to avoid auto-activating apply. For **execution resets**, use the normal `finish` commands, which will auto-activate the next pending stage.
+4. **Execute**: Regenerate intake or rerun the target execution stage. Preserve `plan.md` and task checkmarks per § Apply Behavior.
+5. **Post-execution**: For the **intake reset**, after regenerating the artifact, use `fab status advance <change> <stage>` to move intake back to `ready` and stop there — **do not** run `finish`, to avoid auto-activating apply. For **execution resets**, use the normal `finish` commands, which will auto-activate the next pending stage.
 
 ---
 
@@ -247,14 +196,3 @@ Address every must-fix finding during rework. Should-fix and scope entries remai
 | Template file missing | "Template not found — kit may be corrupted." |
 
 > Recovery commands in these messages are shown argless: the change reference of the current invocation is implied (active, or the `[change-name]` override). When this invocation targeted an override change, re-run the suggested command with the same `<change-name>`.
-
----
-
-## Key Properties
-
-| Property | Value |
-|----------|-------|
-| Idempotent? | Yes — planning regenerates, apply resumes, review re-validates, hydrate merges as current truth (a re-run rewrites the same topic section to the same truth without duplicating it) |
-| Modifies source code? | Yes — during apply |
-| Modifies `docs/memory/`? | Yes — during hydrate |
-| Moves change folder / removes `.fab-status.yaml`? | No — use `/fab-archive` |

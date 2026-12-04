@@ -12,7 +12,7 @@ helpers: [_generation, _review, _srad, _pipeline, _dispatch]
 
 ## Purpose
 
-Run `_pipeline.md` § Driver Framing through hydrate. The bracket's PR Boundary Procedure still runs — the draft PR opens at apply exit and the review-pass/hydrate boundaries push and sync its Meta block — so the run ends with an OPEN draft PR (with a current Meta block) that a later `/git-pr` (standalone or via `/fab-continue` / `/fab-fff`) finalizes.
+Run through hydrate, leaving an open draft PR for a later `/git-pr` to finalize.
 
 ---
 
@@ -24,18 +24,7 @@ See `_pipeline.md` § Driver Framing.
 
 ## Behavior
 
-Execute the **shared pipeline bracket** (`_pipeline.md`, loaded via `helpers:`) with these parameters:
-
-| Parameter | Value |
-|-----------|-------|
-| `{driver}` | `fab-ff` |
-| `{terminal}` | `hydrate` — the pipeline ends after the bracket's Step 3; there is no ship step, but the PR Boundary Procedure ran at every boundary, leaving an OPEN draft PR for a later `/git-pr` to finalize |
-
-Follow `_pipeline.md` for pre-flight, context loading, resumability, Steps 1–3 (apply → review → hydrate), and the Auto-Rework Loop through its Stop procedure.
-
-The lane mechanics (fork, inline loci, rework locus, review-always-dispatched) are owned by `_pipeline.md` § Light Lane — in the **light lane** this driver's run covers task execution and hydrate inline and ends there (its terminal).
-
-Stage dispatch (full lane, and review in both lanes) uses `_pipeline.md` § Stage Dispatch Procedure and the current canon at `_dispatch.md` § CLI-Adapter Dispatch.
+Follow `_pipeline.md` with `{driver} = fab-ff` and `{terminal} = hydrate`.
 
 ---
 
@@ -43,9 +32,3 @@ Stage dispatch (full lane, and review in both lanes) uses `_pipeline.md` § Stag
 
 Use `_pipeline.md` § Driver Framing with header
 `/fab-ff — confidence {score} of 5.0, gate passed.`
-
----
-
-## Error Handling
-
-See `_pipeline.md` § Shared Error Handling (with `{driver}` = `fab-ff`). `/fab-ff` adds no driver-specific rows.
