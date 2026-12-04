@@ -34,7 +34,7 @@ This gives the agent awareness of project settings, constraints, project context
 
 ### Skill Helper Declaration (Opt-In)
 
-Skills declare additional helper files via the `helpers:` frontmatter list. Allowed values (ten): `_generation`, `_review`, `_cli-fab`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`. After reading `_preamble`, the agent MUST read `.agents/skills/{helper}/SKILL.md` for each declared helper before executing the skill body. Pipeline skills reach `_cli-fab-pane.md` § fab dispatch by pointer through `_dispatch.md` § CLI-Adapter Dispatch.
+Skills declare additional helper files via the `helpers:` frontmatter list. Allowed values (thirteen): `_generation`, `_review`, `_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`. After reading `_preamble`, the agent MUST read `.agents/skills/{helper}/SKILL.md` for each declared helper before executing the skill body. Pipeline skills reach `_cli-fab-pane.md` § fab dispatch by pointer through `_dispatch.md` § CLI-Adapter Dispatch.
 
 **Stage-conditional loading**: A skill may read a helper at its point of use with an explicit in-body instruction. This leaves the helper off the unconditional frontmatter list. The `/fab-continue` sequencer reads `_dispatch` before post-intake dispatch. Intake regeneration reads `_intake` and `_srad`. The apply worker's Plan Generation sub-step reads `_generation` and `_srad`. Review Behavior reads `_review`. See [Execution Skills](/pipeline/execution-skills.md) § Stage-Conditional Helper Loading.
 

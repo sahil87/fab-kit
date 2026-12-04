@@ -8,7 +8,7 @@ metadata:
 ---
 # Fab CLI Reference — pane & dispatch
 
-> Loaded via a skill's `helpers: [_cli-fab-pane]` frontmatter. Core commands (change/status/score/preflight/log/resolve/config/…) are in `_cli-fab`. Which agent plays a role is **gig's** decision (`gig who`/`start`/`run`/`preset`); the one query fab keeps for it is `fab dispatch resolve` (§ fab dispatch resolve).
+> Loaded via a skill's `helpers: [_cli-fab-pane]` frontmatter. Core commands (change/status/score/preflight/log/resolve/…) are in `_cli-fab`. See `_cli-fab-lifecycle.md` § fab config for configuration commands. Which agent plays a role is **gig's** decision (`gig who`/`start`/`run`/`preset`); the one query fab keeps for it is `fab dispatch resolve` (§ fab dispatch resolve).
 
 ## Contents
 

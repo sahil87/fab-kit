@@ -394,7 +394,7 @@ over-wide domain has a real cluster of ≥8 cohesive files; un-split domains sta
 > never idempotent; dated recency lives in the per-folder `log.md` instead. The output is
 > byte-stable / idempotent, so two branches can never produce conflicting
 > hand-edits to the same index row, and any residual textual conflict auto-resolves by
-> re-running `fab docs-index docs/memory` post-merge. See `_cli-fab.md` → `## fab docs-index`.
+> re-running `fab docs-index docs/memory` post-merge. See `_cli-fab-docs.md` → `## fab docs-index`.
 
 ### Top-Level Index (`docs/memory/index.md`) — domains-only
 

@@ -30,7 +30,7 @@ Tests MUST conform to the implementation spec — never the other way around. Wh
 - Research documentation SHOULD maintain clear attribution to source projects (SpecKit, OpenSpec)
 - Cross-cutting findings SHOULD reference the specific analyses they synthesize
 - All markdown MUST use standard CommonMark syntax for maximum compatibility
-- Changes to the `fab` CLI (Go binary) MUST include corresponding test updates and MUST update the CLI reference partial that owns the command's family — `src/kit/skills/_cli-fab.md` (core) and `_cli-fab-pane.md` (`fab pane`, `fab dispatch`) — with any new or changed command signatures
+- Changes to the `fab` CLI (Go binary) MUST include corresponding test updates and MUST update the CLI reference partial that owns the command's family — `src/kit/skills/_cli-fab.md` (core pipeline commands `fab change`, `fab status`, `fab score`, `fab preflight`, `fab log`, `fab resolve`, plus `fab batch`, `fab shell-init`, `fab skill`, `fab fab-help`, and `fab help-dump`), `_cli-fab-lifecycle.md` (workspace commands, `fab config`, `fab doctor`, `fab migrations-status`, `fab setup`, `fab kit-path`), `_cli-fab-pr.md` (`fab impact`, `fab pr-meta`, `fab pr-sync`), `_cli-fab-docs.md` (`fab docs-index`), and `_cli-fab-pane.md` (`fab pane`, `fab dispatch`) — with any new or changed command signatures
 - `src/kit/` is the canonical source for all kit content (skills, templates, migrations). `.agents/skills/` (always) and `.claude/skills/` (when `claude` is available) contain deployed copies produced by `fab sync` — fab's copies are ignored via generated per-target `.gitignore` manifests, and the directories are never edited directly.
 - The core pipeline is six stages (`intake → apply → review → hydrate → ship → review-pr`). All human judgment is frontloaded to intake (the sole confidence gate); everything after intake through `ship` — the terminal stage — runs unattended unless review-rework exhausts. `review-pr` remains a valid stage in the state machine but is entered only manually via `/git-pr-review`; the pipeline never activates it on its own. Requirement capture is co-generated into `plan.md`'s `## Requirements` section at apply entry — there is no separate `spec` stage or `spec.md` artifact
 
@@ -40,7 +40,7 @@ This tool is part of the shll toolkit and MUST conform to the toolkit's publishe
 
 ## Governance
 
-**Version**: 1.8.0 | **Ratified**: 2026-02-06 | **Last Amended**: 2026-09-13
+**Version**: 1.9.0 | **Ratified**: 2026-02-06 | **Last Amended**: 2026-12-04
 
 <!-- 2026-06-01 (260601-j6cs): Merged the `spec` stage into `apply` and frontloaded
      SRAD scoring to intake — pipeline 7→6 stages, single intake gate, spec.md absorbed
@@ -151,3 +151,8 @@ This tool is part of the shll toolkit and MUST conform to the toolkit's publishe
      wording applied to the code-quality.md and code-review.md restatements.
      Wording-only; no MUST rule added or changed, so no version bump (egu4 / si4k
      precedent). -->
+
+<!-- 2026-12-04 (261204-c0z4): Split the CLI reference by consumer and named the five
+     owning partials in Additional Constraints. The user approved the amendment and
+     minor version bump from 1.8.0 to 1.9.0 in the skill-optimization plan on
+     2026-12-03. -->

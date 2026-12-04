@@ -1,6 +1,6 @@
 ---
 name: _cli-fab
-description: "Fab CLI command reference — calling conventions, flag details, and commands not covered by the Common fab Commands subsection of _preamble."
+description: "Fab CLI reference for calling conventions, pipeline commands, and common errors."
 user-invocable: false
 disable-model-invocation: true
 metadata:
@@ -8,7 +8,7 @@ metadata:
 ---
 # Fab CLI Reference
 
-> Loaded selectively via a skill's `helpers: [_cli-fab]` frontmatter. See `_preamble.md` § Common fab Commands for the 6 most-used commands (`preflight`, `score`, `log command`, `change`, `resolve`, `status`). This file documents the remaining commands and exhaustive flag details.
+> Skills reach this reference by section pointer. `_preamble.md` § Common fab Commands summarizes the most-used pipeline commands.
 
 ## Contents
 
@@ -19,23 +19,18 @@ metadata:
 - fab preflight (extended)
 - fab log (extended)
 - fab resolve (extended)
-- fab config (show / explain / set / unset / init / upgrade)
-- fab doctor
-- fab migrations-status
-- fab kit-path
-- fab setup
-- fab shell-init
-- fab skill
-- fab impact
-- fab pr-meta
-- fab pr-sync
-- fab docs-index
-- fab fab-help
-- fab help-dump
-- fab batch
+- Other Commands
+  - fab batch
 - Common Error Messages
 
-The `fab pane` and `fab dispatch` families (including `fab dispatch resolve`, the structured which-agent/which-rung query) live in `_cli-fab-pane.md`. Agents themselves — which CLI, model and effort plays a role, and starting one — are **gig's** (`gig who`, `gig start`, `gig run`, `gig preset`, `gig models`); fab has no agent launcher.
+| Reference | Commands |
+|-----------|----------|
+| `_cli-fab-lifecycle.md` | Workspace commands (`init`, `upgrade-repo`, `sync`, `update`), `fab config`, `fab doctor`, `fab migrations-status`, `fab kit-path`, `fab setup` |
+| `_cli-fab-pr.md` | `fab impact`, `fab pr-meta`, `fab pr-sync` |
+| `_cli-fab-docs.md` | `fab docs-index` |
+| `_cli-fab-pane.md` | `fab pane`, `fab dispatch` (including `fab dispatch resolve`, the structured which-agent/which-rung query) |
+
+Agents themselves — which CLI, model and effort plays a role, and starting one — are **gig's** (`gig who`, `gig start`, `gig run`, `gig preset`, `gig models`); fab has no agent launcher.
 
 ---
 
@@ -45,42 +40,15 @@ The `fab pane` and `fab dispatch` families (including `fab dispatch resolve`, th
 
 `fab -h` composes help from both binaries. `fab --version` prints the system binary version; inside a fab repo a second line shows the project-pinned version.
 
+See `_cli-fab-lifecycle.md` for workspace command exit semantics and `upgrade-repo` version resolution.
+
 ### Exit-Code Convention (`fab-go` commands)
 
 The `fab-go` binary (everything the router does not dispatch to `fab-kit`) follows the toolkit convention: **`0` success / `1` operational failure / `2` usage error**. A **usage error** is a malformed invocation caught at parse/validation time — an unknown/malformed flag (`fab score --nope`), an arg-count violation (`fab score` with no args), an unknown subcommand (`fab nonsense`), or a mutually-exclusive flags-group conflict (`fab resolve --status --folder`). An **operational failure** is a syntactically valid invocation that fails on a runtime/data condition (a missing change, a failed preflight, a below-gate `--check-gate`, a tmux/gh/filesystem error). Success is `0`.
 
 Classification follows execution phase, never message text: cobra failures before `RunE` exit `2`; errors from inside `RunE` exit `1`. The testable `run()` helper records whether execution began, and no path inspects stderr to classify.
 
-**Coexistence with in-handler domain schemes (no renumbering)**: the pane family (`2` = pane missing, `3` = other tmux failure) and `fab docs-index --check` (`0`/`1`/`2`, `2` = destructive loss) set their non-1 codes via `os.Exit` *inside* the handler, which bypasses `main()`'s usage/operational mapping entirely — their codes are unchanged. For those subcommands exit `2` is therefore intentionally ambiguous between "usage error" (at parse time) and the domain meaning (in-handler); this is documented per subcommand, which principle №4 sanctions, rather than renumbered (renumbering would break the pinned pane test and downstream consumers). A usage error is a static caller bug fixable at authoring time, not a runtime condition scripts branch on, and stderr wording disambiguates.
-
-### Workspace Command Exit Semantics
-
-Lifecycle commands fail loudly — a non-zero exit is the failure signal scripts and skills rely on. **Exception**: `sync` and `fab-kit migrations-status` reserve a distinct exit `3` for the "not a fab-managed repo" precondition (see the `sync` row and the `fab migrations-status` section) — that is *not* a failure but a "not applicable here" signal, so a caller branching on the exit code MUST treat exit `3` separately from the generic exit `1` = failure. All other lifecycle failures use the generic non-zero (exit `1`) path.
-
-| Command | Failure behavior |
-|---------|------------------|
-| `init` | Refuses to run while `FAB_KIT_PATH` is non-empty, with an unset-first error before repository checks, downloads, config writes, or version stamps. Otherwise requires a git repository — exits non-zero with `fab init requires a git repository — run 'git init' first` BEFORE any download or config write. Sync failure during init also exits non-zero |
-| `update` | Exits `0` with a degrade message (`fab-kit was not installed via Homebrew` + manual-update guidance) when the binary is not brew-installed (go-install/manual/CI) — not brew's to upgrade, so not a failure (shll update standard: exit non-zero only on genuine failure; keeps a composed `shll update` run honest). Exits non-zero only on genuine brew failure (`brew update`/`brew info`/`brew upgrade`); brew runs unbounded — no timeout, no kill path (the standard forbids SIGKILLing a package manager mid-transaction). Internally `Update()` still returns the `ErrNotBrewInstalled` sentinel — the exit-0 mapping is command-layer only, so `sync`'s version guard keeps treating a too-old non-brew binary as a guard failure |
-| `upgrade-repo` | Refuses to run while `FAB_KIT_PATH` is non-empty, before resolution, cache, sync, config, or version-stamp work, because release-stamping arbitrary override content would mix kit provenance. Otherwise runs sync first, then (only AFTER sync succeeds) stamps `fab/.fab-version` and auto-runs `fab config upgrade` against the pinned fab-go to reconcile `config.yaml`'s reference fence (fail-open: a fab-go predating the subcommand prints a reminder and the upgrade continues). On sync failure: exits non-zero with `sync failed: ... — run 'fab sync' to repair, then re-run 'fab upgrade-repo'`, never prints `Updated: x -> y`, stamps nothing, and a re-run retries (no "Already on the latest version" short-circuit of the broken state). **Unaffected by the sync/migrations-status exit-`3` contract**: run outside a fab-managed repo, `upgrade-repo` still exits the generic `1` with the same `not in a fab-managed repo. Run 'fab init' to set one up` stderr message — it deliberately does NOT use `RequireManagedRepo()`/exit `3`, because its guard tolerates a repo with a `config.yaml` but no resolvable pinned version (a partially-managed, not fully-unmanaged, state), a distinct semantic left out of scope. Do not conflate the two: only `sync` and `migrations-status` carry the exit-`3` signal |
-| `sync` | Full sync and `--shim` deploy the portable agents directory. Claude Code and OpenCode targets are gated on their CLIs (`FAB_AGENTS` overrides PATH lookup). A missing Claude CLI prints `Skipping Claude Code: claude not found in PATH` and preserves existing Claude content; the same gate skips Claude settings scaffolding and legacy agent cleanup. When `FAB_KIT_PATH=<dir>` is non-empty, resolves it to an absolute existing directory, prints `kit: <dir> (FAB_KIT_PATH override)`, serves scaffolding/skills from it, and skips both the version guard and `EnsureCached`; invalid overrides fail loudly without cache fallback, while prerequisites, deployment, direnv, project scripts, flags, and failure propagation remain unchanged. With no override, cache behavior is byte-identical. After each fired target's deploy succeeds, sync writes a whole-file-owned generated `.gitignore` inside the target listing exactly the skills it deployed (`/{name}/` or `/{name}.md` entries plus the self-entry); that file doubles as fab's ownership manifest, so stale pruning removes an entry only when the previous manifest recorded it AND the kit no longer ships it — user-added entries are never pruned, and a target with no manifest yet prunes nothing (printing a one-line note when non-kit entries exist). Exits non-zero when any skill deployment write fails (per-skill `WARN:` lines on stderr, `failed N` in the agent tally), when a manifest write fails, or when scaffolding writes fail. The version guard exits non-zero whenever it trips: either `fab-kit was updated to vX — re-run 'fab sync'` (auto-update landed; the current run still ran old code) or actionable too-old instructions (non-brew install, Homebrew tap release lag) — it never continues on a binary older than the pinned version (`fab/.fab-version`, the sole version source). **Branchable exit code** (mirroring the pane family's use of distinct branchable exit codes — though with the opposite polarity: for the pane verbs exit `3` is the real failure and `2` the benign signal, whereas here `3` *is* the benign "not applicable" signal and no exit `2` is involved): run outside a fab-managed repo (no `fab/project/config.yaml` on any ancestor), `sync` prints `not in a fab-managed repo. Run 'fab init' to set one up` to stderr and exits `3` — a distinct "not applicable here" signal, NOT the generic `1` = failure — so callers (e.g. `wt`'s default init, operator scripts) can branch on "not a fab-managed repo" vs. "a real sync failure" without replicating fab's config walk-up. This holds unconditionally, including outside any git repository: the managed-repo check is a `config.yaml` walk-up gated before the git-root resolution, so `sync` is symmetric with `fab-kit migrations-status` (which has no git precondition). The value is the `internal.ExitNotManaged` constant, shared with `fab-kit migrations-status` (below) via `RequireManagedRepo()`. Genuine sync failures above stay exit `1`. **Retired user-level skill cleanup**: full sync and `--shim` check both `~/.agents/skills/fab-operator/` and `~/.claude/skills/fab-operator/` and remove a regular `SKILL.md` only when it carries fab's generated-by marker and `name: fab-operator`; the directory is removed when empty. Foreign files, symlinks, and non-empty directories are preserved, and cleanup failures are warnings only |
-
-- `fab sync --shim` runs only the shim steps (prerequisites, version guard, cache, scaffold, skill deployment, direnv). `fab sync --project` runs only project sync scripts.
-- `fab update --skip-brew-update` skips the `brew update` tap-metadata refresh. It checks the version with `brew info` and runs `brew upgrade` only if an update is needed.
-
-The auto-download path (any uncached `fab <cmd>`) is bounded by HTTP timeouts, serialized per version via an advisory lock, installed atomically (temp dir + rename), and verified against the release's `SHA256SUMS` asset — checksum mismatch refuses to install; releases predating checksum publishing install with a stderr warning.
-
-### `upgrade-repo` Version Resolution
-
-`fab upgrade-repo` resolves its target version by this precedence (first match wins):
-
-| Invocation | Resolves to | Network? |
-|------------|-------------|----------|
-| `fab upgrade-repo <version>` | the explicit `<version>` (wins over everything; `--latest` is ignored when an arg is given) | No |
-| `fab upgrade-repo --latest` | the newest published GitHub release (`releases/latest`) — the pre-2.3.x default, now opt-in | Yes |
-| `fab upgrade-repo` (no arg) | the **installed binary's own version** (offline, authoritative) — reconciles the repo's kit to the `brew`-installed `fab-kit` | No |
-| `fab upgrade-repo` when the binary is `dev`/unstamped | falls back to the newest GitHub release (a `just build` shim has no real release tag to sync to) | Yes |
-
-The no-arg default is offline-first: it answers "match my repo to the installed binary" without a GitHub round-trip, avoiding the unauthenticated API rate limit (60 req/hr/IP, surfaced as a misleading `HTTP 403`). Use `--latest` to deliberately discover and jump to the newest upstream release. The *fetch* of a resolved-but-uncached target still downloads on demand; only *resolution* is offline.
+**Coexistence with in-handler domain schemes (no renumbering)**: the pane family (`2` = pane missing, `3` = other tmux failure) and `fab docs-index --check` (`0`/`1`/`2`, `2` = destructive loss) set their non-1 codes via `os.Exit` *inside* the handler, which bypasses `main()`'s usage/operational mapping entirely — their codes are unchanged. For those subcommands exit `2` is therefore intentionally ambiguous between "usage error" (at parse time) and the domain meaning (in-handler); this is documented per subcommand (see `_cli-fab-pane.md` § fab pane and `_cli-fab-docs.md` § fab docs-index), which principle №4 sanctions, rather than renumbered (renumbering would break the pinned pane test and downstream consumers). A usage error is a static caller bug fixable at authoring time, not a runtime condition scripts branch on, and stderr wording disambiguates.
 
 ### `<change>` Argument
 
@@ -88,7 +56,7 @@ All commands accept the unified `<change>`: 4-char ID (`yobi`), folder substring
 
 ### Commands covered in `_preamble` Common fab Commands
 
-`fab preflight`, `fab score`, `fab log command`, `fab change`, `fab resolve`, `fab status` — headline coverage lives there. Sections below document the remaining commands (`fab doctor`, `fab migrations-status`, `fab kit-path`, `fab setup`, `fab shell-init`, `fab skill`, `fab impact`, `fab pr-meta`, `fab pr-sync`, `fab docs-index`, `fab fab-help`, `fab help-dump`, `fab batch`) and extended flag details for the above.
+`fab preflight`, `fab score`, `fab log command`, `fab change`, `fab resolve`, `fab status` — headline coverage lives there. The sections below give extended flag details for these commands. The table above identifies the other command families.
 
 ---
 
@@ -276,582 +244,26 @@ The token is exactly `(none)` — not `none` (a legal 4-char change ID, so it wo
 
 ---
 
-## fab config
+## Other Commands
 
-`config` is a six-verb command group: `show`/`explain` inspect, `set`/`unset` surgically modify, and `init`/`upgrade` own whole-file lifecycle.
+| Command | Purpose |
+|---------|---------|
+| `fab shell-init <bash\|zsh\|fish>` | Emits a shell completion script for sourcing. See `fab shell-init --help`. |
+| `fab skill [topics]` | Prints the static shll-standard skill bundle as raw Markdown. The reserved `topics` argument lists available topics. See `fab skill --help`. |
+| `fab fab-help` | Renders the workflow and grouped command overview shown by `/fab-help`. See `fab fab-help --help`. |
+| `fab help-dump` | Hidden command that emits the shll.ai command-reference JSON (`schema_version: 1`). See `fab help-dump --help`. |
 
-> **The agent keys are gone.** `agent.session`, `agent.workers`, `agent.profiles`, `agent.preset`, `agent_presets`, `clis` and the pre-2.31 `providers` are retired — these verbs reject them as unknown keys, and `fab config upgrade` deletes any that a file still carries. gig chooses agents (`gig preset`); the one agent-related setting fab keeps is `dispatch.*`.
+### fab batch
 
-```
-fab config explain [key]      # registry documentation; --json for field rows
-fab config show [key]         # effective config; --origin adds provenance, --json is machine-readable
-fab config set <key> <value>  # set one project override; --system targets user config
-fab config unset <key>        # restore inheritance; --system targets user config
-fab config init               # generate fab/project/config.yaml from the registry (--print previews, --force overwrites)
-fab config init --system      # write ~/.config/fab-kit/config.yaml scaffold (same --print/--force)
-fab config upgrade            # reconcile fab/project/config.yaml (repo required; --project is explicit)
-fab config upgrade --system   # reconcile ~/.config/fab-kit/config.yaml, moving it from ~/.fab-kit/ first (works outside a repo)
-fab config upgrade --all      # reconcile both layers (repo required); --check probes either for drift
-```
+`fab batch <new|switch|archive> [flags] [targets...]` operates on multiple targets. Launching worktrees with `new` or `switch` requires `$TMUX`, then `wt`. Their list paths need neither.
 
-### fab config explain `[key]` (`reference` alias)
+Use `fab batch archive --quiet --yes` to archive all eligible changes non-interactively. `--quiet` suppresses progress and preserves the summary footer and stderr.
 
-Pure query (no side effects, no file writes) — prints a **fully-commented reference `config.yaml`** to stdout, documenting every available option so users can discover the whole schema from one place.
+- An empty archivable set exits 0 before the prompt or TTY check.
+- With a nonempty set, archive-all prompts on a TTY with a default of No. If archive-all would prompt on non-TTY stdin, it refuses and asks callers to pass `--yes`. `--dry-run` lists the set without prompting. The `--dry-run` and `--yes` flags are mutually exclusive.
+- Explicitly named targets skip the prompt and TTY check. If none resolves to an active or archived change, the command exits 1.
 
-```
-fab config explain            # commented YAML (default)
-fab config explain --json     # machine-readable field table
-fab config explain <key>      # owning rendered segment only
-```
-
-Accepts at most one dotted key. A keyed query resolves rows rendered inside a shared segment to that owning segment; keyed `--json` returns the matching owning row(s) in the same array shape. Unknown keys fail non-zero naming the key. `reference` remains an invisible Cobra alias so historical pointers keep working. Runs from any directory — it reads no project config and depends on no environment state.
-
-**Generated from a per-field metadata table, not hand-written**: the reference is generated by walking an ordered **per-field metadata table** (`internal/configref`) — each row carries the field's canonical `default`, expected YAML value kind, `description`, `scope` (`project`/`system`/`both`), `advertise` flag, and `renamed_from` carry-forward. Every default that has a canonical Go symbol is sourced from that symbol (the `dispatch.*` defaults from the embedded `defaults.yaml`, the pipeline stage names via `agent.StageNames`), so there is no second copy of those values and the shown defaults **cannot drift**. A field's `default` is the canonical built-in default, not the value the reference shows as an example: `source_paths`/`test_paths` render an example but their binary default is empty. The generated reference this command prints IS the deployed schema.
-
-**`--json`**: emits the same public field table as a flat, deterministic JSON array (table/rendering order) — per-field objects `{key, default, description, scope, advertise, renamed_from}` with `renamed_from` omitted when empty. Expected kind remains an internal validation signal, so this established JSON wire shape is unchanged. Both renderings are pure and byte-stable; the JSON key set is guarded against drift from the YAML reference's documented keys.
-
-**Full schema coverage**: covers BOTH the binary-consumed keys (modeled on the `Config` struct) AND the skill-consumed keys (read by markdown skills, invisible to Go reflection) — `project.*`, `source_paths`, `test_paths`, `true_impact_exclude`, `checklist.extra_categories`, `consolidate.detectors`, `docs_index.roots`, `dispatch.mode` + `dispatch.column_width` + `dispatch.min_cols` + `dispatch.min_rows` + `dispatch.reap_done`, `stage_hooks.*`. (The agent keys — `agent.*`, `agent_presets`, `clis` — were retired when gig took over agent choice; `review_tools` was retired outright in 2.29.0 with no destination — fab no longer requests reviews; `branch_prefix` was retired outright in 2.20.0 — `fab batch switch` names branches by the change folder name; `fab_version` moved OUT of config.yaml to the plain-text sibling `fab/.fab-version` in 2.15.0.) Baseline keys appear live with example values; the opt-in override block `stage_hooks` appears commented-out, so uncommenting is opting in. **The reference is the FULL schema; a project's managed fence is slimmer** — some rows are `advertise: false`, documented here but not scaffolded into every repo (see § fab config upgrade).
-
-
-**Output**: byte-stable for a given binary version (same convention as `fab resolve`). The emitted document round-trips — its live keys parse cleanly back into `Config`.
-
-**Exit code**: 0 on success. Unknown keys fail operationally; more than one positional argument is a usage error. Writes no file.
-
-### The config cascade (environment > system > project > defaults)
-
-`fab config show` and `show --origin` display the **effective** config after resolving the four-tier cascade the loader (`internal/config.LoadPath`) applies to *every* config read:
-
-1. **environment** — YAML-valued variables derived generically from registry keys (highest precedence)
-2. **system** — `~/.config/fab-kit/config.yaml` (user-global, all repos on the machine; a fixed root that does not honor `$XDG_CONFIG_HOME`). For one more release the loader reads the old `~/.fab-kit/config.yaml` when the new file is absent, saying so once per process; when both exist it reads only the new file and says the old one is ignored. `fab config upgrade --system` moves the old file. `fab config show --origin` reports the path actually read
-3. **project** — `fab/project/config.yaml`
-4. **built-in defaults** — the Go tables in the binary
-
-**The system tier outranks the project file**, so a personal machine-wide preference beats a repo's committed suggestion. Scope enforcement is what makes that safe: only preference-class fields (`scope: system`/`both`) are honored in the system file at all, so a semantics-class key (`source_paths`, `test_paths`, `stage_hooks`, …) is untouched by the order and the repo stays reproducible for teammates and CI.
-
-Tiers merge **per leaf**: maps merge per-key, lists replace (never concatenate), scalars replace, and each leaf takes the value of the highest tier that defines it **non-empty**. An **empty leaf — `null`, `""`, `[]`, `{}` — falls through** to the tier below instead of shadowing it, at every tier including the environment; there is no explicit-null override. `false` and `0` are real values and are never skipped (a `dispatch.reap_done: false` resolves `false`). Environment names are mechanically `FAB_` + the uppercase dotted registry key with `.` replaced by `_`; values are parsed as YAML, so scalars, lists, and maps retain config types. The loader walks only the ordered registry keys, honors only `scope: system`/`both`, treats an empty value as unset, and fails open: a malformed value or project-scoped override emits a `fab: warning:` on stderr and is skipped; unrelated/unknown `FAB_*` variables are never scanned. The retired `FAB_AGENT_*`, `FAB_CLIS` and `FAB_PROVIDERS` variables are no longer read (fab says once per process that they are ignored and that `gig preset` replaces them); the similarly named `FAB_AGENTS` is unrelated and has no config meaning. The file-layer behavior is otherwise unchanged: an absent or malformed/unreadable system file is skipped (with a warning for malformed/unreadable), while a malformed *project* file still errors. Warnings never change stdout contracts or exit codes.
-
-### fab config show `[key] [--origin] [--json]`
-
-Pure query (no file writes) for the current repo. Config resolves over a four-tier cascade — environment > system `~/.config/fab-kit/config.yaml` > project > built-in defaults — with per-leaf deep merge and empty-skip (an empty value never overrides a set one).
-
-| Mode | Output |
-|------|--------|
-| `fab config show` | Fully composed environment-over-system-over-project-over-built-in-defaults config as YAML |
-| `fab config show --origin` | Effective values including defaults, WINNER only — one line per leaf with origin `$ENV_VARIABLE` / `system path` / `project path` / `default`; map fields (`dispatch`, `stage_hooks`) drill down per key |
-| `fab config show <key>` | Effective value including the built-in default; scalar/list values are raw, map values are YAML subtrees |
-| `fab config show <key> --origin` | The key's FULL STACK — one line per tier that defines it, highest first, as `key = value  # <tier> <label>  (effective\|shadowed)`; a map-valued key drills down per leaf, each leaf listing its own tiers |
-| `fab config show --json` | The composed config as ONE JSON object, typed values |
-| `fab config show <key> --json` | The key's effective value as one JSON value (string, number, bool, array, object, or `null`) |
-| `fab config show --origin --json` | JSON array of leaf rows, WINNER only — the same leaves and order as the text form |
-| `fab config show <key> --origin --json` | JSON array of leaf rows forming the key's full stack, winner first (a map-valued key drills down per leaf) |
-
-```
-fab config show                        # fully composed effective config as YAML
-fab config show --origin               # each field: value + origin ($ENV_VARIABLE / system path / project path / default)
-fab config show dispatch.mode          # one effective value
-fab config show dispatch.mode --origin # every tier that defines it, winner first
-fab config show --origin --json        # machine-readable provenance, one typed row per leaf
-```
-
-The keyed `--origin` listing is the answer to "why is my override not taking effect" — a shadowed tier is printed rather than inferred:
-
-```
-dispatch.mode = pane      # env $FAB_DISPATCH_MODE  (effective)
-dispatch.mode = headless  # system /home/u/.config/fab-kit/config.yaml  (shadowed)
-dispatch.mode = native    # default  (shadowed)
-```
-
-Accepts at most one known dotted key; unknown keys fail non-zero naming the key (nothing is printed to stdout). Works with or without a fab repo: outside a project it degrades to the project-free tiers (environment > system > built-in defaults) instead of failing. Writes no file. Bare output is the fully composed YAML view; `--origin` changes presentation by adding provenance, not composition.
-
-**`--json` is a pure format switch** over the four forms above — same leaves, same order, same semantics; text output is byte-unchanged without it. Every document is one JSON value plus a trailing newline, indented two spaces like `fab config explain --json`. Values are **typed** (an int prints `45`, a bool `true`, a list a JSON array) — never a pre-rendered string. The two `--origin --json` forms share one row schema:
-
-```json
-{
-  "key": "dispatch.mode",
-  "value": "pane",
-  "origin": "env",
-  "origin_detail": "FAB_DISPATCH_MODE",
-  "status": "effective"
-}
-```
-
-| Field | Meaning |
-|-------|---------|
-| `key` | Dotted leaf key |
-| `value` | The leaf's value, typed (string / number / bool / array / `null`) |
-| `origin` | The tier supplying the row: exactly one of `default`, `env`, `system`, `project` |
-| `origin_detail` | The environment variable NAME without `$` (a leaf under a map-valued env row names the registry-row variable, e.g. `FAB_STAGE_HOOKS`), the absolute file path for `system`/`project`, or `""` for `default`. Always present |
-| `status` | `effective` or `shadowed`. Every row of the winner-only form is `effective`; in the keyed full-stack form the first row per leaf is `effective` (the winner) and the rest `shadowed` |
-
-The keyed full-stack form lists, per leaf, one row per defining tier, winner first:
-
-```json
-[
-  {"key": "dispatch.mode", "value": "pane",     "origin": "env",     "origin_detail": "FAB_DISPATCH_MODE",                   "status": "effective"},
-  {"key": "dispatch.mode", "value": "headless", "origin": "system",  "origin_detail": "/home/u/.config/fab-kit/config.yaml", "status": "shadowed"},
-  {"key": "dispatch.mode", "value": "native",   "origin": "default", "origin_detail": "",                                   "status": "shadowed"}
-]
-```
-
-Edge cases mirror the text form: a key no tier defines prints `[]`; a descendant whose ancestor a higher tier replaces with a non-map prints exactly one row — the requested key, `value: null`, the replacing tier's `origin`/`origin_detail`, `status: effective`.
-
-
-### fab config set / unset
-
-```
-fab config set <key> <value> [--system]
-fab config unset <key> [--system]
-```
-
-Both route through `internal/configupgrade`'s comment-preserving path splicer and atomic writer; neither marshals the whole document. `set` accepts only documented **scalar leaves** and a single-line, comment-free YAML scalar value (`string`, `bool`, `int`, or `float`). It refuses structural map keys, collection-valued leaves, collection/null values, multiline input, and YAML comments with an explicit manual-edit remedy. An **EMPTY value is refused** as well, naming `fab config unset` as the verb that was meant: an empty leaf falls through to the next tier and can never be effective, so writing one is never what a user wants. The test is applied to the **parsed** value, not to the argument string, so the quoted-empty spellings (`''`, `""`) and an explicit `null` are refused alongside a blank or whitespace-only argument. Fence-only deep fields materialize every ancestor from the registry renderer before the scalar is inserted.
-
-A `set` whose key a **higher tier already defines** still writes and still exits 0, but prints a `fab: warning:` on stderr naming the tier that wins (`fab: warning: dispatch.mode is shadowed by env $FAB_DISPATCH_MODE — the written value is not in effect`). Writing `--system` over a project-file value is NOT shadowed — the system tier outranks it.
-
-`unset` stays kind-ungated so it can repair any current value shape, removes only the live override, and lets the fence advertise the field again. Unsetting a known absent key exits 0 with a notice that names the tier where the key IS live and the command that would remove it (`live in system ~/.config/fab-kit/config.yaml — use: fab config unset dispatch.mode --system`; for an environment tier it says so and notes that `unset` cannot remove a variable). A key supplied only by the built-in default gets the bare no-op notice. The shared value parser remains collection-aware (flow or block style) solely because environment overlays accept lists and maps; that broader ENV contract does not widen `set`. Relative to the pre-2.17.3 env layer, four degenerate spellings now warn-and-skip instead of resolving to surprising values: whitespace-only, comment-only, multi-document, and bare-date (`!!timestamp`) env values are rejected per-variable, fail-open.
-
-**Value-domain validation** (write-time only). After the kind check, `set` — and the `fab setup` wizard's writes — refuse a value outside the key's accepted set or range, exiting non-zero with an `ERROR:` line that names the key, the value, and the accepted set, and writing nothing:
-
-| Key | Accepted |
-|-----|----------|
-| `dispatch.mode` | `pane`, `native`, `headless` |
-| `dispatch.column_width` | integer 1–99 |
-| `dispatch.min_cols`, `dispatch.min_rows` | integer ≥ 1 |
-| `dispatch.reap_done` | bool (already enforced by the kind check) |
-
-A value that does not parse as the key's kind (`dispatch.column_width abc`) still reports the kind error. The READ path is unchanged and stays fail-open: a hand-edited out-of-range value degrades with a `fab: warning:` to the built-in default (an invalid `dispatch.mode` falls back to `native`). `unset` never inspects a value — it is the repair path.
-
-The shadow warning and `unset`'s live-tier notice resolve the read model the way `show` does, so they fire from a directory outside any fab project too (project-free tiers: environment > system > defaults).
-
-
-Without `--system`, the target is `fab/project/config.yaml`. With it, the target is `~/.config/fab-kit/config.yaml`; only `scope: system`/`both` keys are accepted, and a missing file is created with the canonical fence-owned system header inside its managed reference fence. Live keys stay above that fence, and `set --system` / `unset --system` regenerate it through the same target-aware writer as upgrade. When only the old `~/.fab-kit/config.yaml` exists, a system-targeted write first moves it (so settings never split across two files). A `$HOME` that is not set is an actionable error for system-targeted commands (`ERROR: $HOME is not set; cannot locate ~/.config/fab-kit/config.yaml`). Unknown keys — including the retired agent keys — fail naming the key and point to `fab config explain`.
-
-### fab config init `[--system] [--print] [--force]`
-
-Bare `fab config init` selects project mode. `--project` is retained for compatibility; `--system` selects the system scaffold, and passing both explicit flags errors.
-
-**`--system`** writes a `~/.config/fab-kit/config.yaml` **scaffold** — **only** the system-overridable fields (`scope: system`/`both` — today `dispatch`), **all commented inside a managed fence** whose preamble carries the canonical precedence header — generated from the same per-field metadata table as `fab config explain` so it cannot drift from the schema — rendering each field's SHORT file-bound advert (see § fab config upgrade), not the explain essays. It is the user's answer to "what can I safely override at the system level".
-
-**`--project`** generates a fresh `fab/project/config.yaml` from the registry — the retirement path for the hand-maintained scaffold `config.yaml` (deleted in 2.15.0). It writes the **A-class identity fields** (`--name`, `--description`, `--source-path` repeatable, `--test-path` repeatable) **live** above the managed reference fence, then the fence of commented C fields. No `agent:` key is pinned (presence=intent — an init-pinned knob or role profile would be an accidental override that stops tracking fab-kit's defaults). It shares the same fence renderer as `fab config upgrade`, so a generated file and an upgraded file carry a byte-identical fence. This is the shell-out target `fab init` (the fab-kit binary) calls to bootstrap a project config; when the installed fab-go predates it, `fab init` fails closed with a non-zero error naming the fab-go upgrade remedy — the minimal embedded stub fallback is retired, no stub is written.
-
-```
-fab config init --name X --description Y --source-path src/ [--test-path "**/*_test.go"]
-fab config init --system      # write the ~/.config/fab-kit/config.yaml scaffold (refuses to overwrite without --force)
-fab config init --print       # preview the exact file on stdout; zero writes, never blocked by an existing file
-```
-
-Both modes **refuse to overwrite** an existing target file (non-zero exit, message naming the path) unless **`--force`** is given — the file is user-owned once created; refusal stays the default. **`--print`** renders the exact file init would write to stdout with **zero writes**: it composes with bare/`--project` (including the seed flags) and `--system`, is never blocked by an existing target (a preview, not a write), and `--print --force` is a pure preview (print wins, nothing is written). The `--system` scaffold is fully commented (inert until uncommented).
-
-### fab config upgrade `[--project|--system|--all] [--check]`
-
-The whole-file reconciliation command for the project config, the system config, or both. It shares `internal/configupgrade`'s comment-aware writing engine and fence renderer with surgical `set`/`unset`.
-
-```
-fab config upgrade                  # project layer (default; repo required)
-fab config upgrade --project        # explicit project layer (repo required)
-fab config upgrade --system         # system layer only (repo-free)
-fab config upgrade --all            # project + system, with labelled output (repo required)
-fab config upgrade --system --check # zero-write drift probe for the system layer
-fab config upgrade --all --check    # zero-write probe; non-zero when either layer drifts
-```
-
-`--project`, `--system`, and `--all` are mutually exclusive. Bare upgrade remains project-only. `--system` resolves `~/.config/fab-kit/config.yaml` directly and never asks for a fab root, after moving the file from the old `~/.fab-kit/config.yaml` when only that exists (a `rename`; with both present the new file is reconciled and the old one is left untouched, ignored and reported); `--all` includes the project layer and therefore keeps the repo requirement. In `--all` mode each layer receives its own `project:` / `system:` result line, and applying mode reconciles both just as checking mode computes both.
-
-Reconciliation, under the A/B/C field-category model:
-
-- **Live (A) fields kept verbatim**, including the user's own comments. *Presence = intent*: a live field is an override even when its value equals the default — it is NEVER auto-removed (B-hygiene "equals default — remove?" is an advisory report line only).
-- **The managed fence (C fields)**: eligible fields not currently overridden are regenerated as a fully-commented scaffold (including parent keys — a live `dispatch:` over comment-only children is exactly the `dispatch: null` the old masher produced) inside byte-exact splice anchors: `# >>> fab reference (kit X.Y.Z) >>> …` / `# <<< end fab reference <<< …`. The project target includes `advertise: true` rows and retains top-level-block suppression. The system target includes every `scope: system`/`both` row and suppresses live leaves within a shared block, so a live `dispatch.mode` still leaves `dispatch.column_width` discoverable; its fence preamble carries the canonical **fence-owned** precedence header inside the anchors. Each advert is the registry row's SHORT file-bound form (`configref.ShortSegment`, 260809-wll4): 1–4 short description lines ending with a `[project|system|both]` scope tag, then — for `scope: both` fields — a `# Settable machine-wide: fab config set --system <key> <value>` pointer, then a `# Full prose: fab config explain <key>` pointer, then the field's YAML block. The long prose essays live in exactly one place — `fab config explain`'s LONG form (`Segment`), whose output is unchanged. Upgrade rewrites ONLY between the anchors; everything outside is the user's. Content the user places BELOW the fence is never dropped — it is **hoisted above** the fence on the next run and classified like any other live key.
-- **Legacy system adoption**: the first `--system` run recognizes the old unfenced generated header and commented short-segment scaffold, discards only those recognized generated lines, preserves live YAML and unrecognized comments byte-for-byte above the new fence, and avoids duplicate adverts. Unknown live keys use the same parking path as project reconciliation.
-- **Retired agent keys deleted, not parked**: the live top-level keys `agent` (the whole block), `agent_presets`, `clis` and `providers` — the fixed retired-keys list — are **deleted** with their value block and their own leading comment lines, one report line each (`removed retired key "agent_presets" (agent presets live in gig now — see `gig preset`)`); commented scaffold lines are never touched, and a second run reports nothing and leaves the bytes identical. No agent setting is imported into gig; re-create preferences with `gig preset`.
-- **Machine-file move** (`--system` and `--all`): when `~/.fab-kit/config.yaml` exists and `~/.config/fab-kit/config.yaml` does not, the file is moved (a `rename`, falling back to copy-and-remove across devices; `~/.config/fab-kit/` created 0755) and then reconciled in place, reporting `moved ~/.fab-kit/config.yaml to ~/.config/fab-kit/config.yaml`. With both present nothing is moved or merged: only the new file is reconciled, the old one is left untouched and reported (`~/.fab-kit/config.yaml left in place and ignored (~/.config/fab-kit/config.yaml exists) — delete it when done`). The kit cache `~/.fab-kit/versions/` does not move. The `/fab-setup migrations` step `2.31.2-to-2.32.0` runs this and verifies it.
-- **Other unknown fields parked, never deleted**: a live key no longer in the registry is parked in a `# removed in … (parked by fab config upgrade — delete when done):` block below the fence, its value serialized — appended exactly once, never regenerated away.
-- **Renames carried mechanically**: a live field matching a registry row's `renamed_from` is carried to the new key, value verbatim (empty on every row today). A carry is **skipped** (and reported) if the target key is already live, so it never emits a duplicate top-level key.
-
-**Byte-stable and idempotent** — running a mode twice yields byte-identical files (the `fab docs-index` discipline). Before writing, each reconciled document is **validated as YAML** and a run that would produce an unparseable file is **refused** (original left untouched). Writes are atomic (`internal/atomicfile`). Bare/`--project` and `--all` require a fab repo; `--system` does not. `cobra.NoArgs`. `fab upgrade-repo` **auto-runs** the bare project form after sync (fail-open: if the installed fab-go predates the subcommand, it prints a reminder and the upgrade continues).
-
-**`--check` — the drift probe.** Composes with every target mode and computes exactly the same reconciliation (`configupgrade.Check` shares `Upgrade`'s render/validate path, so the probe can never disagree with a real run about what would change) but **writes nothing**: it prints the would-change report — the same report lines the applying run prints — and exits non-zero (operational, exit 1) when the selected file has drifted: a stale fence kit-version stamp, unparked removed keys, a missing fence, or any rendered-content delta — including a missing config file, which a real run would create. `--all --check` exits non-zero when either layer drifts and zero only when both are clean. On a clean target it prints `already up to date`; files remain byte-identical.
-
-## fab doctor
-
-Prerequisite check. Lives in `fab-kit` so it works before `config.yaml` exists; used as `/fab-setup` Phase 0 gate.
-
-```
-fab doctor [--porcelain]
-```
-
-**Checks** (7): git, fab, bash, yq (v4+), jq, gh, direnv (with zsh/bash hook detection).
-
-**Output**: `  ✓ {tool} {version}` (pass) / `  ✗ {tool} — not found` + install hint (fail) / summary line. When `FAB_KIT_PATH` is non-empty, normal output also includes `kit: <absolute-dir> (FAB_KIT_PATH override)` as informational provenance; it is not an eighth check and does not affect the failure count or exit code. The line exposes the configured path even when reader commands would reject it as invalid.
-
-`--porcelain`: errors only (no passes/hints/summary/provenance). Exit code still = failure count. Empty stdout + exit 0 = all good.
-
----
-
-## fab migrations-status
-
-Migration discovery. Lives in `fab-kit` (registered in the router's `fabKitArgs` allowlist). Resolves `fab/.kit-migration-version` (local) and the engine `VERSION` from `FAB_KIT_PATH` when set, otherwise from the cached kit for the pinned version (`fab/.fab-version`, the sole version source), scans that kit's `migrations/` dir, and runs the discovery algorithm. The override is absolutized and must name an existing directory; invalid values fail loudly with no cache fallback. Consumed by both `/fab-setup migrations` (via `--json`) and as a standalone query.
-
-```
-fab migrations-status [--json]
-```
-
-**Human output**: `Local version` / `Engine version`, then either `No migrations apply.` or `Migrations to apply (N):` with an ordered `[i/N] FROM -> TO (file)` list, followed by any gap-skip lines and any overlap warning.
-
-**`--json` output**: `{local, engine, applicable:[{from,to,file}], gap_skips, overlaps}` — `applicable` is the ordered chain to apply (FROM ascending), `gap_skips` are skip log lines, `overlaps` are conflicting filename pairs (non-empty = malformed migration set).
-
-**Exit code**: `0` on any clean query — including the no-op case AND the overlap case (overlap is surfaced via the `overlaps` field). Non-zero only on a genuine error (missing `fab/.kit-migration-version`, missing engine `VERSION`, unreadable migrations dir). **Distinct exit `3` for the unmanaged-repo precondition**: run outside a fab-managed repo, `migrations-status` prints `not in a fab-managed repo. Run 'fab init' to set one up` to stderr and exits `3` — the same "not applicable here" signal `sync` uses, shared via `internal.RequireManagedRepo()` (the `internal.ExitNotManaged` constant), distinct from the generic exit `1` = failure above. This is the same branchable-code contract documented in the `sync` row of § Workspace Command Exit Semantics; contrast `fab upgrade-repo`, which is unaffected and still exits `1` in that scenario. Read-only — never writes `fab/.kit-migration-version`.
-
----
-
-## fab kit-path
-
-```
-fab kit-path
-```
-
-Prints the absolute resolved kit directory. A non-empty `FAB_KIT_PATH` wins over the normal exe-sibling `kit/` next to `fab-go`; relative values are absolutized and a missing/non-directory value errors loudly naming the variable, with no exe-sibling fallback. Output is a single newline-terminated line — the path followed by exactly one `\n` — with no other decoration. Exit 0 on success; non-zero with stderr error on failure. Used by skills to reference kit content: `$(fab kit-path)/templates/`, `$(fab kit-path)/migrations/`, etc.. The same per-process variable is honored by fab-kit's reader paths (`sync`, `migrations-status`), so every kit-content reader follows one source; binary resolution remains version-pinned and unchanged.
-
----
-
-## fab setup
-
-```
-fab setup              # interactive setup wizard (interview over the setup-check probe)
-fab setup --defaults   # non-interactive defaults; zero preference writes (a stale system scaffold may refresh)
-fab setup --project    # write fab/project/config.yaml instead of the system tier
-fab setup check        # read-only environment doctor
-```
-
-Bare `fab setup` runs the **interactive setup wizard**: it first reconciles an existing system scaffold (silent when clean, one advisory when changed, warn-and-continue on error; a missing file stays missing), then probes once via `internal/setupcheck` (the same call `check` makes — capability is detected, never asked), prints a scope banner (write target is the **system tier** `~/.config/fab-kit/config.yaml` by default; `--project` retargets the repo's config and errors outside a fab repo), and walks a default path of one question — `dispatch.mode` (options filtered by $TMUX/capability viability, ladder-ceiling semantics stated; agent choice is not asked — gig chooses agents, so set it with `gig preset`) — plus an opt-in advanced section (`dispatch.column_width`, `dispatch.reap_done`). Every question defaults to the current effective value with its origin and points at `fab config explain <key>`; an all-Enter run writes no preference values ("nothing to change"), and the whole run is zero-write when the system scaffold is clean or missing. Changed answers get a diff-before-write summary (`<key>: <old> → <new>` + target tier) and a confirmation; writes go through the surgical `fab config set` path in-process (never a whole-file rewrite), with the shared shadow warning per key. Prompts are bare stdin line reads — no TUI. Non-TTY stdin without `--defaults` fails with a hint naming the flag. `setup` is a fab-go command — NOT in the router's workspace allowlist, so the shim's default route forwards it.
-
-`fab setup check` is the **read-only setup-state doctor**: it writes nothing (no config mutation, no trust-store seeding, no agent/pane launches, no prompts) and is safe to re-run identically. It **coexists with `fab doctor` by distinct job** — `doctor` (fab-kit binary) checks system prerequisites ("is this machine good enough to use fab-kit"); `setup check` diagnoses fab's own setup state. Probes (all in `internal/setupcheck`, the same probe layer the wizard consumes):
-
-- **CLI roster** — the CLIs gig resolves the shipped roles to, with binary presence (the leading executable of gig's `start` command) and the capabilities gig reports. A CLI that gig resolves a shipped role to (`gig who session|worker|review|quick`, reported as `gig role(s): …`) with no binary on PATH is a **failure** — including a CLI only gig defines (`~/.config/gig/clis/<name>.yaml`), which joins the roster from gig's answer; an unconfigured CLI's absence is informational. With gig not installed the roles resolve to the Claude Code fallback.
-- **Environment** — `$TMUX` presence (the `internal/dispatch` pane-viability classification), `gh`/`yq` presence (warnings when absent), `rk` (informational only — fail-silent optional tooling).
-- **Version triplet + skew** — binary version vs kit-cache `VERSION` vs the `fab/.fab-version` project pin; mismatches warn (a `dev` binary is reported, never compared).
-- **Config sanity** — `dispatch.mode` viability via `internal/dispatch.SelectMode` itself, fed by gig's `worker` answer (its `start` command, `can.run`, `can.native`), echoing the exact descent reasons (`pane unavailable: no tmux`, …): a working descent warns, no reachable rung fails.
-
-**Exit code**: `0` healthy or warnings-only, `1` when any failure-severity finding exists (CI-able), `2` usage error via the standard `run()` seam. Works outside a fab repo (degrades to the system+env config tiers, no project pin).
-
----
-
-## fab shell-init
-
-```
-fab shell-init <bash|zsh|fish>
-```
-
-Emits the shell-completion script for the given shell on stdout — the `tu`-style verb equivalent of (and delegated to) Cobra's auto-generated `fab completion <shell>`. Recommended install: add `eval "$(fab shell-init zsh)"` to `~/.zshrc` (or the bash/fish equivalent). Config-independent — works outside a fab repo. Human-setup-facing; no skill invokes it.
-
----
-
-## fab skill
-
-```
-fab skill [topics]
-```
-
-Prints the fab **agent skill bundle** — a one-page, static, agent-first usage briefing (when to reach for fab, a capabilities map keyed to subcommands, composition patterns, the stdout/exit-code contracts, gotchas) to stdout as **raw markdown, byte-stable per release**. **stderr empty on success, exit 0**, no rendering/pager/framing (an agent consumes the bytes directly). The single accepted positional is the standard's **reserved topic `topics`**: `fab skill topics` enumerates the tool's content-topic names one per line, raw to stdout, stderr empty, exit 0 — and fab ships **zero topic pages**, so the output is empty (zero bytes), the standard's scriptable "zero topics" answer. `topics` is a machine affordance reserved by the shll `skill` standard in every tool's topic namespace, never a content topic — it is deliberately not a cobra child command, so it appears in neither `fab skill --help` nor the `help-dump` tree. Any other positional remains a usage error → exit `2` via the binary-wide `run()` classification. No flags. Config-independent — works outside a fab repo.
-
-This is the shll toolkit-wide `skill` standard, published at shll.ai (sibling of the machine-readable `help-dump` contract). The bundle is embedded into the `fab-go` binary at build time, so it is offline and version-locked to the release; the same page renders at `shll.ai/tools/fab-kit/skill`.
-
-**Disambiguation**: `fab skill` (this one static bundle command) is unrelated to fab's own **kit-skills** — the many `/fab-*` markdown prompts `fab sync` deploys to `.agents/skills/`. Same word, two concepts.
-
----
-
-## fab impact
-
-```
-fab impact <base> <head>
-```
-
-Computes `git diff --shortstat <base>...<head>` line counts and emits a YAML document on stdout matching the `.status.yaml` `true_impact` block schema (minus `computed_at_stage`):
-
-```yaml
-added: 142
-deleted: 38
-net: 104
-excluding:
-    added: 87
-    deleted: 38
-    net: 49
-tests:
-    added: 40
-    deleted: 0
-    net: 40
-computed_at: "2026-05-07T14:32:00Z"
-```
-
-The `excluding` sub-block is emitted only when `fab/project/config.yaml`'s top-level `true_impact_exclude` list is non-empty; the subcommand applies each entry as a `:(exclude)<pattern>` pathspec when running the second `git diff --shortstat` pass.
-
-The `tests` sub-block is emitted only when `fab/project/config.yaml`'s top-level `test_paths` list is non-empty. It is computed by a third `git diff --shortstat` pass whose pathspec combines the `test_paths` includes with the same `:(exclude)<pattern>` arguments as the `excluding` pass — so test lines are counted *within the scaffolding-excluded universe* (a test fixture under an excluded path is not double-counted). Each include is applied as a `:(glob)<pattern>` magic pathspec so wildcards behave like `.gitignore`-style globs — notably `**` matches across directory boundaries (so `**/*_test.go` matches both `foo_test.go` and `pkg/foo_test.go`). When `true_impact_exclude` is empty, the test pass runs with the includes alone (tests are then attributed within the raw universe). No `impl` field is emitted: the implementation residual (`impl = max(0, total − tests)`, per component) is derived at render time by consumers — the YAML stores only the measured passes. Emitted after `excluding`, before `computed_at`.
-
-Three-dot range semantics (`<base>...<head>`) — "changes on this branch only".
-
-Exit codes:
-- `0` — success; YAML document on stdout.
-- non-zero — `<base>` is empty/invalid or `git diff` failed; actionable message on stderr (e.g., `base ref is empty`). The subcommand does not run `git merge-base` itself — callers must resolve the merge-base upstream and pass the result. The caller decides whether to abort or skip.
-
-Consumers: `fab pr-meta` (which renders the PR body `**Impact**` line via the same `internal/impact` package) and the apply-finish, hydrate-finish, and ship-finish hooks (write the result into `.status.yaml` `true_impact`; ship-finish is the authoritative write in the standard pipeline — the earlier writes see `HEAD == merge-base` until commits exist). Both resolve the diff base through the shared helper in that order: the change's recorded `base_branch` (`origin/<base_branch>`, when set and resolvable), else `origin/HEAD`'s target, else `origin/main`, else `origin/master`. `/git-pr` delegates the whole `## Meta` block to `fab pr-meta`.
-
----
-
-## fab pr-meta
-
-```
-fab pr-meta <change> --type <type> [--issues "DEV-1 DEV-2"]
-```
-
-Renders the complete, byte-stable `## Meta` block of a fab-generated PR as final markdown on stdout.
-
-Arguments and flags:
-- `<change>` — 4-char ID, folder substring, or full folder name (resolved via the same `resolve` package as every other subcommand).
-- `--type <type>` — **required**. The resolved PR type (`feat|fix|refactor|docs|test|ci|chore`). `/git-pr` resolves type via its Step 0b chain (which depends on the user's argument and the diff) and passes it in; the binary does not re-derive it.
-- `--issues "<space-joined IDs>"` — optional. When non-empty, renders the `**Issues**` line. When absent/empty, the line is omitted.
-
-Self-contained data sourcing — the command reads everything else itself:
-- `.status.yaml` (via the `statusfile` package): `id`, `confidence.score`, `plan.acceptance_count`/`acceptance_completed`, `progress.*`, `stage_metrics.review.iterations`.
-- `plan.md`: parses the `## Tasks` checkboxes (`- [x]` vs `- [ ]`) for the `{done}/{total} tasks` count. Legacy `tasks.md` fallback for pre-1.9.0 changes.
-- `fab/project/config.yaml`: `true_impact_exclude`, `test_paths`, and `project.linear_workspace`.
-- Impact math: reuses `internal/impact` (`ComputeForRepo`) against the merge-base of HEAD vs the change's recorded `base_branch` (`origin/<base_branch>`, when set and resolvable), else `origin/HEAD`'s target, else `origin/main`, else `origin/master`, computed internally.
-- Git/`gh` context: branch (`git branch --show-current`) and owner/repo (`gh repo view --json nameWithOwner`) for blob URLs.
-
-Output — the exact `## Meta` block markdown, wrapped in the `<!-- fab pr-meta:start -->` / `<!-- fab pr-meta:end -->` marker lines (part of the rendered output — they are what `fab pr-sync` splices between on refresh), in element order **table → Impact → optional Issues → Pipeline** (each block blank-line separated so GitHub renders them as distinct elements):
-- The 5-column table (`Change ID | Type | Confidence | Plan | Review`) with `—` fallbacks, the `Change ID` value backtick-wrapped when present (the bare `—` fallback is not), a ` ✓` Plan completion suffix when both task and acceptance pairs are complete, and a `✓/✗ {N} cycle{s}` Review cell.
-- Impact: one normalized `Impact | +/− | Net` table (right-aligned numeric columns, Net retained) followed by a `<sub>` provenance caption; there is no `**Impact**:` lead-in. The table drops rows but never reshapes:
-
-  | Row | Shown when | Contract |
-  |-----|------------|----------|
-  | `raw` | Excludes are configured | `raw = true + excluded`, even when its values equal `true` |
-  | `**true**` | Always when the block exists | Post-exclude diff; `true = impl + tests` |
-  | `└ impl` | A tests pair exists | Per-component `max(0, true − tests)` residual; Unicode minus `−`, clamp-annotated when net-negative |
-  | `└ tests` | A tests pair exists | Test-path component |
-  | `excluded` | Excludes are configured | Excluded-path component; makes `raw = true + excluded` checkable |
-
-  The caption is `<sub>excludes \`…\` · generated by fab-kit vX.Y.Z</sub>` with actual `true_impact_exclude` values individually backtick-wrapped; omit the excludes clause when none apply. Version comes from the running binary (`fab-kit vdev` for a dev build). Omit the whole block for `+0/−0` `true`, missing merge-base, or impact failure. Only **bold** emphasizes rows; `<sub>` is GitHub-allowed HTML.
-- `**Issues**` (only when `--issues` is non-empty): Linear-linked when `project.linear_workspace` is set, bare comma-joined IDs otherwise; positioned between Impact and Pipeline.
-- `**Pipeline:**` (colon inside the bold span): the six stages in fixed order with ` ✓` per `done` stage; `intake`/`apply` labels hyperlink to blob URLs when the artifact exists and owner/repo resolved. Rendered LAST in the block.
-
-Exit codes:
-- `0` — success; the `## Meta` block on stdout.
-- non-zero — no fab context (change unresolved or `.status.yaml` absent); nothing on stdout. `/git-pr` treats this (or empty stdout) as "omit the Meta block", matching the legacy `{has_fab} = false` path.
-
-Graceful degradation: an unreachable `gh` leaves owner/repo empty so Pipeline stages render as plain-text labels (never a hard error); a missing/failed merge-base drops only the Impact block.
-
-Consumers: `/git-pr` Step 3c (renders the PR body `## Meta` block, pasted verbatim) and `fab pr-sync` (same render, spliced into an existing PR body).
-
----
-
-## fab pr-sync
-
-```
-fab pr-sync <change> --type <type> [--issues "DEV-1 DEV-2"]
-```
-
-Refreshes the marker-delimited `## Meta` block of the current branch's open PR. Renders the block (the same `internal/prmeta` inputs as `fab pr-meta`), reads the PR's current body via `gh pr view --json body`, splices the fresh block in, compares, and applies via `gh pr edit --body-file -` **only when the body changed** — a second run with unchanged inputs is a no-op and issues no edit.
-
-Arguments and flags: identical to `fab pr-meta` (`<change>` resolution, required `--type`, optional `--issues`).
-
-Splice contract (the pure `prmeta.Splice` function — no I/O, no network):
-- **Markers present** — everything from `<!-- fab pr-meta:start -->` through `<!-- fab pr-meta:end -->` is replaced; every other byte (`## Summary`, `## Changes`, human edits) is preserved exactly. Those sections are authored once at PR create and never refreshed.
-- **Bare `## Meta` heading, no markers** (a pre-marker PR body) — the whole unmarked section (heading through the next top-level `## ` heading, or end of body) is adopted: replaced in place by the marker-wrapped block, never duplicated.
-- **No `## Meta` at all** — the marker-wrapped block is prepended ahead of the existing body.
-- All three paths are idempotent: splicing twice with unchanged inputs yields a byte-identical body.
-
-Exit codes:
-- `0` — the block was refreshed (`PR meta refreshed`) or already current (`PR meta already current — no edit`).
-- non-zero — no fab context (change unresolved or `.status.yaml` absent) or no open PR on the branch; no side effects. Mirrors `fab pr-meta`'s graceful-degradation contract.
-
-Consumers: `_pipeline.md` § PR Boundary Procedure (every stage boundary), `/git-pr` Step 3d (ship-stage sync on an existing OPEN PR). Sequencers call it; stage workers never do — dispatch prompts never name `fab pr-sync`.
-
----
-
-## fab docs-index
-
-```bash
-fab docs-index [<root-path>] [--check] [--json] [--rebuild]
-```
-
-With no argument, processes all `docs_index.roots`; a positional argument selects one
-configured path. An unconfigured path errors naming `docs_index.roots`. There is no `--root`.
-Without `docs_index`, the implicit root is `{path: docs/memory, index_file: index.md,
-log: true, max_depth: 3}`. Other explicit roots default to `index_file: index.md`,
-`also_accept: []`, `log: false`, `max_depth: 3`, `superseded: []`, and `exclude: []`.
-Inspect schema/defaults with `fab config explain docs_index.roots`.
-
-`nav_note` is a per-root free-text markdown note for the root landing: unset or empty
-renders nothing, and a non-empty value renders verbatim (on a generic root, right
-after the "Generated by" note). The generator emits no navigation links of its own —
-consumer-layout paths (READMEs, glossaries) belong in `nav_note`, not the binary.
-
-The generator recurses to arbitrary depth. `max_depth` is an advisory bound, never a
-traversal limit. Every regular file under a root becomes a topic row, not just `.md`
-(dotfiles, symlinks, landing files, `log.md`/`log.seed.md` on `log: true` roots, and
-`exclude` matches are excepted). Metadata is per type: markdown rows read the
-`description:` frontmatter; `.html`/`.htm` rows take their label from `<title>` and
-their description from `<meta name="description">` (a title is never a description);
-every other type renders as filename + `—` and the file is never opened. Missing
-descriptions in generic roots produce the file H1 plus `—` and an advisory — the
-missing-description advisory fires only for `.md` and HTML, the types that can carry a
-description (the HTML message: "has no <meta name=\"description\"> — using <title> and
-placeholder"). Legacy memory keeps filename-stem labels for byte compatibility.
-
-Every primary (`index_file`) landing carries a hand-managed **manual block** between
-`<!-- fab docs-index:manual:start -->` and `<!-- fab docs-index:manual:end -->` —
-always emitted, even empty (seeded with an agent-facing comment on creation), with its
-content preserved verbatim on regeneration; `also_accept` alternate landings never get
-one. The block holds rows the generator cannot produce — descriptions for non-markdown
-files, external links, custom groupings. For one version the legacy
-`<!-- fab docs-index:curated:start -->` spelling is still read and rewritten as
-`manual`.
-The manual block is the one hand-managed region of a generated primary landing:
-preserved verbatim by `fab docs-index`, and never rewritten by skills.
-On the first run over a hand-written index (table rows or structural headings without a
-generated marker), the generator seeds the manual block with its rows, descriptions, custom
-sections and surrounding prose, so `--check` normally reports benign drift (exit 1). Honor exit 2
-on every run, including the first, when a loss is reported, such as a hand-written row that would
-be dropped because its missing target matches a `superseded` glob.
-
-**Ownership:** `index_file` landings are whole generated files. An existing `also_accept`
-landing (for example `README.md`) receives a table inside
-`<!-- fab docs-index:generated:start -->` / `<!-- fab docs-index:generated:end -->`.
-Prose outside that block stays human-owned and byte-preserved; no neighboring `index_file`
-is created. Only generated index files/blocks are rewritten; spec topic content stays
-human-curated. Take generated output wholesale after resolving source-file conflicts.
-
-`superseded` is a list of root-relative slash globs: `**` spans directories, `*` and `?`
-match within a segment, and bracket classes follow shell-glob syntax. Use
-`"**/archive/**"` for archive subtrees, `"**/Z*/**"` for Z-prefix folders, and YAML
-single-quoted `'**/\[archived\]-*'` for literal `[archived]-` filenames. Superseded
-folders produce one parent pointer/count, then one index of immediate child versions;
-no per-file rows or topic descriptions are read inside. Individual file matches fold
-into the parent folder's superseded-file count. Version summaries use numeric bounds.
-When a live subtree becomes superseded, regeneration removes its obsolete generated
-descendant landings and logs (including the boundary folder's log). Alternate landings
-lose only their generated blocks; human prose and seed inputs remain. `--check` reports
-this configured retirement as benign drift and writes nothing. `exclude` (default `[]`)
-uses the same root-relative slash-glob syntax as `superseded`: a matching file produces
-no row or count, and a matching folder is not walked at all — the index is the tree
-minus `exclude`.
-
-Only `log: true` roots use FKF metadata, reserved-domain exemptions, description
-escalations and per-folder `log.md`. For the log/seed/freeze-on-write contract consult
-`$(fab kit-path)/reference/fkf.md` §6. `--rebuild` discards frozen logs and rebuilds from
-git, with seed merging; ignored under `--check`, irrelevant to `log: false` roots.
-
-| Exit under `--check` | Meaning | Consumer action |
-|---|---|---|
-| 0 | Byte-clean, no blocking findings | No regeneration needed |
-| 1 | Benign drift or independent blocking floor | Regenerate drift; fix blocking source findings |
-| 2 | Destructive loss: description wipe, dropped tombstone, or flattened custom grouping | Refuse regeneration; preserve/remediate the reported navigation first |
-
-Worst root wins. Malformed frontmatter blocks at exit ≥1; for `log: true`, registry-gated
-change-ids and descriptions over 1000 runes also block. Advisory findings never fail a
-byte-clean check. The exit-2 refuse-before-regen guard is unchanged: blocking findings
-remain separate from tier-2 losses. An operational error (missing root, invalid root
-configuration, read/write error) returns 1. Parse-time usage errors return 2 under the
-binary-wide convention; distinguish those from a valid `--check`'s loss report.
-
-`--json` with `--check` emits a single stdout object with `tier`, `drift`, `losses`,
-`malformed` (blocking), and `warnings` (advisory). All three arrays are present, never null.
-Loss entries have `category`, `path`, `detail`; malformed entries have `kind`, `path`,
-optional `detail`; warning entries have `kind`, `path`, `count`, optional `bytes`/`detail`.
-Advisory kinds are `description-length`, `missing-description`, `narration-density`,
-`file-size`, `unsorted-nonempty`, and `broken-link`; width/depth warnings remain stderr-only.
-Narration-density and bundle-relative broken-link diagnostics apply only to `log: true` roots.
-Advisory details are capped at 5 per kind across all selected roots, on stderr and
-in the JSON `warnings` array. Stderr prints an "… and N more (M total)" summary for
-each truncated kind. The additive `warnings_total` integer counts all JSON-eligible
-advisories before sampling (including those omitted); width/depth remain stderr-only
-and are excluded from that total. Blocking findings and losses remain complete.
-A sampled list is not an exhaustive per-file or per-domain inventory; consumers
-must treat counts derived from it as lower bounds when `warnings_total` exceeds
-`len(warnings)`. Warnings and alias deprecation notices never contaminate JSON stdout.
-
-Memory-only operations select `fab docs-index docs/memory`; shipping may run bare
-`fab docs-index` to refresh every configured root.
-
-**Older-binary version-skew fallback:** If the binary lacks `docs-index`, memory-only
-callers may use `fab memory-index` with the same flags. It is the deprecated memory-only
-alias, retained for at least one minor version, emitting one stderr notice on current
-binaries. If the older alias also lacks the requested machine surface, use the calling
-skill's documented legacy fallback and warn to upgrade `fab`. Additional-root generation
-requires the new command; it cannot fall back through the alias.
-
----
-
-## fab fab-help
-
-```
-fab fab-help
-```
-
-Scans skill frontmatter from the cache kit, groups skills by category (Start & Navigate, Planning, Completion, Maintenance, Setup, Batch Operations), renders formatted overview. Excludes `_`-prefix and `internal-` prefix skills. Batch entries read dynamically from `fab batch` cobra subcommands. Unmapped → "Other".
-
-Output: version header, workflow diagram, grouped commands, typical flow, packages section (wt, idea).
-
-(The command name is `fab-help` — not overriding cobra's built-in `help`.)
-
----
-
-## fab help-dump
-
-```
-fab help-dump
-```
-
-**Hidden, machine-consumer command** (invoked by shll.ai's puller on a schedule). Marked `Hidden: true`, so it does not appear in `fab --help` and is excluded from its own dumped tree. Takes no arguments. Walks the live cobra command tree of the rich `fab` CLI programmatically (not by regex-parsing `-h` text) and writes the frozen shll.ai "command reference" contract JSON to stdout.
-
-Contract shape (`schema_version: 1`):
-
-```json
-{
-  "tool": "fab",
-  "version": "<main.version, from ldflags>",
-  "schema_version": 1,
-  "root": {
-    "name": "fab",
-    "path": "fab",
-    "short": "...",
-    "usage": "...",
-    "text": "<raw -h body, byte-for-byte>",
-    "commands": [ /* recursive Node[]; [] for a leaf, never null */ ]
-  }
-}
-```
-
-Per node: `name=cmd.Name()`, `path=cmd.CommandPath()`, `short=cmd.Short`, `usage=cmd.UseLine()`, `text=cmd.UsageString()`. At every level the walk drops `completion`, `help`, and any `Hidden` command, then sorts surviving children by `Name()` for byte-stable output. JSON is 2-space indented with HTML escaping disabled, so `<`, `>`, `&` in help text are preserved verbatim.
-
-The envelope is exactly `{tool, version, schema_version, root}`. Per the toolkit help-dump standard it carries **no `captured_at`** — the capture timestamp is owned by shll.ai (a tool cannot know its own capture time; the puller stamps it after capture).
-
-`tool` is the literal `"fab"` (the user-facing binary), which differs from the repo/site slug `fab-kit`. shll.ai's puller invokes `fab help-dump` on a schedule and renders the result as fab-kit's command reference; fab-kit pushes nothing.
-
----
-
-## fab batch
-
-Multi-target operations: `fab batch <new|switch|archive> [flags] [targets...]`.
-
-| Subcommand | Flags / default | Operation | Guards and failure behavior |
-|------------|-----------------|-----------|-----------------------------|
-| `new` | `[--list] [--all] [ids...]`; no args ⇒ `--list`; no `--quiet` | Parse pending `- [ ] [xxxx]` backlog items (including continuation lines), create one worktree/window per ID, run rendered `fab-new` with `{description}`; `--all` selects all pending | Launch path requires `$TMUX`, then `wt` (`brew install sahil87/tap/wt`); list path requires neither. Empty `--all` errors `ERROR: No pending backlog items found.` Unknown IDs and backlog items with empty content warn-and-skip (exit 0). Per-item `wt`/tmux failures include child stderr, continue, then exit non-zero with `ERROR: {N} of {M} item(s) failed to launch` |
-| `switch` | `[--list] [--all] [--quiet\|-q] [changes...]`; no args ⇒ `--list` | Resolve active changes in-process, create branch worktrees, run rendered `fab-switch` with `{change}`; `--all` excludes `archive/` | Same launch guards; empty set errors `ERROR: No changes found.` Resolver and `wt` errors warn-and-skip with specific/child stderr. Quiet suppresses progress but not list/data output or stderr |
-| `archive` | `[--yes\|-y] [--dry-run] [--quiet\|-q] [changes...]` | Archive `hydrate: done\|skipped` changes in-process via `ArchiveWithBacklog`; no agent, tmux, `wt`, or fab-on-PATH dependency | Uses the consent matrix below. `--dry-run --yes` is mutually exclusive. Quiet suppresses progress only, never consent, data, stderr, or footer |
-
-`new` uses `wt create --non-interactive --worktree-name {id}`, window `fab-{id}`, and `{worker-session-command} {shell-quoted fab-new prompt}`. Initial skill prompts are rendered for the actual launched CLI (`$` for `codex`, `/` otherwise — including Claude when gig is not installed and the built-in fallback launches). Each worker's command is resolved **per worktree**: `gig who session --json` runs with the worktree as its working directory (so gig's `{dir}` and repo-file lookup name that worktree), and the command is gig's quoted `start` argv with its env prefixes — no placeholders reach tmux. A gig failure for one item is reported per item (`FAILED:`/skipping, worktree path included) like a tmux failure. The window command runs under the user's interactive shell with the `; exec "$SHELL"` fallback inside it (`_cli-fab-pane.md` § Interactive-shell launch). Missing `wt` exits 1 after the tmux guard with `ERROR: wt is required for 'fab batch new' — install it via: brew install sahil87/tap/wt` (or `'fab batch switch'`); missing tmux is `ERROR: not inside a tmux session`.
-
-
-`switch` names branches `{folder_name}` — the branch name IS the change folder name, no prefix, the same convention `/git-branch` and `_preamble.md` § Naming Conventions carry, so the worktree attaches to the change's real branch. It probes local `git show-ref --verify --quiet refs/heads/<b>`, then `git ls-remote --heads origin <b>`: existing branches use `--checkout <branch>`, new branches use the positional, and an offline remote probe degrades to the positional so `wt` re-checks. Quiet leaves successful stdout empty because tmux creation is the result; list output and stderr remain.
-
-Archive consent matrix:
-  - **bare invocation (interactive stdin)** → lists the archivable set, then prompts `Archive these N? [y/N]` with **default No** — a bare Enter or any non-`y`/`yes` (case-insensitive) answer aborts (exit 0, nothing archived); `y`/`yes` archives all.
-  - **`--yes` / `-y`** → archives all archivable changes with no prompt (the non-interactive escape hatch).
-  - **`--dry-run`** → lists what would be archived; no prompt, no action.
-  - **non-TTY stdin without `--yes`** → refuses rather than hangs: returns a single multi-line error so `main()`'s centralized printer emits it once as `ERROR: refusing to prompt for confirmation on a non-interactive stdin.` followed by `Re-run with --yes to archive non-interactively` on stderr, then exits non-zero (the handler does not print its own `ERROR:` lines, avoiding a doubled prefix). This matters because the tmux/operator runtime is frequently non-interactive — those call sites pass `--yes`.
-  - **explicit args** (`fab batch archive foo bar`) → archive the named changes with **no prompt and no TTY guard** (naming them IS the opt-in; the prompt applies only to the bare/archive-all path).
-  - **`--dry-run --yes`** → mutually exclusive → exits non-zero (`ERROR: --dry-run and --yes are mutually exclusive`).
-  - **`--quiet` / `-q`** → suppresses the `Archiving N changes...` preamble and every per-change loop line while keeping the `Archived N, skipped N, failed N.` footer, all stderr, the empty-set no-op output, and the `--dry-run` listing. It is **orthogonal to consent**: it does not imply `--yes` and introduces no new mutual-exclusion rule — the bare-invocation listing + `[y/N]` prompt (consent, not progress) still print under `--quiet`. `--quiet --yes` (footer-only) is the expected non-interactive agent invocation.
-
-  Per change prints `{name} — archived` (with ` (backlog marked done)` when applicable; when a post-archive step — index update or backlog mark — fails, the change still prints `archived` plus a stderr `warning:` line and counts as archived, not failed), `already archived, skipping` (covers genuinely-archived names — counted as skipped), or `FAILED: {err}`; a single failure never aborts the batch. Under `--quiet` these per-change stdout lines are suppressed (the `FAILED:`/`warning:` stderr lines are not). Footer: `Archived {N}, skipped {M}, failed {K}.` (always printed, including under `--quiet`). Exit semantics: an empty archivable set (bare or `--yes`) is a benign no-op (`No archivable changes found.` + zero footer, exit 0) checked **before** any prompt or non-TTY guard (finding F49); after the loop runs, non-zero when `failed > 0` (`ERROR: {K} change(s) failed to archive`); explicitly named targets where none resolves to an active *or* archived change → exit 1, `ERROR: No valid changes to archive.`.
+See `fab batch <sub> --help` for flags.
 
 ---
 

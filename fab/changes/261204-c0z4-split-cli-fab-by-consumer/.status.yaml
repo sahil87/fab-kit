@@ -1,0 +1,54 @@
+id: c0z4
+name: 261204-c0z4-split-cli-fab-by-consumer
+created: 2026-12-04T10:13:35Z
+created_by: sahil-noon
+change_type: refactor
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: active
+    hydrate: pending
+    ship: pending
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 11
+    acceptance_count: 15
+    acceptance_completed: 0
+confidence:
+    certain: 8
+    confident: 4
+    tentative: 0
+    unresolved: 0
+    score: 4.6
+    fuzzy: true
+    dimensions:
+        signal: 80.4
+        reversibility: 86.3
+        competence: 83.8
+        disambiguation: 78.8
+stage_metrics:
+    intake: {started_at: "2026-12-04T10:13:35Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T10:20:25Z"}
+    apply: {started_at: "2026-12-04T10:20:25Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T10:29:06Z"}
+    review: {started_at: "2026-12-04T10:29:06Z", driver: fab-fff, iterations: 1}
+prs: []
+change_type_source: explicit
+base_branch: 261204-1tz5-dispatch-helper-extraction
+true_impact:
+    added: 0
+    deleted: 0
+    net: 0
+    excluding:
+        added: 0
+        deleted: 0
+        net: 0
+    tests:
+        added: 0
+        deleted: 0
+        net: 0
+    computed_at: "2026-12-04T10:29:06Z"
+    computed_at_stage: apply
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-04T10:29:06Z

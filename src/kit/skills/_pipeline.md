@@ -107,7 +107,7 @@ This section **owns** every PR-side action at a stage boundary — the drivers (
 1. Commit the apply output per `git-pr.md` Step 3a (expected-area guard included). Clean tree → no commit.
 2. Rebase + push per `git-pr.md` Steps 3a-ter/3b. This open and the ship stage are the **only** two sites that rebase — the pre-fetch lease discipline applies verbatim: `{lease_oid}` captured **before** `git fetch origin`, the push uses the explicit `--force-with-lease="<branch>:<lease_oid>"` form (never the bare flag), and the remote-branch divergence guard STOPs the run without rewriting history.
 3. Create the draft PR per `git-pr.md` Step 3c (`gh pr create --draft --base "$base_branch"` with the `fab pr-meta` body assembly; `$base_branch` resolved per `git-pr.md` Step 1).
-4. Sync the Meta block: `fab pr-sync {name} --type {type} [--issues …]` (`_cli-fab.md` § fab pr-sync) — immediately after create this is normally a no-op.
+4. Sync the Meta block: `fab pr-sync {name} --type {type} [--issues …]` (`_cli-fab-pr.md` § fab pr-sync) — immediately after create this is normally a no-op.
 
 **Review-pass / hydrate boundaries** (after the stage's `finish` transition):
 
