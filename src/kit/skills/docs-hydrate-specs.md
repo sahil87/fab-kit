@@ -82,6 +82,8 @@ Add this to `{spec_file}`? (yes / no / done)
 
 ### Step 6: Interactive Confirmation
 
+Accept only the tokens below, including the `skip rest` alias.
+
 - **yes** → use the branch shown in the preview.
   - **Existing spec** → insert at the specified location, preserve existing content, and move to the next gap with the index untouched.
   - **New spec (no-target gap)** → create the proposed file, then update navigation.

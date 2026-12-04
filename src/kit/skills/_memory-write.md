@@ -14,6 +14,8 @@ Before regeneration, re-read the memory files written this run. Strip newly intr
 
 ## Refuse before regeneration
 
+The guard applies to every memory writer except `/docs-reorg-memory`, which handles remediation and regenerates after the user approves its proposal (see `docs-reorg-memory.md` § Step 5: User Confirmation & Apply).
+
 Before regenerating, run `fab docs-index docs/memory --check`. On destructive loss (exit 2), refuse to regenerate and print:
 
 ```
@@ -24,7 +26,7 @@ See `_cli-fab-docs.md` § fab docs-index for exit tiers, blocking findings, and 
 
 ## Regenerate generated files
 
-After the guard, run `fab docs-index docs/memory` to write the root (domains only), domain and sub-domain indexes, and folder logs. Never hand-edit generated rows or hand-merge generated `index.md` or `log.md`: resolve topic files, rerun the generator, and take its output wholesale (`$(fab kit-path)/reference/fkf.md` §5). See `_cli-fab-docs.md` § fab docs-index for the `manual` block.
+Run `fab docs-index docs/memory` to write the root (domains only), domain and sub-domain indexes, and folder logs. Never hand-edit generated rows or hand-merge generated `index.md` or `log.md`: resolve topic files, rerun the generator, and take its output wholesale (`$(fab kit-path)/reference/fkf.md` §5). See `_cli-fab-docs.md` § fab docs-index for the `manual` block.
 
 ## Stub before indexing
 

@@ -178,7 +178,7 @@ Walk the tree for topic files (non-`index.md` Markdown) with no frontmatter or n
 ### Step 2: Synthesize and write `description:` frontmatter
 
 1. Read the file's own Overview, first section, or H1 to synthesize its routing description.
-2. Prefer an existing curated index-row description that fits the file. Strip any change IDs from reused text.
+2. Prefer an existing curated index-row description that fits the file. Apply the template's description rules in item 3 to reused text.
 3. Write only the leading frontmatter using the shape and description rules in `$(fab kit-path)/templates/memory.md`.
 4. Skip files already carrying `description:`. Stamp `type: memory` only when backfilling a missing description.
 

@@ -1,7 +1,6 @@
 ---
 name: internal-consistency-check
-description: "Audit source implementation, hydrated memory, and human-curated specs for inconsistencies.
-
+description: "Scan for inconsistencies between implementation, specs, and memory — flag conflicts and suggest fixes."
 ---
 
 # Internal Consistency Check

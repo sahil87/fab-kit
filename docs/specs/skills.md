@@ -160,7 +160,8 @@ Planning skill loads _srad.md
 Memory writer reads _memory-write.md
 ├─ New folder indexes: prepare stubs
 ├─ After topic writes: self-check where the calling skill requires it
-└─ Before regeneration: check for destructive loss → refuse with reorg guidance or regenerate generated files
+├─ Before regeneration (except reorg): check for destructive loss → refuse with reorg guidance on exit 2
+└─ Regenerate generated files when the calling procedure allows it
 ```
 
 ---
@@ -322,7 +323,7 @@ User invokes /fab-setup [subcommand]
 
 ---
 
-## `/docs-hydrate-memory [sources...|folders...|backfill]`
+## `/docs-hydrate-memory [sources...]`
 
 **Purpose**: Populate or update memory by topic. Ingest rewrites affected sections in place, generate documents gaps selected by the user, and backfill adds missing frontmatter while preserving existing bodies.
 
@@ -1165,7 +1166,7 @@ User invokes /docs-hydrate-specs [domain]
 
 1. Read memory and run one `fab docs-index docs/memory --check --json` diagnostic. Use losses for remediation; use file-size and staging advisories for the Shape Report and `_unsorted/` triage. If advisories are sampled, measure file sizes during the read and list staging directly.
 2. Identify up to ten themes, flag duplicate coverage and oversized files, and propose file and folder changes with a Migration Map and Link Impact note. Split oversized files only when they have multiple topics. Preserve moved frontmatter and apply the memory template's frontmatter rules to new files.
-3. After explicit approval, remediate reported losses by relocating confirmed tombstone rows and dispatching backfill with regeneration deferred. Apply selected migrations, including separate confirmation for each staged deletion. Follow `_memory-write` for stubs and guarded regeneration. Verify headings and links.
+3. After explicit approval, remediate reported losses by relocating confirmed tombstone rows and dispatching backfill with regeneration deferred. Apply selected migrations, including separate confirmation for each staged deletion. Reorg regenerates directly via `_memory-write` after approval and owns the single regeneration after backfill. Verify headings and links. If the user declines remediation, report the losses and leave the tree intact.
 4. Reuse the diagnostic snapshot for the completion pointer to distill. Show counts when complete and nonzero, a plain pointer for sampled advisories, and the normal completion line when no files are flagged.
 
 **Flow**:
@@ -1174,11 +1175,11 @@ User invokes /docs-hydrate-specs [domain]
 User invokes /docs-reorg-memory
 ├─ Pre-flight; Read: all memory files + one Bash: fab docs-index docs/memory --check --json (feeds loss detection, shape, _unsorted/, completion chain)
 ├─ Diagnose: Shape Report + loss remediation report on exit 2 + duplicate coverage + _unsorted/ triage → propose reorg → approval gate
-├─ [loss remediation approved] Relocate tombstones → dispatch /docs-hydrate-memory backfill with regen deferred → regenerate once
-└─ [approved] per migration: Write/Edit moves/splits/merges + link rewrites → guarded regeneration → verify (no lost headings/dangling links) → Next: /docs-distill-memory with flagged counts
+├─ [loss remediation approved] Relocate tombstones → dispatch /docs-hydrate-memory backfill with regen deferred → regenerate once if there are no migrations
+└─ [approved] per migration: Write/Edit moves/splits/merges + link rewrites → regenerate → verify (no lost headings/dangling links) → Next: /docs-distill-memory with flagged counts
 ```
 
-**Tools**: Read (all memory files and indexes), Write/Edit (approved moves/splits/merges, link rewrites, tombstone file, `_unsorted/` triage), Bash (one `fab docs-index docs/memory --check --json` — four consumers; `fab docs-index docs/memory` regen), Agent (dispatch `/docs-hydrate-memory` backfill during exit-2 loss remediation).
+**Tools**: Read (all memory files and indexes), Write/Edit (approved moves/splits/merges, link rewrites, tombstone file, `_unsorted/` triage), Bash (`fab docs-index docs/memory --check --json` for diagnosis, `fab docs-index docs/memory` for regeneration after approval), Agent (dispatch `/docs-hydrate-memory` backfill during exit-2 loss remediation).
 
 **Sub-agents**: `/docs-hydrate-memory` (backfill mode) — synthesizes `description:` frontmatter; defer-regen so reorg owns the single regen.
 
@@ -1194,7 +1195,7 @@ User invokes /docs-reorg-memory
 
 **Behavior**:
 
-1. Survey with one `fab docs-index docs/memory --check --json` call. Use all exit tiers to count description defects and narration advisories by unique path and roll sub-domain files up to the parent. If advisories are sampled, merge complete blocking findings with a read-only heuristic scan. Label the survey heuristic.
+1. With no argument, survey at entry with one `fab docs-index docs/memory --check --json` call. Use all exit tiers to count description defects and narration advisories by unique path and roll sub-domain files up to the parent. If advisories are sampled, merge complete blocking findings with a read-only heuristic scan. Label the survey heuristic. A named domain starts with step 2.
 2. Read each targeted domain in full, excluding generated indexes and logs, the read-only seed, and the tombstone ledger from rewrite. Report proposed edits and every relocation. Apply only approved edits, remove only later byte-identical blocks automatically, and never fabricate rationale. Relocate operational TODOs to `fab/backlog.md`.
 3. Regenerate via `_memory-write`. The loop continues after skipped or already-distilled domains and reports skipped or partially distilled domains. The dynamic `Next:` line reports the remaining survey counts, with a completion survey for a named run.
 

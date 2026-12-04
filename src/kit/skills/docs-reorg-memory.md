@@ -182,7 +182,7 @@ A `split-file` row fans one over-size, multi-topic file into **≥2 topic files 
 - **Width chaining** — a split that pushes the folder past the ~12 width bound MAY chain into the existing `split-domain` flow **in the same proposal**.
 - **Link Impact** (below) extends to `split-file`: an **anchored** inbound link (`#heading`) follows the file its heading moved to; an **un-anchored** inbound link retargets to the **dominant-topic file**. Ambiguity (no dominant topic AND un-anchored inbound links) → the existing **abort escape** (roll back that migration, regenerate, continue).
 
-For any `split-domain` / `merge-domain` / `flatten` / `move` / `split-file` / `merge-file` row (any move-bearing migration), the proposal MUST also list, in a **Link Impact** note, **every bundle-relative link that would break** when files move (dominant case: links *to* a moved file, whose path-after-`/` changes — per the §7 blockquote above; for `split-file`, per the anchored-vs-un-anchored rule above). Each entry pairs the current link with its rewrite, so the user sees the full blast radius before approving:
+For any `split-domain` / `merge-domain` / `flatten` / `move` / `split-file` / `merge-file` row (any move-bearing migration), the proposal MUST list **every bundle-relative link that would break** in a **Link Impact** note. Use the **FKF-aware moves** block for changed paths and the `split-file` rules for split targets. Pair each current link with its rewrite so the user can review the impact:
 
 ```
 ## Link Impact
@@ -191,7 +191,7 @@ For any `split-domain` / `merge-domain` / `flatten` / `move` / `split-file` / `m
 - in `clarify.md`: `](/pipeline/runtime-agents.md#gc)` → `](/pipeline/runtime/runtime-agents.md#gc)` (anchor preserved)
 ```
 
-A link from a moved file to a sibling that did NOT move needs no rewrite (the §7 payoff — see the FKF-aware-moves blockquote above). If a move-bearing migration breaks zero links, state "Link Impact: none" explicitly so approval is informed.
+A link from a moved file to an unmoved sibling keeps its target. If a move-bearing migration breaks zero links, state "Link Impact: none" explicitly so approval is informed.
 
 Prefer fewer files and existing domain names. Aim for ~300 lines per file and follow § Ideal Shape Bounds and § Reserved Domains (exempt from bounds). Say when the structure is fine. Show the proposed folder layout; leave index previews to regeneration in Step 5.
 
@@ -205,14 +205,14 @@ Run remediation only on explicit approval. If declined, report the losses and st
 
 1. Relocate confirmed tombstone rows verbatim, including body citations, to `docs/memory/_shared/removed-domains.md`. On creation, write its leading routing `description:` per `$(fab kit-path)/templates/memory.md`, then H1 and the rows. Merge by row identity if the ledger exists. Leave it byte-stable when there are no new rows.
 2. Dispatch `/docs-hydrate-memory` as a general-purpose sub-agent with the standard project context (`_preamble.md` § Subagent Dispatch (core)). Request backfill of the tree with the reorg defer-regen signal. Pass the operation only, without a file manifest.
-3. After backfill, apply any approved structural migrations below and let their normal apply handle regeneration. For loss remediation without migrations, run only apply item 4, once.
+3. **Rebalance and regenerate.** After backfill, apply any approved structural migrations using the procedure below, including regeneration in item 4. For loss remediation alone, follow `_memory-write.md` § Regenerate generated files once here. Reorg owns the single regeneration after backfill.
 
 For each approved migration:
 
 1. **Move files or sections.** Use `git mv` semantics when available and preserve moved frontmatter. Follow § `split-file` (file-granularity split) for splits. For `merge-file`, move B's unique sections to A, delete empty B, and retarget all its inbound links to A.
 2. **Rewrite links** from the Link Impact note. Preserve `#anchor` and leave unchanged targets alone. For split links, follow § `split-file` (file-granularity split).
 3. **Prepare frontmatter.** Apply `$(fab kit-path)/templates/memory.md` frontmatter rules to new topic files; copy or synthesize the description from the source. For new domain or sub-domain indexes, follow `_memory-write.md` § Stub before indexing.
-4. **Regenerate indexes and logs.** Follow `_memory-write.md` § Refuse before regeneration and § Regenerate generated files.
+4. **Regenerate indexes and logs.** Follow `_memory-write.md` § Regenerate generated files.
 5. **Verify (no-dangling-link guard).** Confirm all headings and bundle-relative link targets survived. Report any dangling `](/…)` link and its file. Do not finalize until the link is rewritten. **Abort escape**: for an absent or ambiguous target, roll back that migration’s moves and link edits, follow item 4, report the rollback, and continue.
 
 **Staging apply.** Use the normal migration flow for approved `_unsorted/` moves. Confirm each proposed deletion separately before removing the file.

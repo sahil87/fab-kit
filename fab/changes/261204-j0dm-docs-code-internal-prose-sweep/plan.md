@@ -183,29 +183,29 @@ file creation; the write discipline runs per run, including runs that create no 
 ### Phase 1: Setup
 
 - [x] T001 Record baseline byte sizes (`wc -c`) of every file this change edits into the scratch notes for the PR body; build a source binary (`go build -o <scratch>/fab ./src/go/fab/cmd/fab`) for any `--help` cross-check <!-- R4 -->
-- [x] T002 Create `src/kit/skills/_memory-write.md` with the four rules (self-check, refuse-before-regen guard + exact remediation pointer string, regen/never-hand-merge, stub-before-index), pointing at `_cli-fab-docs.md` § fab docs-index for exit tiers and the manual block <!-- R1 -->
+- [x] T002 Create `src/kit/skills/_memory-write.md` with the four rules (self-check, refuse-before-regen guard + exact remediation pointer string, regen/never-hand-merge, stub-before-index), pointing at `_cli-fab-docs.md` § fab docs-index for exit tiers and the manual block <!-- R1 --> <!-- rework: cycle 2: drop the reorg loss-matching carve-out from § Refuse before regeneration; state that /docs-reorg-memory (the remediator) is exempt and regenerates after user approval, as in baseline -->
 - [x] T003 Add `_memory-write` to the allow-list in `src/kit/skills/_preamble.md` § Skill Helper Declaration <!-- R2 -->
 - [x] T004 Make `src/kit/templates/memory.md` the complete owner of the FKF writer rules (add re-check-description-after-body-edit and stamp-missing-`type: memory` if absent) <!-- R3 -->
 
 ### Phase 2: Core Implementation
 
-- [x] T005 `src/kit/skills/docs-hydrate-memory.md`: add `helpers: [_memory-write]`; Index Ownership guard/stub → pointer; § FKF authoring rules → pointer to template; ingest Step 3.5/4 → `_memory-write`; generate Steps 3.5–4 → pointers; backfill "body-preserving" once; drop `frontmatter.Field` and migration Change 4 wording; trim toward ~12.5 KB <!-- R7 -->
+- [x] T005 `src/kit/skills/docs-hydrate-memory.md`: add `helpers: [_memory-write]`; Index Ownership guard/stub → pointer; § FKF authoring rules → pointer to template; ingest Step 3.5/4 → `_memory-write`; generate Steps 3.5–4 → pointers; backfill "body-preserving" once; drop `frontmatter.Field` and migration Change 4 wording; trim toward ~12.5 KB <!-- R7 --> <!-- rework: backfill restates the template-owned change-id strip rule (hydrate-memory.md:181) — point at templates/memory.md -->
 - [x] T006 `src/kit/skills/docs-distill-memory.md`: add `helpers: [_memory-write]`; fkf.md read limited to §3.2–§3.3; collapse Step 0 / Context Loading / Step 6; exclusion set once; delete older-binary fallback paragraph and rows; Step 5 → `_memory-write`; fold unique Key Properties facts into body, delete Key Properties; trim toward ~21 KB <!-- R4 R5 -->
-- [x] T007 `src/kit/skills/docs-reorg-memory.md`: add `helpers: [_memory-write]`; halve loss-remediation path; Sub-Domain Addressing → pointer to `_preamble.md` §3; split-file rules once; drop seam-audit aside; delete older-binary fallback (Step 1, Output, Error rows); regen/stub → `_memory-write`; Key Properties folded/deleted; trim toward ~20 KB <!-- R5 R6 -->
+- [x] T007 `src/kit/skills/docs-reorg-memory.md`: add `helpers: [_memory-write]`; halve loss-remediation path; Sub-Domain Addressing → pointer to `_preamble.md` §3; split-file rules once; drop seam-audit aside; delete older-binary fallback (Step 1, Output, Error rows); regen/stub → `_memory-write`; Key Properties folded/deleted; trim toward ~20 KB <!-- R5 R6 --> <!-- rework: Step 5 item 4 applies the unconditional exit-2 refusal after approved moves/loss remediation; restore baseline approved regeneration for reviewed losses + expected move effects; fix stale "§7 blockquote above" locator (line ~185) --> <!-- rework: cycle 2: Step 5 item 4 + loss-remediation step 3 regenerate directly after approval (baseline), no guard -->
 - [x] T008 `src/kit/skills/fab-continue.md` Hydrate Behavior only: in-body read of `_memory-write`; step 4 FKF bullets → template pointer (keep set-summary and locate-and-rewrite procedure); steps 5–6 self-check/regen/guard → `_memory-write` pointer (keep shape SHOULD guidance and step 8) <!-- R1 R2 R3 -->
 - [x] T009 `src/kit/skills/_cli-fab-docs.md`: delete the "Older-binary version-skew fallback" paragraph; keep the memory-only-operations sentence <!-- R5 -->
 - [x] T010 [P] `src/kit/skills/code-reorg.md`, `src/kit/skills/code-dedupe.md`: delete Key Properties (+ Contents), keep the no-`Next:` opt-out and any other unique fact in the body; drop dedupe's "Verified 2026-07-28" and "mirrors the `rk` discipline" narration <!-- R8 -->
-- [x] T011 [P] `src/kit/skills/docs-hydrate-specs.md`, `src/kit/skills/docs-reorg-specs.md`, `src/kit/skills/internal-consistency-check.md`, `src/kit/skills/internal-retrospect.md`, `src/kit/skills/internal-skill-optimize.md`: apply the `/internal-skill-optimize` signals; keep behaviour <!-- R9 -->
+- [x] T011 [P] `src/kit/skills/docs-hydrate-specs.md`, `src/kit/skills/docs-reorg-specs.md`, `src/kit/skills/internal-consistency-check.md`, `src/kit/skills/internal-retrospect.md`, `src/kit/skills/internal-skill-optimize.md`: apply the `/internal-skill-optimize` signals; keep behaviour <!-- R9 --> <!-- rework: internal-consistency-check.md frontmatter description lost its closing quote (YAML parse fails); docs-hydrate-specs.md Step 6 lost the exact-token-only constraint -->
 
 ### Phase 3: Integration & Edge Cases
 
 - [x] T012 Sweep `src/kit/` for remaining restatements of the four `_memory-write` rules and the FKF writer rules (grep "self-check", "refuse-before-regen", "stub-before-index", "hand-merge", "500"); convert to pointers or confirm they are owner/pointer already; leave `git-pr.md`/`git-pr-review.md` never-hand-merge lines to S3 unless trivially a pointer <!-- R1 R3 -->
-- [x] T013 Verify no dangling pointers: every `§` reference into the edited files still names an existing heading (grep for references to deleted sections such as "Key Properties", "Older-binary", "FKF authoring rules", "Sub-Domain Addressing") across `src/kit/`, `docs/specs/`, `fab/project/` <!-- R4 R6 R7 -->
+- [x] T013 Verify no dangling pointers: every `§` reference into the edited files still names an existing heading (grep for references to deleted sections such as "Key Properties", "Older-binary", "FKF authoring rules", "Sub-Domain Addressing") across `src/kit/`, `docs/specs/`, `fab/project/` <!-- R4 R6 R7 --> <!-- rework: docs/specs/overview.md:33 links #docs-hydrate-memory-sources, removed by the skills.md heading rename -->
 - [x] T014 Run Go tests that parse skill prose: `cd src/go/fab && go test ./...` and `cd src/go/fab-kit && go test ./...`; fix any prose-assertion failures by restoring the asserted text <!-- R9 -->
 
 ### Phase 4: Polish
 
-- [x] T015 `docs/specs/skills.md`: allow-list 14 values (§ Skill Helpers + New-Skill checklist item 3); helper mapping rows; `_memory-write` partial entry; make checklist item 5 Key Properties optional; update S4 skill sections (distill fkf.md read, reorg older-binary/Key Properties). Check `glossary.md`, `architecture.md`, `harness-adapters.md`, `stage-models.md` for old-owner mentions <!-- R10 -->
+- [x] T015 `docs/specs/skills.md`: allow-list 14 values (§ Skill Helpers + New-Skill checklist item 3); helper mapping rows; `_memory-write` partial entry; make checklist item 5 Key Properties optional; update S4 skill sections (distill fkf.md read, reorg older-binary/Key Properties). Check `glossary.md`, `architecture.md`, `harness-adapters.md`, `stage-models.md` for old-owner mentions <!-- R10 --> <!-- rework: skills.md:1197 distill Behavior lost the no-argument condition on the entry survey; skills.md:1168 reorg regen path must match the T007 fix --> <!-- rework: cycle 2: mirror the reorg exemption at skills.md ~1168 -->
 - [x] T016 Record after-sizes vs targets and any kept-possibly-load-bearing sentences under `## Notes` of this plan for the PR body <!-- R4 R6 R7 -->
 
 ## Execution Order
@@ -218,41 +218,61 @@ file creation; the write discipline runs per run, including runs that create no 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `src/kit/skills/_memory-write.md` exists with partial frontmatter and states the self-check, refuse-before-regen guard (with the `/docs-reorg-memory` remediation pointer), regen/never-hand-merge, and stub-before-index rules, pointing at `_cli-fab-docs.md` for exit tiers
-- [ ] A-002 R2: `_preamble.md` allow-list includes `_memory-write`; the three memory skills declare `helpers: [_memory-write]`; `fab-continue.md` Hydrate Behavior has an in-body read of `.agents/skills/_memory-write/SKILL.md`
-- [ ] A-003 R3: `templates/memory.md` contains every FKF writer rule; `docs-hydrate-memory.md` and `fab-continue.md` point at it instead of restating
-- [ ] A-004 R4: `docs-distill-memory.md` reads only fkf.md §3.2–§3.3, states the exclusion set once, has no Key Properties section, and is ≤ ~23 KB
-- [ ] A-005 R6: `docs-reorg-memory.md` has no Key Properties, no seam-audit aside, a pointer for sub-domain addressing, split-file rules stated once, and is ≤ ~22 KB
-- [ ] A-006 R7: `docs-hydrate-memory.md` generate mode points at ingest's self-check/regen, says body-preserving once, and is ≤ ~14 KB
-- [ ] A-007 R8: `code-reorg.md` and `code-dedupe.md` have no Key Properties; dedupe has no "Verified 2026-07-28" or "mirrors the `rk` discipline"
-- [ ] A-008 R9: the five remaining S4 skills keep every step, prompt and output of the baseline
-- [ ] A-009 R10: `docs/specs/skills.md` lists 14 helper values incl. `_memory-write`, matching `_preamble.md`, and its S4 skill sections match the edited skills
+- [x] A-001 R1: `src/kit/skills/_memory-write.md` exists with partial frontmatter and states the self-check, refuse-before-regen guard (with the `/docs-reorg-memory` remediation pointer), regen/never-hand-merge, and stub-before-index rules, pointing at `_cli-fab-docs.md` for exit tiers
+  Verified the four helper rules, the exact exit-2 message, and the exit-tier reference. Reorg follows its approved proposal. The helper no longer matches approvals by index path and description text.
+- [x] A-002 R2: `_preamble.md` allow-list includes `_memory-write`; the three memory skills declare `helpers: [_memory-write]`; `fab-continue.md` Hydrate Behavior has an in-body read of `.agents/skills/_memory-write/SKILL.md`
+  Verified the allow-list, all three frontmatter declarations, and the in-body hydrate read.
+- [x] A-003 R3: `templates/memory.md` contains every FKF writer rule; `docs-hydrate-memory.md` and `fab-continue.md` point at it instead of restating
+  Backfill Step 2 applies the template to reused index text. The curated-row preference and the template pointer are both present.
+- [x] A-004 R4: `docs-distill-memory.md` reads only fkf.md §3.2–§3.3, states the exclusion set once, has no Key Properties section, and is ≤ ~23 KB
+  Verified the targeted read, exclusions, retained output and 14,780-byte file against the merge base.
+- [x] A-005 R6: `docs-reorg-memory.md` has no Key Properties, no seam-audit aside, a pointer for sub-domain addressing, split-file rules stated once, and is ≤ ~22 KB
+  Verified the addressing pointer, Step 4 split rules, Step 5 references and 18,145-byte file after cycle 2.
+- [x] A-006 R7: `docs-hydrate-memory.md` generate mode points at ingest's self-check/regen, says body-preserving once, and is ≤ ~14 KB
+  Verified both generate-to-ingest pointers, the backfill scope statement and the 10,487-byte file after rework.
+- [x] A-007 R8: `code-reorg.md` and `code-dedupe.md` have no Key Properties; dedupe has no "Verified 2026-07-28" or "mirrors the `rk` discipline"
+  Verified removal of both tables, their Contents entries, and the two dated or comparative phrases.
+- [x] A-008 R9: the five remaining S4 skills keep every step, prompt and output of the baseline
+  All 14 edited skill frontmatters parsed. The consistency-check frontmatter matches the baseline byte for byte, and hydrate-specs Step 6 again accepts only its listed tokens and alias.
+- [x] A-009 R10: `docs/specs/skills.md` lists 14 helper values incl. `_memory-write`, matching `_preamble.md`, and its S4 skill sections match the edited skills
+  Both helper lists contain fourteen entries. The skills and templates specs describe reorg’s diagnosis, user approval and direct regeneration. The numbered distill procedure distinguishes named and no-argument runs.
 
 ### Behavioral Correctness
 
-- [ ] A-010 R1: every memory-writing path (hydrate-memory ingest/generate/backfill, distill Step 5, reorg Step 5, fab-continue hydrate) still runs the guard before regen and the self-check where it ran before
-- [ ] A-011 R8: code-reorg/code-dedupe still state that they emit no `Next:` line
+- [x] A-010 R1: every memory-writing path (hydrate-memory ingest/generate/backfill, distill Step 5, reorg Step 5, fab-continue hydrate) still runs the guard before regen and the self-check where it ran before
+  **N/A for a second reorg check.** Verified at merge base `dae644e00` that reorg diagnoses losses in Step 1 and regenerates directly after explicit approval in Step 5. Hydrate and distill still use the shared guard. The self-check callers and backfill exemption match baseline.
+- [x] A-011 R8: code-reorg/code-dedupe still state that they emit no `Next:` line
+  Verified the explicit report ending in both code skills.
 
 ### Removal Verification
 
-- [ ] A-012 R5: no older-binary / version-skew fallback remains in `docs-reorg-memory.md`, `docs-distill-memory.md` or `_cli-fab-docs.md`; sampled-output handling remains
+- [x] A-012 R5: no older-binary / version-skew fallback remains in `docs-reorg-memory.md`, `docs-distill-memory.md` or `_cli-fab-docs.md`; sampled-output handling remains
+  Checked the three named files and both sampled-advisory paths.
 
 ### Scenario Coverage
 
-- [ ] A-013 R6: the exit-2 remediation flow in `docs-reorg-memory.md` still lists: report losses, relocate tombstone rows to `_shared/removed-domains.md`, backfill descriptions via `/docs-hydrate-memory`, regenerate
+- [x] A-013 R6: the exit-2 remediation flow in `docs-reorg-memory.md` still lists: report losses, relocate tombstone rows to `_shared/removed-domains.md`, backfill descriptions via `/docs-hydrate-memory`, regenerate
+  Confirmed the baseline order of approval, tombstone relocation, deferred backfill and reorg-owned regeneration. In an isolated tree, the read-only diagnostic left the files intact and direct regeneration after backfill preserved both identically worded descriptions.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R4: every Error Handling row of the edited skills other than the deleted older-binary rows is preserved (wording may tighten, condition and action unchanged)
-- [ ] A-015 R1: no `§` pointer in `src/kit/`, `docs/specs/` or `fab/project/` targets a heading this change deleted or renamed
+- [x] A-014 R4: every Error Handling row of the edited skills other than the deleted older-binary rows is preserved (wording may tighten, condition and action unchanged)
+  Compared the error tables with the merge base and followed distill's exit-2 pointer back to the refusal and its output.
+- [x] A-015 R1: no `§` pointer in `src/kit/`, `docs/specs/` or `fab/project/` targets a heading this change deleted or renamed
+  The helper’s new pointer resolves to reorg’s Step 5 heading, and both regeneration paths point to the existing helper heading. The previously verified overview fragment and FKF-aware moves reference still resolve.
 
 ### Code Quality
 
-- [ ] A-016 Pattern consistency: `_memory-write.md` follows the frontmatter and header shape of existing partials
-- [ ] A-017 No unnecessary duplication: each of the four write rules and the FKF writer rules is stated in exactly one deployed file; others point (owner-or-pointer)
-- [ ] A-018 Editing deployed skills directly: no file under `.claude/skills/` or `.agents/skills/` is modified
-- [ ] A-019 Citing fab-kit-only paths: no edited `src/kit/**` file cites `src/go/`, `docs/memory/`, `docs/specs/` or `docs/site/` paths (host convention paths excepted)
-- [ ] A-020 Go tests in `src/go/fab` and `src/go/fab-kit` pass
+- [x] A-016 Pattern consistency: `_memory-write.md` follows the frontmatter and header shape of existing partials
+  Parsed the helper YAML and compared its flags, metadata and H1 with `_review.md`.
+- [x] A-017 No unnecessary duplication: each of the four write rules and the FKF writer rules is stated in exactly one deployed file; others point (owner-or-pointer)
+  Verified within T012’s S4 scope. The helper owns the guard and regeneration procedure. Reorg points to the regeneration section for approved work. The Git-skill copies remain deferred to S3.
+- [x] A-018 Editing deployed skills directly: no file under `.claude/skills/` or `.agents/skills/` is modified
+  The diff excludes both deployment targets. Their existing affected skill copies match the merge base byte-for-byte.
+- [x] A-019 Citing fab-kit-only paths: no edited `src/kit/**` file cites `src/go/`, `docs/memory/`, `docs/specs/` or `docs/site/` paths (host convention paths excepted)
+  Ran the whole-kit portability guard uncached and checked the edited path references.
+- [x] A-020 Go tests in `src/go/fab` and `src/go/fab-kit` pass
+  Ran `go test ./...` in `src/go/fab` and `src/go/fab-kit` against the cycle-2 worktree. Both suites passed.
 
 ## Notes
 
@@ -266,20 +286,21 @@ file creation; the write discipline runs per run, including runs that create no 
 | File | Before (bytes) | After (bytes) | Target |
 |---|---:|---:|---:|
 | `_cli-fab-docs.md` | 8,249 | 7,695 | — |
-| `_memory-write.md` | New | 1,829 | ~1,500 B |
+| `_memory-write.md` | New | 2,029 | ~1,500 B |
 | `_preamble.md` | 20,903 | 20,920 | — |
 | `code-dedupe.md` | 15,546 | 14,615 | — |
 | `code-reorg.md` | 12,591 | 11,608 | — |
 | `docs-distill-memory.md` | 34,780 | 14,780 | ~21,000 B |
-| `docs-hydrate-memory.md` | 21,206 | 10,461 | ~12,500 B |
-| `docs-hydrate-specs.md` | 4,690 | 4,013 | — |
-| `docs-reorg-memory.md` | 31,118 | 18,262 | ~20,000 B |
+| `docs-hydrate-memory.md` | 21,206 | 10,487 | ~12,500 B |
+| `docs-hydrate-specs.md` | 4,690 | 4,077 | — |
+| `docs-reorg-memory.md` | 31,118 | 18,145 | ~20,000 B |
 | `docs-reorg-specs.md` | 4,654 | 4,060 | — |
 | `fab-continue.md` | 29,859 | 24,453 | — |
-| `internal-consistency-check.md` | 2,457 | 2,396 | — |
+| `internal-consistency-check.md` | 2,457 | 2,410 | — |
 | `internal-retrospect.md` | 1,927 | 1,800 | — |
 | `internal-skill-optimize.md` | 14,163 | 13,315 | — |
-| `docs/specs/skills.md` | 127,682 | 118,632 | — |
+| `docs/specs/skills.md` | 127,682 | 118,905 | — |
+| `docs/specs/templates.md` | 36,342 | 36,420 | — |
 | `src/kit/templates/memory.md` | 3,506 | 3,714 | — |
 
 ### Contract details retained
@@ -293,6 +314,18 @@ file creation; the write discipline runs per run, including runs that create no 
 The reference-depth check found the memory writers’ `_memory-write.md` → `_cli-fab-docs.md` and `_memory-write.md` → `templates/memory.md` chains. The helper points to the owners of the exit tiers, manual block, and FKF authoring rules.
 
 Both Go modules passed `go test ./...`. The glossary, architecture, harness adapters, and stage models required no owner updates.
+
+Rework cycle 1 verified all 14 edited skill frontmatters, active Markdown fragments into the edited files, and both Go suites. An isolated CLI check reproduced the exit-2 tombstone from an approved topic move, distinguished an unrelated loss, and confirmed regeneration after approved remediation.
+
+Rework cycle 2 restored the merge-base reorg flow. Reorg runs the loss diagnostic before approval and regenerates directly after approved remediation or migration. The shared guard remains in use for the other memory writers. Reorg owns the single regeneration after backfill and leaves the tree intact when the user declines remediation.
+
+## Deletion Candidates
+
+- None remaining in the rework. Backfill Step 2 now directs reused descriptions to the template.
+
+## Deferred Findings
+
+- scope — `src/kit/skills/git-pr.md:202`, `src/kit/skills/git-pr.md:236`, `src/kit/skills/git-pr-review.md:148` — S3 owns these remaining copies of the generated-index conflict procedure. Check A-017 across the two changes after integration and retain the Git-specific recovery steps.
 
 ## Assumptions
 
