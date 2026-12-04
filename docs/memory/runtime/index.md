@@ -11,7 +11,7 @@ description: "Agent & process runtime — fab pane primitives + the `@rk_pane_ag
 
 | File | Description |
 |------|-------------|
-| [agent-primitives](agent-primitives.md) | Agent CLI interaction: gig-resolved spawning, the interactive-shell launch wrap and shell fallback, receiver-aware skill prompts, shell quoting, pane readiness and delivery, process inspection, waiting, and CLI invocation recipes. |
+| [agent-primitives](agent-primitives.md) | Agent CLI interaction: gig-resolved spawning, the interactive-shell launch wrap and shell fallback, receiver-aware skill prompts, shell quoting, pane readiness and delivery, process inspection, waiting, and a CLI dictionary of observed quirks and model-discovery pointers. |
 | [clis-and-profiles](clis-and-profiles.md) | How fab picks agents — gig answers which CLI, model and effort play a role (session/worker/review/quick); the fixed stage→role map, `fab dispatch resolve` (selector grammar, YAML document, rung ladder fed by gig capabilities), Claude fallback when gig is absent, the removed `fab agent`/`fab resolve-agent` stubs, and the ignored retired-key notice. |
 | [dispatch](dispatch.md) | CLI stage dispatch: pane launch, verified delivery and reuse, detached headless launch, adapter selection, dispatch records and worker run history, observation and recovery, pane placement, and cleanup. |
 | [operator](operator.md) | What fab still owns of the operator after its handover to HexoKit: the kept spawn-contract surfaces (`fab pane`, `fab dispatch`, `fab status set-base-branch`, `/fab-new` / `/fab-proceed` prompts), and fab's operator state file left on disk for `rk operator adopt`. The `fab operator` verbs, the `/fab-operator` skill (project and user level) and `autopilot.merge_mode` are gone. |
