@@ -120,9 +120,9 @@ The adopt-specific delta is **`mode: diff-only`** (`_review.md`): omit plan-conf
 - **Pass** (no must-fix, including zero findings — a `diff-only` review with no available external reviewer passes best-effort): `fab status finish {name} review {driver}`.
 - **Fail**: auto-rework per `_pipeline.md` § Auto-Rework Loop budget when run autonomously; when run interactively, **hand the findings back** to the user rather than auto-editing a hand-authored branch (the default for adopted code is hand-back — see Key Properties). On exhaustion, stop per the bracket's exhaustion rule.
 
-### Step 4 — Hydrate (dispatched, verbatim)
+### Step 4 — Hydrate
 
-Reuse `_pipeline.md` Step 3 and its Stage Dispatch Procedure. This is the permanent-loss recovery — `docs/memory/` finally reflects what shipped. On success: `fab status finish {name} hydrate {driver}`.
+Use the full-lane worker handoff and fallback from `_pipeline.md` Step 3. Adoption has an apply worker only if a rework cycle dispatched one. On success, run `fab status finish {name} hydrate {driver}`, then follow `_pipeline.md` § Worker release for apply. Continue to Step 5 for git and PR writes.
 
 ### Step 5 — Ship (refresh Meta on the existing PR)
 

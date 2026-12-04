@@ -3,6 +3,7 @@
 
 ## 2026-12-04
 - **Update** [execution-skills](/pipeline/execution-skills.md) — Continue review workers across rework, defer their pane reaps, guard fresh launches, and use the current worktree for review and adoption. (2izi)
+- **Update** [execution-skills](/pipeline/execution-skills.md) — hydrate-in-apply-worker (czgr)
 - **Update** [planning-skills](/pipeline/planning-skills.md) — Continue review workers across rework, defer their pane reaps, guard fresh launches, and use the current worktree for review and adoption. (2izi)
 
 ## 2026-12-02

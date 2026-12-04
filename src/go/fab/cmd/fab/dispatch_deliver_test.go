@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -193,6 +194,47 @@ func TestDispatchDeliver_RefusesNonPaneDispatches(t *testing.T) {
 // and may be typed into, but a DELIVERED worker executing its stage never may. The
 // pane must be genuinely alive for the refusal to be about the worker's state
 // rather than the pane's absence.
+func TestDispatchSenders_RefuseCompletedRecordOfOccupiedPane(t *testing.T) {
+	repoRoot, id := setupDispatchRepo(t, "")
+	dir := dispatch.DirFor(repoRoot, id)
+	tmux, source := reusePaneFixture(t)
+	if err := dispatch.Save(dir, "apply", source); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, dispatch.ResultPath(dir, "apply"), "status: success\n")
+	prompt := dispatch.PromptPath(dir, "apply")
+	mustWrite(t, prompt, "apply continuation\n")
+	if _, err := runOpen(t, "hydrate prompt", id, "hydrate", "--reuse-pane", "apply"); err != nil {
+		t.Fatalf("handoff to hydrate: %v", err)
+	}
+	awaitTakeover(t, tmux, source.Pane)
+	if _, stderr, err := runDeliver(t, id, "hydrate"); err != nil {
+		t.Fatalf("deliver hydrate: %v (stderr: %s)", err, stderr)
+	}
+	beforeFiles := readReuseFiles(t, dir)
+	beforeScreen := settledPane(t, tmux, source.Pane)
+
+	for _, args := range [][]string{
+		{"dispatch", "deliver", id, "apply", "--prompt-file", prompt},
+		{"dispatch", "ready", id, "apply"},
+	} {
+		t.Run(args[1], func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			code := run(args, &out, &errOut)
+			if code != 1 || out.Len() != 0 || !strings.Contains(errOut.String(), "occupied by running stage abcd/hydrate") {
+				t.Errorf("%s exit = %d, stdout = %q, stderr = %q; want occupied pane refusal",
+					args[1], code, out.String(), errOut.String())
+			}
+			if screen := mustTmux(t, tmux, "capture-pane", "-p", "-t", source.Pane); screen != beforeScreen {
+				t.Errorf("refusal changed pane contents from %q to %q", beforeScreen, screen)
+			}
+			if files := readReuseFiles(t, dir); !reflect.DeepEqual(files, beforeFiles) {
+				t.Errorf("refusal changed dispatch files: before = %v, after = %v", beforeFiles, files)
+			}
+		})
+	}
+}
+
 func TestDispatchDeliver_RefusesAMidStageWorker(t *testing.T) {
 	repoRoot, id := setupDispatchRepoWithCommands(t, "", "claude")
 	server := "fabtest-midstage"

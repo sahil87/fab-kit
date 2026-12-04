@@ -36,8 +36,8 @@ const (
 	// detached worker process already exited — so reap has nothing visual to do.
 	ReapSkipHeadless ReapVerdict = "headless"
 	// ReapSkipNotDone: a pane record whose derived state is not `done` (running or
-	// orphaned). This is the guard that makes reap ≠ kill: a live worker, or one that
-	// died without producing a result, must never be terminated by a hygiene verb.
+	// orphaned). The check applies to the addressed record even when another
+	// record names the same pane.
 	ReapSkipNotDone ReapVerdict = "not-done"
 	// ReapSkipDisabled: `dispatch.reap_done` resolved false — the user opted to keep
 	// done-worker panes and their scrollback.
@@ -50,9 +50,8 @@ const (
 // DerivePaneState in this package.
 //
 // The order of the checks is deliberate and only the REPORTED reason depends on it:
-// mode, then state, then policy. Putting the state check ahead of the knob keeps the
-// "reap never terminates a live or failed dispatch" invariant independent of
-// configuration — no value of dispatch.reap_done can reach a non-`done` dispatch.
+// mode, then state, then policy. A non-`done` addressed record is skipped
+// regardless of dispatch.reap_done. The sequencer owns shared-pane reap timing.
 //
 // state is the DERIVED state (DerivePaneState for a pane record). It is passed in
 // rather than derived here because deriving it needs I/O; a headless record's

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,8 @@ func dispatchDeliverCmd() *cobra.Command {
 			"it echoed, press Enter, confirm the worker reacted. Any failed check costs one\n" +
 			"attempt; there is exactly one retry, and a second failure reports the pane's\n" +
 			"screen instead of retrying again.\n\n" +
+			"Delivery refuses before typing if another running stage of the same change\n" +
+			"occupies the pane, even if the addressed stage has a result.\n\n" +
 			"Verification is the point. The pointer used to ride the launch command as a\n" +
 			"positional argument, which is fire-and-forget: a CLI that silently drops it\n" +
 			"leaves the worker at an empty prompt while the dispatch reads `running`.\n\n" +
@@ -61,7 +64,7 @@ func runDispatchDeliver(cmd *cobra.Command, changeArg, stage, promptFile string)
 	if err != nil {
 		return err
 	}
-	if err := refuseMidStageDelivery(dir, changeArg, stage, rec); err != nil {
+	if err := refuseMidStageDelivery(cmd.ErrOrStderr(), dir, changeArg, stage, rec); err != nil {
 		return err
 	}
 
@@ -116,17 +119,16 @@ func runDispatchDeliver(cmd *cobra.Command, changeArg, stage, promptFile string)
 	return nil
 }
 
-// stashedSignal is one completion signal held in memory across a delivery
-// attempt, so a delivery that fails can put it back.
+// stashedSignal is a prior attempt's file held in memory until its replacement
+// succeeds.
 type stashedSignal struct {
 	path string
 	data []byte
 	mode os.FileMode
 }
 
-// stashSignals removes the named completion signals and remembers their bytes.
-// An absent file — the initial-delivery case — is simply nothing to stash and
-// nothing to restore.
+// stashSignals removes the named files and remembers their bytes. An absent
+// file needs no backup.
 //
 // A failure part-way through returns the signals stashed SO FAR alongside the
 // error, because those files are already gone from disk: dropping them would
@@ -156,41 +158,30 @@ func stashSignals(paths ...string) ([]stashedSignal, error) {
 	return stash, nil
 }
 
-// restoreStash writes stashed completion signals back, restoring the state the
-// dispatch was in before an unverified delivery disturbed it. A restore that
-// itself fails is a warning rather than the returned error: the caller is
-// already reporting why the delivery did not happen, and that cause is the more
-// actionable of the two.
+// restoreStash writes back the prior attempt's files. It reports restore
+// failures as warnings so the caller can still return the triggering error.
 func restoreStash(cmd *cobra.Command, stash []stashedSignal) {
 	for _, s := range stash {
 		if err := os.WriteFile(s.path, s.data, s.mode); err != nil {
-			fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not restore %s after the failed delivery: %v\n",
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not restore %s: %v\n",
 				s.path, err)
 		}
 	}
 }
 
-// refuseMidStageDelivery is the code-level expression of the contract's
-// no-input-injection rule (docs/specs/harness-adapters.md § 3): between `open`
-// and a successful `deliver` the pane holds no stage context and may be typed
-// into, but a DELIVERED worker executing its stage never may.
-//
-// The permitted cases are therefore exactly two: an undelivered pane (the initial
-// delivery), and a delivered pane whose result is present — `done`, meaning the
-// worker finished and is sitting at its prompt, which is the sanctioned
-// continuation case the rework loop uses.
-//
-// It guards BOTH mechanical senders — `deliver` and `ready`, which types the
-// sentinel — so no `fab dispatch` verb can reach a mid-stage worker's keyboard.
-func refuseMidStageDelivery(dir, changeArg, stage string, rec *dispatch.Dispatch) error {
-	if !rec.Delivered {
-		return nil
+// refuseMidStageDelivery guards both mechanical senders, deliver and ready.
+// The addressed record must be undelivered or have a result, and another stage
+// must not be using the pane through a shared record.
+func refuseMidStageDelivery(warnings io.Writer, dir, changeArg, stage string, rec *dispatch.Dispatch) error {
+	if rec.Delivered && !dispatch.ResultPresent(dir, stage) {
+		return fmt.Errorf("%s/%s already has its prompt and is still running (pane %s); the pipeline never types into a worker mid-stage — wait for its result, or `fab dispatch kill %s %s` first",
+			changeArg, stage, rec.Pane, changeArg, stage)
 	}
-	if dispatch.ResultPresent(dir, stage) {
-		return nil
+	if occupant := findPaneOccupant(warnings, dir, stage, rec); occupant != "" {
+		return fmt.Errorf("pane %s for %s/%s is occupied by running stage %s/%s; wait for its result",
+			rec.Pane, changeArg, stage, changeArg, occupant)
 	}
-	return fmt.Errorf("%s/%s already has its prompt and is still running (pane %s); the pipeline never types into a worker mid-stage — wait for its result, or `fab dispatch kill %s %s` first",
-		changeArg, stage, rec.Pane, changeArg, stage)
+	return nil
 }
 
 // deliveryPointerPath resolves what the delivered pointer names, REPO-RELATIVE

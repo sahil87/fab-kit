@@ -457,7 +457,7 @@ checklist:
 			// config symbol, never a literal copy.
 			Default:     config.DefaultDispatchReapDone,
 			Kind:        configvalue.KindBool,
-			Description: "Done-worker pane reaping. When true, `fab dispatch reap` kills a pane-mode stage worker's tmux pane once its result file is present, reclaiming the column space a finished worker would otherwise hold for the rest of the run. Reap is not kill: it never touches a running, orphaned, or failed dispatch, and it removes no .fab-dispatch/ state. Set false to keep a done worker's scrollback. Scope both — settable once machine-wide, where it outranks the project file. Default true.",
+			Description: "Done-worker pane reaping. When true, `fab dispatch reap` kills the pane named by the addressed pane-mode record if that record has a result. It preserves .fab-dispatch/ state. See `fab dispatch reap --help` for shared panes. Set false to keep a done worker's scrollback. Scope both — settable once machine-wide, where it outranks the project file. Default true.",
 			Scope:       ScopeBoth,
 			Advertise:   true,
 			// Rendered inline in the dispatch.mode Segment, same as

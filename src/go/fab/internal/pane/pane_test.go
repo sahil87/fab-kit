@@ -857,6 +857,28 @@ func TestRunCmdContext_CapturesLikeRunCmd(t *testing.T) {
 
 // --- ListPanePIDs (the operator tick's batched pid fingerprint fetch) --------
 
+func TestParseLivePanePID(t *testing.T) {
+	for _, tt := range []struct {
+		name, output string
+		want         int
+	}{
+		{"live", "%17 0 4321\n", 4321},
+		{"retained after exit", "%17 1 4321\n", 0},
+		{"different pane", "%18 0 4321\n", 0},
+		{"unknown liveness", "%17  4321\n", 0},
+		{"missing PID", "%17 0\n", 0},
+		{"unreadable PID", "%17 0 invalid\n", 0},
+		{"zero PID", "%17 0 0\n", 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pid, err := parseLivePanePID("%17", tt.output)
+			if pid != tt.want || (err != nil) != (tt.want == 0) {
+				t.Errorf("parseLivePanePID(%q) = %d, %v; want PID %d", tt.output, pid, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestListPanePIDs(t *testing.T) {
 	stub := func(stdout string, err error) {
 		prev := panePIDsRunner

@@ -14,6 +14,8 @@ func dispatchReadyCmd() *cobra.Command {
 		Short: "Probe whether an opened pane worker can accept typed input (ready / booting / parked)",
 		Long: "Answer one question about a pane opened by `fab dispatch open`: can it accept\n" +
 			"typed input right now?\n\n" +
+			"The probe refuses before typing if another running stage of the same change\n" +
+			"occupies the pane, even if the addressed stage has a result.\n\n" +
 			"Before any keystroke the probe checks who owns the pane: while the foreground\n" +
 			"command is still a shell (the CLI binary has not taken the tty yet), it\n" +
 			"reports `booting` and types NOTHING — a shell in cooked mode echoes typed\n" +
@@ -58,7 +60,8 @@ func dispatchReadyCmd() *cobra.Command {
 // carve-out stops at successful delivery.
 //
 // Non-zero exit is reserved for REAL errors — no dispatch record, a headless
-// record, a dead pane, a mid-stage worker, or a tmux failure — never for a
+// record, a dead pane, a mid-stage worker, a pane occupied by another stage, or
+// a tmux failure — never for a
 // classification, mirroring `wait`'s rule that an observed answer is a success
 // however inconvenient the answer is.
 func runDispatchReady(cmd *cobra.Command, changeArg, stage string) error {
@@ -66,7 +69,7 @@ func runDispatchReady(cmd *cobra.Command, changeArg, stage string) error {
 	if err != nil {
 		return err
 	}
-	if err := refuseMidStageDelivery(dir, changeArg, stage, rec); err != nil {
+	if err := refuseMidStageDelivery(cmd.ErrOrStderr(), dir, changeArg, stage, rec); err != nil {
 		return err
 	}
 
