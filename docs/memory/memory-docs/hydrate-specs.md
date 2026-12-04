@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "`/docs-hydrate-specs` skill — structural gap detection between memory and specs, interactive propose-then-apply, incl. the no-target new-spec-file branch and aligned prompt/handler tokens"
+description: "`/docs-hydrate-specs` — structural gap detection, per-gap approval, and index maintenance for new spec files. Configured roots check for loss before regeneration; unconfigured roots use manual navigation."
 ---
 # Hydrate Specs
 
@@ -28,7 +28,16 @@ Each gap SHALL show the exact markdown that would be inserted, the source memory
 
 ### Requirement: No-Target Branch (New Spec File)
 
-When no existing spec file is a suitable home for a gap, the proposal SHALL target a **new** spec file instead — `**Target**: docs/specs/{kebab-topic}.md (new file)` — with the preview showing the full proposed file content, matching sibling specs' tone. The same per-gap confirmation gates it; on `yes` the skill creates the proposed file and adds its row to `docs/specs/index.md` (the one index edit this skill makes). Specs stay human-curated (Constitution VI).
+When no existing spec file fits a gap, the skill previews the full proposed file and
+creates it after approval. This path handles navigation according to root configuration.
+
+- If `docs/specs` is in `docs_index.roots`, run `fab docs-index docs/specs --check`. Regenerate
+  with `fab docs-index docs/specs` after a clean or benign-drift check. On exit 2, report the
+  losses and leave the index untouched. See the [index safety contract](/memory-docs/docs-index.md#safety-contract-generalized-per-root).
+- If the root is unconfigured, add the new file’s row by hand to `docs/specs/index.md`.
+
+An approved edit to an existing spec ends after the content edit and leaves the index untouched.
+Read `fab/project/config.yaml` when present to determine which root owns navigation.
 
 ### Requirement: No Active Change Required
 

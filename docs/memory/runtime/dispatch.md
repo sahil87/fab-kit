@@ -581,7 +581,7 @@ Both modes are observed identically: a pane dispatch's state comes from the same
 
 ### Requirement: `fab dispatch logs <change> <stage> [--tail N]`
 
-`logs` SHALL print `.fab-dispatch/{id}/{stage}.log`; `--tail N` prints the last N lines (implemented in Go via the `Tail` helper, no external `tail`). A missing log SHALL produce a clear "no dispatch log" message rather than erroring opaquely.
+`logs` SHALL print `.fab-dispatch/{id}/{stage}.log`. `--tail N` prints the last N lines and `--tail 0` prints all lines. A missing log SHALL produce a clear "no dispatch log" message rather than erroring opaquely.
 
 **A pane dispatch keeps no log file** — an interactive worker's output is tmux scrollback, not a redirected stream — so `logs` SHALL report that fact and name the equivalent read (`fab pane capture <pane>`) instead of the generic missing-log message. When the record carries a `server`, the printed command SHALL carry the socket too (`fab pane capture -L <server> <pane>`), since a socket-scoped pane is unreachable from a default-socket capture. This report remains one copy-pasteable source for the capture command; the other is `status --json`, whose `server` key carries the same socket. The hint names a TARGET, so one identity guard applies: a record whose pane ID exists but whose `pane_pid` no longer matches (the restart-alias) gets a gone-worker report naming `fab dispatch restart`, with **no** capture command aimed at the impostor (§ Pane liveness is identity-checked).
 
@@ -589,7 +589,7 @@ Both modes are observed identically: a pane dispatch's state comes from the same
 
 - **GIVEN** a pane dispatch started with `--server work`
 - **WHEN** `fab dispatch logs <change> <stage>` runs
-- **THEN** it reports the no-log fact and prints `fab pane capture -L work <pane>`
+- **THEN** it reports the no-log fact and ends with ``read it with `fab pane capture -L work <pane>` ``
 
 ### Requirement: `fab dispatch kill <change> <stage>`
 
