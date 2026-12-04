@@ -26,7 +26,7 @@ See `_cli-fab-docs.md` § fab docs-index for exit tiers, blocking findings, and 
 
 ## Regenerate generated files
 
-Run `fab docs-index docs/memory` to write the root (domains only), domain and sub-domain indexes, and folder logs. Never hand-edit generated rows or hand-merge generated `index.md` or `log.md`: resolve topic files, rerun the generator, and take its output wholesale (`$(fab kit-path)/reference/fkf.md` §5). See `_cli-fab-docs.md` § fab docs-index for the `manual` block.
+Run `fab docs-index docs/memory` to write the root (domains only), domain and sub-domain indexes, and folder logs. Never hand-edit generated rows or hand-merge generated `index.md` or `log.md`: resolve topic files and any seed inputs, rerun the generator, and take its output wholesale (`$(fab kit-path)/reference/fkf.md` §5). See `_cli-fab-docs.md` § fab docs-index for the `manual` block.
 
 ## Stub before indexing
 

@@ -190,7 +190,7 @@ fi
 
 If regeneration or the follow-up commit fails, report the error and STOP. The 3a commit stays intact. Recover a stale log by re-running `fab docs-index docs/memory`.
 
-> **Never hand-merge generated `docs/memory/**/index.md` or `docs/memory/**/log.md` files**. Resolve topic files and any seed inputs, re-run `fab docs-index docs/memory`, and take its output wholesale (`$(fab kit-path)/reference/fkf.md` §5).
+> **Never hand-merge generated `docs/memory/**/index.md` or `docs/memory/**/log.md` files** — follow `.agents/skills/_memory-write/SKILL.md` § Regenerate generated files.
 
 Print (ONLY when a follow-up commit was actually made): `  ✓ commit — "docs: refresh memory indexes"`
 
