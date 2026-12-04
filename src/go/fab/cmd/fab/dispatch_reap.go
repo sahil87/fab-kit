@@ -49,7 +49,7 @@ func dispatchReapCmd() *cobra.Command {
 // record, non-`done` state, disabled knob, already-gone pane — is a one-line report
 // and exit 0, mirroring `kill`'s idempotent no-op contract.
 func runDispatchReap(cmd *cobra.Command, changeArg, stage string) error {
-	dir, _, err := resolveDispatchDir(changeArg)
+	dir, id, err := resolveDispatchDir(changeArg)
 	if err != nil {
 		return err
 	}
@@ -59,15 +59,12 @@ func runDispatchReap(cmd *cobra.Command, changeArg, stage string) error {
 		return err
 	}
 
-	// State is only meaningful for a pane record, and DecideReap short-circuits on
-	// the mode before it looks at either later argument — so a headless record needs
-	// neither its exit file read nor a pane-liveness probe.
-	var state dispatch.State
-	if rec.IsPane() {
-		state = dispatch.DerivePaneState(
-			dispatch.ResultPresent(dir, stage),
-			paneWorkerAlive(rec),
-		)
+	// Observe headless workers for history as well. A read failure there
+	// leaves the existing headless no-op intact.
+	observed, observeErr := observeDispatch(dir, id, stage, rec)
+	state := dispatch.State(observed.State)
+	if observeErr == nil {
+		dispatchHistoryEnd(cmd, changeArg, dir, stage, rec, state)
 	}
 
 	// The knob is the guard's THIRD condition, so it can only change the outcome once

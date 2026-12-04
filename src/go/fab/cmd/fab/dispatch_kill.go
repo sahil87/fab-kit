@@ -28,11 +28,10 @@ func dispatchKillCmd() *cobra.Command {
 // Neither path writes a marker: with no result file present, a killed dispatch
 // derives `orphaned` from the dead pid / dead pane on the next status read.
 func runDispatchKill(cmd *cobra.Command, changeArg, stage string) error {
-	dir, _, err := resolveDispatchDir(changeArg)
+	dir, id, err := resolveDispatchDir(changeArg)
 	if err != nil {
 		return err
 	}
-
 	rec, err := dispatch.Load(dir, stage)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -41,6 +40,23 @@ func runDispatchKill(cmd *cobra.Command, changeArg, stage string) error {
 		return err
 	}
 
+	// Observe before signaling so killing a completed pane records how the run
+	// actually ended. An unreadable exit signal does not prevent termination.
+	observed, observeErr := observeDispatch(dir, id, stage, rec)
+	state := dispatch.State(observed.State)
+	if observeErr == nil {
+		dispatchHistoryEnd(cmd, changeArg, dir, stage, rec, state)
+	}
+	if err := killDispatchWorker(cmd, changeArg, stage, rec); err != nil {
+		return err
+	}
+	if state == dispatch.StateRunning {
+		dispatchHistoryEnd(cmd, changeArg, dir, stage, rec, dispatch.StateKilled)
+	}
+	return nil
+}
+
+func killDispatchWorker(cmd *cobra.Command, changeArg, stage string, rec *dispatch.Dispatch) error {
 	if rec.IsPane() {
 		// Killing the tmux pane takes the interactive worker down with it — the
 		// pane's process group is tmux's to reap, so there is no separate

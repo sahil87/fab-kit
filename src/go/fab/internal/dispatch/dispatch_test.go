@@ -728,6 +728,10 @@ func TestSaveOmitsHeadlessFieldsForPaneRecord(t *testing.T) {
 		t.Fatalf("Save headless: %v", err)
 	}
 	headlessYAML, _ := os.ReadFile(YAMLPath(base, "apply"))
+	const legacyHeadless = "pid: 7\npgid: 7\nspawn_cmd: codex exec\nstarted_at: t\n"
+	if string(headlessYAML) != legacyHeadless {
+		t.Errorf("headless record without run metadata = %q, want %q", headlessYAML, legacyHeadless)
+	}
 	for _, key := range []string{"pid:", "pgid:"} {
 		if !contains(string(headlessYAML), key) {
 			t.Errorf("headless record missing %q:\n%s", key, headlessYAML)

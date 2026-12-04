@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // setupLogFixture creates a minimal fab/ structure with a change directory.
@@ -231,5 +233,96 @@ func TestTimestampFormat(t *testing.T) {
 	// RFC3339 contains a T separator and timezone offset
 	if !strings.Contains(ts, "T") {
 		t.Errorf("timestamp %q does not look like ISO 8601", ts)
+	}
+}
+
+func TestDispatchHistoryShape(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, historyName)
+	run := DispatchRun{Stage: "apply", Rung: "pane", Kind: "fresh", Cli: "codex", Model: "gpt-6.2-sol", Effort: "xhigh"}
+	if err := DispatchStart(dir, run); err != nil {
+		t.Fatal(err)
+	}
+	start := parseJSON(t, readLastLine(t, path))
+	startTS, err := time.Parse(time.RFC3339, start["ts"].(string))
+	if err != nil || startTS.Location() != time.UTC {
+		t.Fatalf("start timestamp = %v (%v), want RFC3339 UTC", startTS, err)
+	}
+	want := map[string]interface{}{
+		"event": "dispatch", "ts": start["ts"], "action": "start", "stage": "apply", "rung": "pane", "kind": "fresh",
+		"cli": "codex", "model": "gpt-6.2-sol", "effort": "xhigh",
+	}
+	if !reflect.DeepEqual(start, want) {
+		t.Fatalf("start = %v, want %v", start, want)
+	}
+	endTS := startTS.Add(1769 * time.Second)
+	if appended, err := DispatchEnd(dir, run, "done", endTS); err != nil || !appended {
+		t.Fatalf("DispatchEnd = %t, %v", appended, err)
+	}
+	want["ts"], want["action"], want["state"], want["duration_s"] = endTS.Format(time.RFC3339), "end", "done", float64(1769)
+	if end := parseJSON(t, readLastLine(t, path)); !reflect.DeepEqual(end, want) {
+		t.Fatalf("end = %v, want %v", end, want)
+	}
+	if err := DispatchStart(dir, DispatchRun{Stage: "review", Rung: "native", Kind: "fresh"}); err != nil {
+		t.Fatal(err)
+	}
+	withoutProfile := parseJSON(t, readLastLine(t, path))
+	for _, field := range []string{"cli", "model", "effort"} {
+		if _, ok := withoutProfile[field]; ok {
+			t.Errorf("start reports empty %s", field)
+		}
+	}
+}
+
+func TestDispatchEndCorrelatesAcrossStagesAndObservers(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	apply := DispatchRun{Stage: "apply", Rung: "pane", Kind: "continuation"}
+	review := DispatchRun{Stage: "review", Rung: "native", Kind: "fresh"}
+	if appended, err := DispatchEnd(dir, review, "done", now); err != nil || appended {
+		t.Fatalf("end against missing history = %t, %v", appended, err)
+	}
+	for _, run := range []DispatchRun{apply, review} {
+		if err := DispatchStart(dir, run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(dir, historyName)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, writeErr := f.WriteString(strings.Repeat("invalid", 10000))
+	f.Close()
+	if writeErr != nil {
+		t.Fatal(writeErr)
+	}
+
+	ready := make(chan struct{})
+	ends := make(chan bool, 2)
+	for range 2 {
+		go func() {
+			<-ready
+			launch := apply
+			launch.Kind = "fresh"
+			appended, err := DispatchEnd(dir, launch, "done", now.Add(-time.Hour))
+			if err != nil {
+				t.Errorf("DispatchEnd: %v", err)
+			}
+			ends <- appended
+		}()
+	}
+	close(ready)
+	if first, second := <-ends, <-ends; first == second {
+		t.Fatalf("expected exactly one successful append, got %t and %t", first, second)
+	}
+	if end := parseJSON(t, readLastLine(t, path)); end["stage"] != "apply" || end["kind"] != "continuation" || end["duration_s"] != float64(0) {
+		t.Errorf("wrong correlated or clamped end: %v", end)
+	}
+	if appended, err := DispatchEnd(dir, review, "failed", now); err != nil || !appended {
+		t.Fatalf("interleaved review end = %t, %v", appended, err)
+	}
+	if appended, err := DispatchEnd(dir, DispatchRun{Stage: "hydrate"}, "done", now); err != nil || appended {
+		t.Fatalf("end without a start = %t, %v", appended, err)
 	}
 }

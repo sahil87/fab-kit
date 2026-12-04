@@ -180,6 +180,25 @@ func TestDispatchKill_AliasedPaneIsNotKilled(t *testing.T) {
 	}
 }
 
+func TestDispatchKill_RecordsAlreadyTerminalState(t *testing.T) {
+	repoRoot, id := setupDispatchRepo(t, "sh -c 'exit 0'")
+	dir := seedDispatch(t, repoRoot, id, "apply", 999999)
+	seedDispatchHistory(t, repoRoot, "apply", dispatch.ModeHeadless)
+	exit := dispatch.ExitPath(dir, "apply")
+	mustWrite(t, exit, "124\n")
+	exitTS := time.Now().Add(-40 * time.Second).UTC().Truncate(time.Second)
+	if err := os.Chtimes(exit, exitTS, exitTS); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runKill(t, id, "apply"); err != nil || !strings.Contains(out, "already dead") {
+		t.Fatalf("kill = %q, %v; want already dead", out, err)
+	}
+	events := readDispatchEvents(t, dispatchHistoryPath(repoRoot))
+	if len(events) != 2 || events[1]["action"] != "end" || events[1]["state"] != "failed" || events[1]["ts"] != exitTS.Format(time.RFC3339) {
+		t.Fatalf("want failed end at the exit mtime, got %v", events)
+	}
+}
+
 func TestDispatchKill_SignalsLiveGroup(t *testing.T) {
 	// Launch a real detached sleeper, then kill its group and confirm it dies.
 	repoRoot, id := setupDispatchRepo(t, "sh -c 'sleep 30'")
@@ -204,12 +223,21 @@ func TestDispatchKill_SignalsLiveGroup(t *testing.T) {
 		t.Skip("launched sleeper not observably alive; skipping liveness-dependent kill assertion")
 	}
 
+	beforeKill := time.Now().Truncate(time.Second)
 	out, err := runKill(t, "abcd", "apply")
 	if err != nil {
 		t.Fatalf("kill: %v", err)
 	}
 	if !strings.Contains(out, "killed") {
 		t.Errorf("output = %q, want a killed report", out)
+	}
+	events := readDispatchEvents(t, dispatchHistoryPath(repoRoot))
+	if len(events) != 2 || events[1]["action"] != "end" || events[1]["state"] != "killed" {
+		t.Fatalf("want killed end, got %v", events)
+	}
+	endTS, err := time.Parse(time.RFC3339, events[1]["ts"].(string))
+	if err != nil || endTS.Before(beforeKill) || endTS.After(time.Now()) {
+		t.Errorf("killed end timestamp = %v, %v; want kill time", endTS, err)
 	}
 	// Assert the worker actually terminated. A plain kill(pid,0) probe cannot tell
 	// a live process from a zombie (the killed shell lingers unreaped because this

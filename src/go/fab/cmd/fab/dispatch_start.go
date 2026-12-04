@@ -60,6 +60,7 @@ type launchFlags struct {
 	headlessMode bool
 	server       string
 	role         paneRole
+	kind         string
 }
 
 // addLaunchFlags registers the launch flags this subcommand's pane role calls for
@@ -78,8 +79,8 @@ type launchFlags struct {
 // That group fires during ValidateFlagGroups — BEFORE any RunE work — so the
 // conflict is a genuine usage error (exit 2) that structurally cannot leave
 // partial state behind, matching resolve.go / pane_capture.go / pane_map.go.
-func addLaunchFlags(cmd *cobra.Command, role paneRole) *launchFlags {
-	f := &launchFlags{role: role}
+func addLaunchFlags(cmd *cobra.Command, role paneRole, kind string) *launchFlags {
+	f := &launchFlags{role: role, kind: kind}
 	if role == paneForced {
 		cmd.Flags().StringVarP(&f.server, "server", "L", "", "Target tmux socket label (passed as 'tmux -L <name>'). Defaults to $TMUX / tmux default socket")
 		return f
@@ -237,7 +238,7 @@ func dispatchStartCmd() *cobra.Command {
 			return runDispatchLaunch(cmd, args[0], args[1], f, promptFromStdin)
 		},
 	}
-	f = addLaunchFlags(cmd, paneRejected)
+	f = addLaunchFlags(cmd, paneRejected, dispatch.KindFresh)
 	return cmd
 }
 
@@ -403,7 +404,7 @@ func runDispatchLaunch(cmd *cobra.Command, changeArg, stage string, flags *launc
 
 	// Refuse-if-running: a live prior dispatch for this exact (change, stage)
 	// must be killed first. A completed prior attempt (done/failed/orphaned) is
-	// overwritten — last-attempt-only, no per-attempt history. Liveness is read
+	// overwritten in the dispatch directory. Liveness is read
 	// per the PRIOR record's own mode: a prior pane dispatch is live while its
 	// pane lives, a prior headless one while its pid lives.
 	running, err := loadRunningDispatch(dir, stage)
@@ -429,6 +430,10 @@ func runDispatchLaunch(cmd *cobra.Command, changeArg, stage string, flags *launc
 	rec := &dispatch.Dispatch{
 		SpawnCmd:  resolvedCmd,
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
+		Cli:       answer.CLI,
+		Model:     answer.Model,
+		Effort:    answer.Effort,
+		Kind:      flags.kind,
 	}
 
 	var report string
@@ -443,6 +448,9 @@ func runDispatchLaunch(cmd *cobra.Command, changeArg, stage string, flags *launc
 
 	if err := dispatch.Save(dir, stage, rec); err != nil {
 		return err
+	}
+	if mode == dispatch.ModeHeadless {
+		dispatchHistoryStart(cmd, changeArg, dispatchHistoryRun(stage, rec), time.Time{})
 	}
 
 	// The report names the mode's identity; automatic selection appends its reason so

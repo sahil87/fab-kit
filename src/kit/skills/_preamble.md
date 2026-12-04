@@ -328,7 +328,7 @@ An auto-rework-capable driver continues its **apply** and **review** workers acr
 The native arm reaches the worker by its named handle in the current sequencer session. The pane arm reaches the worker through its still-live tmux pane (§ Pane-arm continuation). Both arms use the same prompt rules, fallback, and profile fixity.
 
 - **Naming.** On a native dispatch from an auto-rework-capable driver (`/fab-ff`, `/fab-fff`, and `/fab-adopt` when it consumes the loop), pass `name: "apply-{id}"` for apply in the full lane and `name: "review-{id}"` for review in both lanes. `{id}` is the 4-char change ID (e.g. `apply-tv3g`, `review-tv3g`).
-- **Continuation.** On the native arm, use SendMessage to send the new instructions to the named worker. Build the prompt for the receiving stage.
+- **Continuation.** On the native arm, use SendMessage to send the new instructions to the named worker. Build the prompt for the receiving stage and follow § Native worker history with `--kind continuation`.
   - **Apply.** Carry the **triaged findings** and the chosen **rework action**. Instruct the worker to re-read from disk every artifact the sequencer edited at that item, including `plan.md` each time, since its in-context copies predate the edits.
   - **Review.** Use the `pass: re-review` prompt inputs from `_pipeline.md` § Auto-Rework Loop item 4 and direct the worker to `_review.md` § Re-Review Pass.
   - **Hydrate (in the apply worker).** Target `apply-{id}` on the native arm. Instruct the worker to run `/fab-continue` Hydrate Behavior for this change and re-read `plan.md` and every memory file it will edit from disk.
@@ -360,7 +360,7 @@ A pane worker writes its result and sits at its prompt after completion. Use ver
 
 ### CLI-Adapter Dispatch
 
-This is the canonical cross-harness dispatch procedure. Dispatch sites (`_pipeline.md`, `fab-continue.md`, `fab-adopt.md`) reference it instead of restating the machine; `_cli-fab-pane.md` § fab dispatch owns runtime details.
+This is the canonical cross-harness dispatch procedure. Dispatch sites (`_pipeline.md`, `fab-continue.md`, `fab-fff.md`, `fab-adopt.md`) reference it instead of restating the machine. `_cli-fab-pane.md` § fab dispatch owns runtime details.
 
 Branch once, at the single surfaced `fab dispatch resolve <stage> -o yaml` result:
 
@@ -384,7 +384,25 @@ On hydrate takeover, check the existing hydrate record before releasing a deferr
 
 Immediately before any fresh launch, re-read the stage's progress (`fab status progress-map <change> --json`). If the stage is `done`, return stage completion. Ship and review-pr workers finish their own stage. Otherwise, proceed and use only the result from the worker this sequencer prompts for that launch.
 
-When `dispatch:` is present:
+#### Native worker history
+
+When `dispatch:` is absent, wrap every native Agent-tool dispatch and native SendMessage continuation in `fab log dispatch` calls. Immediately before calling the tool, run:
+
+```sh
+fab log dispatch <change> <stage> start --rung native --kind <kind> [--cli <cli>] [--model <model>] [--effort <effort>]
+```
+
+After the call returns or errors, run:
+
+```sh
+fab log dispatch <change> <stage> end --rung native --kind <kind> [--cli <cli>] [--model <model>] [--effort <effort>] --state <state>
+```
+
+Use `fresh` for a new dispatch and `continuation` for SendMessage. Use the receiving stage and take `--cli`, `--model`, and `--effort` from the surfaced `result.cli`, `result.model`, and `result.effort` in `fab dispatch resolve <stage> -o yaml`. Omit flags with empty values. A continuation uses the original worker's resolved values under § Worker Continuation's profile fixity. Use `--state done` whenever the tool returns a worker result, including `verdict: fail` or `status: failure`. Use `--state failed` when the tool call itself errors.
+
+#### CLI adapter
+
+When `dispatch:` is present, `fab dispatch` records both history events automatically. The sequencer needs no `fab log dispatch` call.
 
 1. **Launch, by rung.** The two modes have different entries, because a pane worker is spawned and delivered to in separate steps; the surfaced YAML names the selected entry at `dispatch.rung`, so **branch on that label directly**. Defense-in-depth, not discovery: a mislabelled or stale-environment landing cannot launch wrong — `fab dispatch start` refuses a pane landing cleanly, naming `open` — and `_cli-fab-pane.md` § fab dispatch owns that refusal's mechanics.
    - **`rung: headless` — `fab dispatch start`.** Send the full stage prompt on stdin to `fab dispatch start <change> <stage>`. Pass no `--timeout` by default: `start`/`restart --timeout` bounds and KILLS the headless worker; `wait --timeout` in step 2 bounds only the OBSERVER. Use a start timeout only on explicit direction.
@@ -426,7 +444,7 @@ When `dispatch:` is present:
 | `failed (no-result)` | Never | Escalate; a contract violation needs eyes |
 | Parked/dead-ended `running` worker | Kill, then restart | Spend the same single restart |
 
-The budget is exactly ONE restart per stage dispatch, tracked only in THIS sequencer's context: no disk counter or attempt history. After context loss, at worst one extra restart occurs.
+The budget is exactly ONE restart per stage dispatch, tracked in the sequencer's context. After context loss, at worst one extra restart occurs.
 
 On every timeout-return of `fab dispatch wait`, take a read-only peek (`fab dispatch logs <change> <stage> --tail 40` for headless; the pane command below for pane mode) and classify:
 

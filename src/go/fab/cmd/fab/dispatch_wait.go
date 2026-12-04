@@ -79,5 +79,6 @@ func runDispatchWait(cmd *cobra.Command, changeArg, stage string, timeoutSecs in
 		return err
 	}
 
+	dispatchHistoryEnd(cmd, changeArg, dir, stage, rec, dispatch.State(out.State))
 	return renderDispatchState(cmd, out, jsonFlag)
 }

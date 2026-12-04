@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,4 +94,74 @@ func TestLogCommand_UnwritableHistoryExitsZeroWithWarning(t *testing.T) {
 	if !strings.Contains(stderr, "Warning: fab log command:") {
 		t.Errorf("expected stderr warning, got: %q", stderr)
 	}
+}
+
+func TestLogDispatch(t *testing.T) {
+	root := t.TempDir()
+	changeDir := filepath.Join(root, "fab", "changes", "260401-ab12-add-feature")
+	if err := os.MkdirAll(changeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	chdirTestEnv(t, root, nil)
+	path := filepath.Join(changeDir, ".history.jsonl")
+	for _, tc := range []struct {
+		name, change, action, state, warning string
+	}{
+		{name: "start", change: "ab12", action: "start"},
+		{name: "end", change: "ab12", action: "end", state: "done"},
+		{name: "duplicate", change: "ab12", action: "end", state: "done", warning: "no open dispatch start"},
+		{name: "bad change", change: "zzzz", action: "start", warning: "zzzz"},
+		{name: "bad action", change: "ab12", action: "finish", warning: "invalid action"},
+		{name: "missing state", change: "ab12", action: "end", warning: "--state"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := logCmd()
+			var out, errOut bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SetErr(&errOut)
+			cmd.SetArgs([]string{"dispatch", tc.change, "review", tc.action, "--rung", "native", "--kind", "fresh", "--model", "claude-opus-5-5", "--effort", "high", "--state", tc.state})
+			if err := cmd.Execute(); err != nil || out.Len() != 0 {
+				t.Fatalf("log dispatch = %q, %v", out.String(), err)
+			}
+			stderr := errOut.String()
+			if tc.warning == "" {
+				if stderr != "" {
+					t.Fatalf("unexpected warning: %q", stderr)
+				}
+			} else if !strings.HasPrefix(stderr, "Warning: fab log dispatch:") || !strings.Contains(stderr, tc.warning) || strings.Count(stderr, "\n") != 1 {
+				t.Fatalf("stderr = %q, want one warning containing %q", stderr, tc.warning)
+			}
+		})
+	}
+	events := readDispatchEvents(t, path)
+	if len(events) != 2 || events[0]["action"] != "start" || events[1]["action"] != "end" || events[1]["state"] != "done" {
+		t.Fatalf("want one start/end pair, got %v", events)
+	}
+	for _, event := range events {
+		if event["rung"] != "native" || event["kind"] != "fresh" || event["model"] != "claude-opus-5-5" || event["effort"] != "high" || event["cli"] != nil {
+			t.Errorf("unexpected native run profile: %v", event)
+		}
+	}
+}
+
+func readDispatchEvents(t *testing.T, path string) []map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []map[string]any
+	for line := range bytes.Lines(data) {
+		var event map[string]any
+		if err := json.Unmarshal(line, &event); err != nil {
+			t.Fatalf("invalid history entry %q: %v", line, err)
+		}
+		if event["event"] == "dispatch" {
+			events = append(events, event)
+		}
+	}
+	return events
 }

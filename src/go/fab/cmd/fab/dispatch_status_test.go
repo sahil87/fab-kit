@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
@@ -24,6 +25,36 @@ func seedDispatch(t *testing.T, repoRoot, id, stage string, pid int) string {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+func TestDispatchStatus_WarnsWhenHistoryIsUnreadable(t *testing.T) {
+	repoRoot, id := setupDispatchRepo(t, "sh -c 'exit 0'")
+	dir := seedDispatch(t, repoRoot, id, "apply", os.Getpid())
+	mustWrite(t, dispatch.ExitPath(dir, "apply"), "0\n")
+	mustWrite(t, dispatch.ResultPath(dir, "apply"), "status: success\n")
+	// A directory at the history path is unopenable regardless of permissions.
+	mustMkdir(t, dispatchHistoryPath(repoRoot))
+	cmd := dispatchStatusCmd()
+	var out, stderr bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{id, "apply"})
+	if err := cmd.Execute(); err != nil || out.String() != "done\n" {
+		t.Fatalf("status = %q, %v; want done", out.String(), err)
+	}
+	if warning := stderr.String(); !strings.HasPrefix(warning, "Warning: ") || strings.Count(warning, "\n") != 1 {
+		t.Errorf("expected one stderr warning, got %q", warning)
+	}
+}
+
+func TestDispatchEndTime_MissingArtifactUsesObservationTime(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	for _, state := range []dispatch.State{dispatch.StateDone, dispatch.StateFailed, dispatch.StateFailedNoResult, dispatch.StateOrphaned, dispatch.StateKilled} {
+		if got := dispatchEndTime(dir, "apply", dispatch.ModeHeadless, state, now); !got.Equal(now) {
+			t.Errorf("end time for %q = %v, want %v", state, got, now)
+		}
+	}
 }
 
 func runStatus(t *testing.T, args ...string) (string, error) {

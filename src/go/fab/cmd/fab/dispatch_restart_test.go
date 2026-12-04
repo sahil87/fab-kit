@@ -84,8 +84,7 @@ func TestDispatchRestart_RelaunchesFromPersistedPrompt(t *testing.T) {
 		t.Errorf("prompt file = %q, want it left byte-identical", string(promptData))
 	}
 
-	// The record was overwritten with the new attempt (last-attempt-only), and it
-	// carries no restart-specific key — a restart is a fresh attempt.
+	// The record was overwritten with the relaunched worker's run profile.
 	rec, err := dispatch.Load(dir, "apply")
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -95,6 +94,13 @@ func TestDispatchRestart_RelaunchesFromPersistedPrompt(t *testing.T) {
 	}
 	if rec.PID <= 0 || rec.PGID <= 0 {
 		t.Errorf("pid/pgid = %d/%d, want the new worker's", rec.PID, rec.PGID)
+	}
+	if rec.Cli != "codex" || rec.Model != "gpt-6-astra" || rec.Effort != "high" || rec.Kind != dispatch.KindRestart {
+		t.Errorf("unexpected restart profile: %+v", rec)
+	}
+	events := readDispatchEvents(t, dispatchHistoryPath(repoRoot))
+	if len(events) != 1 || events[0]["action"] != "start" || events[0]["kind"] != "restart" || events[0]["rung"] != "headless" {
+		t.Errorf("expected one headless restart event, got %v", events)
 	}
 	if _, err := os.Stat(dispatch.ResultPath(dir, "apply")); !os.IsNotExist(err) {
 		t.Error("the prior attempt's stale result should have been cleared")
@@ -115,8 +121,8 @@ func TestDispatchRestart_RelaunchesFromPersistedPrompt(t *testing.T) {
 }
 
 // TestDispatchRestart_RecordAndOutputMatchStart pins the byte-shape parity claim:
-// a restart's dispatched line and record are indistinguishable from the equivalent
-// `start` — same identity report, same auto-selection suffix rules, no new marker.
+// a restart's dispatched line matches the equivalent `start`; its record has
+// the same launch fields and records the restart kind.
 func TestDispatchRestart_RecordAndOutputMatchStart(t *testing.T) {
 	repoRoot, id := setupDispatchRepo(t, "sh -c 'exit 0'") // clears $TMUX ⇒ auto headless
 	dir := dispatch.DirFor(repoRoot, id)
@@ -162,8 +168,7 @@ func TestDispatchRestart_RecordAndOutputMatchStart(t *testing.T) {
 		t.Errorf("restart output = %q, want the %q selection source", restartOut, wantReason)
 	}
 
-	// The record shape is identical: same spawn command, same mode, no pane
-	// identity, and no restart-specific key (the struct has none to gain).
+	// The same launch configuration produces the same spawn command and mode.
 	if restartRec.SpawnCmd != startRec.SpawnCmd {
 		t.Errorf("spawn_cmd = %q, want start's %q", restartRec.SpawnCmd, startRec.SpawnCmd)
 	}

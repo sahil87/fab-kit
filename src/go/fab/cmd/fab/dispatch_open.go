@@ -96,7 +96,7 @@ func dispatchOpenCmd() *cobra.Command {
 			return nil
 		},
 	}
-	f = addLaunchFlags(cmd, paneForced)
+	f = addLaunchFlags(cmd, paneForced, dispatch.KindFresh)
 	cmd.Flags().StringVar(&fromStage, "reuse-pane", "", "Reuse the live pane of a completed `from-stage` in this change")
 	return cmd
 }
@@ -135,6 +135,10 @@ func runDispatchReusePane(cmd *cobra.Command, changeArg, stage, fromStage string
 		PanePID:   source.PanePID,
 		SpawnCmd:  source.SpawnCmd,
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
+		Cli:       source.Cli,
+		Model:     source.Model,
+		Effort:    source.Effort,
+		Kind:      dispatch.KindReuse,
 	}
 	if err := publishReusedPane(cmd, dir, stage, prompt, reused); err != nil {
 		return err

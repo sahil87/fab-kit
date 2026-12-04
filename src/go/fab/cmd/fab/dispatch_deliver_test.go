@@ -448,6 +448,36 @@ func TestDispatchDeliver_Integration(t *testing.T) {
 	if strings.Contains(captured, "line two") {
 		t.Errorf("pane received prompt BODY content (%q); only the pointer is delivered", captured)
 	}
+
+	historyPath := dispatchHistoryPath(repoRoot)
+	events := readDispatchEvents(t, historyPath)
+	if len(events) != 1 || events[0]["action"] != "start" || events[0]["rung"] != "pane" || events[0]["kind"] != "fresh" {
+		t.Fatalf("want one fresh pane start, got %v", events)
+	}
+	resultPath := dispatch.ResultPath(dir, "apply")
+	mustWrite(t, resultPath, "status: success\n")
+	resultTS := time.Now().Add(-40 * time.Second).UTC().Truncate(time.Second)
+	if err := os.Chtimes(resultPath, resultTS, resultTS); err != nil {
+		t.Fatal(err)
+	}
+	continuation := filepath.Join(dir, "apply-continuation.md")
+	mustWrite(t, continuation, "rework the reported finding\n")
+	if _, stderr, err := runDeliver(t, id, "apply", "--prompt-file", continuation); err != nil {
+		t.Fatalf("deliver continuation: %v (stderr: %s)", err, stderr)
+	}
+	events = readDispatchEvents(t, historyPath)
+	if len(events) != 3 || events[1]["action"] != "end" || events[1]["kind"] != "fresh" || events[1]["state"] != "done" ||
+		events[1]["ts"] != resultTS.Format(time.RFC3339) || events[2]["action"] != "start" || events[2]["kind"] != "continuation" {
+		t.Fatalf("want prior run closed at the result time, then continuation started: %v", events)
+	}
+	mustWrite(t, resultPath, "status: success\n")
+	if _, err := runReap(t, id, "apply"); err != nil {
+		t.Fatal(err)
+	}
+	events = readDispatchEvents(t, historyPath)
+	if len(events) != 4 || events[3]["action"] != "end" || events[3]["kind"] != "continuation" || events[3]["state"] != "done" {
+		t.Fatalf("want reap to close the continuation: %v", events)
+	}
 }
 
 // TestDispatchDeliver_FailedContinuationStaysRecoverable is the fallback path the
@@ -477,7 +507,13 @@ func TestDispatchDeliver_FailedContinuationStaysRecoverable(t *testing.T) {
 	// The previous cycle's result — what makes this a CONTINUATION (state `done`,
 	// the sanctioned case) rather than an initial delivery.
 	const priorResult = "stage: apply\nstatus: success\nsummary: cycle 1\n"
-	mustWrite(t, dispatch.ResultPath(dir, "apply"), priorResult)
+	resultPath := dispatch.ResultPath(dir, "apply")
+	mustWrite(t, resultPath, priorResult)
+	resultTS := time.Now().Add(-time.Minute).Truncate(time.Second)
+	if err := os.Chtimes(resultPath, resultTS, resultTS); err != nil {
+		t.Fatal(err)
+	}
+	seedDispatchHistory(t, repoRoot, "apply", dispatch.ModePane)
 	continuation := filepath.Join(dir, "apply-continuation.md")
 	mustWrite(t, continuation, "rework: fix the thing\n")
 
@@ -497,6 +533,12 @@ func TestDispatchDeliver_FailedContinuationStaysRecoverable(t *testing.T) {
 	}
 	if string(got) != priorResult {
 		t.Errorf("restored result = %q, want the untouched %q", got, priorResult)
+	}
+	if info, err := os.Stat(resultPath); err != nil || !info.ModTime().Equal(resultTS) {
+		t.Errorf("result timestamp not restored: %v, %v", info, err)
+	}
+	if events := readDispatchEvents(t, dispatchHistoryPath(repoRoot)); len(events) != 1 || events[0]["action"] != "start" {
+		t.Errorf("failed delivery altered worker history: %v", events)
 	}
 
 	// Which is what keeps the fallback executable: the dispatch reads `done`, not

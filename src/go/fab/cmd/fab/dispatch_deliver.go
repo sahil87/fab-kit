@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
@@ -79,7 +80,8 @@ func runDispatchDeliver(cmd *cobra.Command, changeArg, stage, promptFile string)
 	// next `wait` return immediately on the last cycle's result. They are STASHED
 	// rather than deleted, because only a verified delivery has actually
 	// superseded them — see restoreStash below.
-	stash, err := stashSignals(dispatch.ResultPath(dir, stage), dispatch.ExitPath(dir, stage))
+	resultPath := dispatch.ResultPath(dir, stage)
+	stash, err := stashSignals(resultPath, dispatch.ExitPath(dir, stage))
 	if err != nil {
 		// A stash that failed part-way has already removed the entries it got
 		// through, and nothing has been typed yet — so put them back before
@@ -111,7 +113,9 @@ func runDispatchDeliver(cmd *cobra.Command, changeArg, stage, promptFile string)
 	}
 
 	rec.Delivered = true
-	if err := dispatch.Save(dir, stage, rec); err != nil {
+	err = dispatch.Save(dir, stage, rec)
+	recordPaneDelivery(cmd, changeArg, stage, resultPath, rec, stash)
+	if err != nil {
 		return err
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "delivered %s/%s (pane %s, prompt %s)\n",
@@ -119,12 +123,28 @@ func runDispatchDeliver(cmd *cobra.Command, changeArg, stage, promptFile string)
 	return nil
 }
 
+func recordPaneDelivery(cmd *cobra.Command, changeArg, stage, resultPath string, rec *dispatch.Dispatch, stash []stashedSignal) {
+	run := dispatchHistoryRun(stage, rec)
+	if cmd.Flags().Changed("prompt-file") {
+		run.Kind = dispatch.KindContinuation
+	}
+	var priorResultTS time.Time
+	for _, signal := range stash {
+		if signal.path == resultPath {
+			priorResultTS = signal.modTime
+			break
+		}
+	}
+	dispatchHistoryStart(cmd, changeArg, run, priorResultTS)
+}
+
 // stashedSignal is a prior attempt's file held in memory until its replacement
 // succeeds.
 type stashedSignal struct {
-	path string
-	data []byte
-	mode os.FileMode
+	path    string
+	data    []byte
+	mode    os.FileMode
+	modTime time.Time
 }
 
 // stashSignals removes the named files and remembers their bytes. An absent
@@ -153,7 +173,7 @@ func stashSignals(paths ...string) ([]stashedSignal, error) {
 		if err := os.Remove(p); err != nil {
 			return stash, err
 		}
-		stash = append(stash, stashedSignal{path: p, data: data, mode: info.Mode().Perm()})
+		stash = append(stash, stashedSignal{path: p, data: data, mode: info.Mode().Perm(), modTime: info.ModTime()})
 	}
 	return stash, nil
 }
@@ -162,7 +182,11 @@ func stashSignals(paths ...string) ([]stashedSignal, error) {
 // failures as warnings so the caller can still return the triggering error.
 func restoreStash(cmd *cobra.Command, stash []stashedSignal) {
 	for _, s := range stash {
-		if err := os.WriteFile(s.path, s.data, s.mode); err != nil {
+		err := os.WriteFile(s.path, s.data, s.mode)
+		if err == nil {
+			err = os.Chtimes(s.path, s.modTime, s.modTime)
+		}
+		if err != nil {
 			fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not restore %s: %v\n",
 				s.path, err)
 		}

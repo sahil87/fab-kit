@@ -113,10 +113,23 @@ gig's `start` and `run` commands are **never merged and never substitute for eac
 |------|-----------|----------|
 | `{stage}-prompt.md` | `start`/`open` (from stdin) | the stage prompt — piped to the dispatched command's stdin (headless) or **pointed at** by the one-line prompt `deliver` types into the pane worker. Also **`restart`'s input**, which reads it and leaves it byte-identical (see § restart) |
 | `{stage}-continuation.md` *(convention)* | the sequencer | a rework-cycle continuation prompt for the pane-arm resume, handed over with `deliver --prompt-file`. fab neither writes nor requires it; the path is the wiring's convention (`_preamble.md` § Pane-arm continuation) and it is cleaned with the rest of the dir |
-| `{stage}.yaml` | `start`/`open` (via `internal/atomicfile`), plus `deliver`'s marker flip | `spawn_cmd` (resolved) + `started_at`, plus the mode's identity: `pid`/`pgid`/`timeout` (headless) or `pane`/`window`/`server`/`pane_pid`/`delivered` (pane — where `window` holds the `fab-{id}-{stage}` identity string, meaning the tmux **window name** in the new-window shape and the tmux **pane title** in the split shape, `pane_pid` is the open-time liveness discriminator below, and § deliver defines `delivered`). Every mode-specific key is omitted when empty, including `delivered`, so a headless record's shape is unchanged and the mode is **derived** from which keys are present (no stored discriminator) |
+| `{stage}.yaml` | `start`, `open`, `restart`, and `deliver` | `spawn_cmd`, `started_at`, and the optional worker profile fields `cli`, `model`, `effort`, and `kind`. The mode-specific fields are `pid`/`pgid`/`timeout` (headless) or `pane`/`window`/`server`/`pane_pid`/`delivered` (pane). `window` holds `fab-{id}-{stage}` as the tmux window name or split pane title. Empty mode-specific and profile fields are omitted. Fab derives the mode from the identity fields. |
 | `{stage}.log` | the wrapper | combined stdout+stderr of the dispatched command — **headless only** (a pane worker's output is tmux scrollback) |
 | `{stage}.exit` | the wrapper | the exit code (`echo $? > ...`) — its presence is the "process finished" signal; **headless only** |
 | `{stage}-result.yaml` | the dispatched agent (contract) | the stage result; presence is required for `done` in both modes, and is the **sole** completion signal in pane mode |
+
+### Worker run history
+
+`fab dispatch` appends run telemetry to the change's `.history.jsonl`. The [event fields](_cli-fab.md#fab-log-extended) are shared across rungs. A launch records `cli`, `model`, and `effort` from gig, with `kind` set to `fresh` for `start` and `open`, or `restart` for `restart`. `open --reuse-pane` copies the source profile and records `kind: reuse`.
+
+| Command | History event |
+|---------|---------------|
+| `start`, headless `restart` | `start` after the successful launch and record save |
+| `deliver` | `start` at verified pane delivery. `--prompt-file` selects `continuation`; otherwise the launch record supplies the kind. If delivery stashed a prior result for a still-open run, it first records `end` with `state: done` at that result's mtime. |
+| `wait`, `status`, `reap` | `end` when they observe `done`, `failed`, `failed (no-result)`, or `orphaned` |
+| `kill` | `end` with `state: killed` for a running worker, or with the observed state for an already terminal worker |
+
+The terminal timestamp comes from `{stage}-result.yaml` mtime for `done`, `{stage}.exit` mtime for headless `failed` and `failed (no-result)`, observation time for `orphaned`, and kill time for `killed`. If an artifact mtime is unavailable, Fab uses observation time. The first end for an open run closes it. Telemetry failures print a stderr warning and preserve the command's stdout and exit code.
 
 ### fab dispatch resolve — `fab dispatch resolve <stage|role> [-o yaml] [--cli <name>] [--model <id>] [--effort <level>]`
 
@@ -282,6 +295,7 @@ Verification is the point: a spawn-time positional prompt either is or is not in
 - **`--prompt-file <path>`** points the worker at a different prompt. For a pane-arm resume, it delivers the continuation prompt to the stage's still-live pane. See `_preamble.md` § Worker Continuation for the prompt rules and fallback. With no flag the pointer names `{stage}-prompt.md`.
 - **The previous attempt's `{stage}-result.yaml` and `{stage}.exit` are taken out of the way before the first send** — so a continuation reads `running` again rather than letting the next `wait` return immediately on the last cycle's result — and **restored if no attempt verifies**. Only a delivery that landed has superseded them; a failed continuation that kept `delivered: true` with no result would read `running`, which `deliver` and `open` both refuse, leaving the mandatory fresh-dispatch fallback unexecutable without a `kill`.
 - **The delivery marker** (`delivered: true` in `{stage}.yaml`) is written only after verification succeeds and reflects the **last recorded verification**. Prompt submission can succeed before the marker is saved, and a failed continuation retains the prior `true`. See `_preamble.md` § CLI-Adapter Dispatch (existing-record check) for how the sequencer uses the marker on takeover.
+- **Worker history.** Verified delivery appends the pane `start` event. See [Worker run history](#worker-run-history) for kinds and continuation behavior.
 - Delivery refuses before any keystroke for a headless record, a dead pane, a missing prompt file, or a mid-stage worker (`delivered: true` with no result). A completed record can receive a continuation when its pane is free. If another running stage of the same change names the same pane and socket, the shared guard names the occupying stage and leaves the addressed stage's result in place. The occupancy check skips siblings with results and warns on unreadable sibling records.
 - Output: `delivered <id>/<stage> (pane %N, prompt <repo-relative-path>)` — the resolved 4-char ID, whatever spelling of the change was typed, as with `dispatched …` and `opened …`.
 
@@ -331,7 +345,7 @@ Human output is the bare state string on stdout. `--json` emits `{change, stage,
 - **Already-terminal returns immediately** — no tick is consumed when the state is non-`running` at entry, so the verb is idempotent and safe to re-arm after a `restart` or re-run after an interruption.
 - **Exit codes**: 0 for any successfully observed state (terminal **or** timeout); non-zero only for real errors — no dispatch record for the pair, or an unresolvable change — with the **same message surface as `status`** (`no dispatch for <change>/<stage> (run \`fab dispatch start\` for a headless worker, or \`fab dispatch open\` for a pane worker, first)`).
 - **`--json`** emits the same object `status --json` emits, through the same render path (mode discriminator + that mode's identity keys).
-- **Does not touch the worker.** `wait --timeout` bounds the *observer*; the unrelated `start`/`restart` `--timeout` is a `timeout` inside the headless wrapper that **kills** the worker. Waiting has no side effects at all: no state is written and no signal is sent.
+- **Observation only.** `wait --timeout` bounds the observer. Waiting leaves the worker and its dispatch record alone and records a terminal observation in [Worker run history](#worker-run-history).
 
 ### logs — `fab dispatch logs <change> <stage> [--tail N]`
 

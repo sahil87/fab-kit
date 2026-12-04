@@ -12,8 +12,23 @@ import (
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/log"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/shellparse"
 )
+
+const dispatchTestFolder = "260310-abcd-my-change"
+
+func dispatchHistoryPath(repoRoot string) string {
+	return filepath.Join(repoRoot, "fab", "changes", dispatchTestFolder, ".history.jsonl")
+}
+
+func seedDispatchHistory(t *testing.T, repoRoot, stage string, mode dispatch.Mode) {
+	t.Helper()
+	run := log.DispatchRun{Stage: stage, Rung: string(mode), Kind: dispatch.KindFresh}
+	if err := log.DispatchStart(filepath.Dir(dispatchHistoryPath(repoRoot)), run); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // setupDispatchRepo builds a repo with one active change and a fake gig whose
 // `worker` role (apply's role) answers with a CLI carrying a `run` command, then
@@ -73,7 +88,7 @@ func setupDispatchRepoGig(t *testing.T, dispatchCmd, sessionCmd string) (repoRoo
 	fake.Who(t, "worker", worker)
 
 	repoRoot = t.TempDir()
-	folder := "260310-abcd-my-change"
+	folder := dispatchTestFolder
 	id = "abcd"
 	changeDir := filepath.Join(repoRoot, "fab", "changes", folder)
 	mustMkdir(t, changeDir)
@@ -183,10 +198,19 @@ func TestDispatchStart_LaunchesAndPersistsState(t *testing.T) {
 	if rec.SpawnCmd != "sh -c 'exit 0'" {
 		t.Errorf("spawn_cmd = %q, want gig's quoted run argv", rec.SpawnCmd)
 	}
+	if rec.Cli != "codex" || rec.Model != "gpt-6-astra" || rec.Effort != "high" || rec.Kind != dispatch.KindFresh {
+		t.Errorf("unexpected headless profile: %+v", rec)
+	}
+	events := readDispatchEvents(t, dispatchHistoryPath(repoRoot))
+	if len(events) != 1 || events[0]["action"] != "start" || events[0]["rung"] != "headless" ||
+		events[0]["stage"] != "apply" || events[0]["kind"] != rec.Kind || events[0]["cli"] != rec.Cli ||
+		events[0]["model"] != rec.Model || events[0]["effort"] != rec.Effort {
+		t.Fatalf("want headless start with the resolved profile, got %v", events)
+	}
 }
 
 func TestDispatchStart_NativeSelectionRequiresAgentYAML(t *testing.T) {
-	setupDispatchRepo(t, "") // built-in claude resolves to native at the default preference
+	repoRoot, _ := setupDispatchRepo(t, "") // built-in claude resolves to native at the default preference
 
 	_, err := runStart(t, "prompt", "abcd", "apply")
 	if err == nil {
@@ -197,6 +221,9 @@ func TestDispatchStart_NativeSelectionRequiresAgentYAML(t *testing.T) {
 		if !strings.Contains(msg, want) {
 			t.Errorf("error = %q, want %q", msg, want)
 		}
+	}
+	if events := readDispatchEvents(t, dispatchHistoryPath(repoRoot)); len(events) != 0 {
+		t.Errorf("native refusal recorded events: %v", events)
 	}
 }
 
@@ -642,6 +669,9 @@ func TestDispatchStart_RefusesAnAutomaticPaneLanding(t *testing.T) {
 	}
 	if _, err := dispatch.Load(dispatch.DirFor(repoRoot, id), "apply"); !os.IsNotExist(err) {
 		t.Errorf("no dispatch record should exist after the refusal, got %v", err)
+	}
+	if events := readDispatchEvents(t, dispatchHistoryPath(repoRoot)); len(events) != 0 {
+		t.Errorf("pane refusal recorded events: %v", events)
 	}
 }
 

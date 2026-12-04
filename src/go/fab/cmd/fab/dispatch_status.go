@@ -72,6 +72,7 @@ func runDispatchStatus(cmd *cobra.Command, changeArg, stage string, jsonFlag boo
 	if err != nil {
 		return err
 	}
+	dispatchHistoryEnd(cmd, changeArg, dir, stage, rec, dispatch.State(out.State))
 	return renderDispatchState(cmd, out, jsonFlag)
 }
 

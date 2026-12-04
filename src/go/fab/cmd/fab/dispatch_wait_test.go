@@ -24,6 +24,29 @@ func runWait(t *testing.T, args ...string) (string, error) {
 	return out.String(), err
 }
 
+func TestDispatchWait_RecordsResultTimeOnce(t *testing.T) {
+	repoRoot, id := setupDispatchRepo(t, "sh -c 'exit 0'")
+	dir := seedDispatch(t, repoRoot, id, "apply", os.Getpid())
+	seedDispatchHistory(t, repoRoot, "apply", dispatch.ModeHeadless)
+	mustWrite(t, dispatch.ExitPath(dir, "apply"), "0\n")
+	result := dispatch.ResultPath(dir, "apply")
+	mustWrite(t, result, "status: success\n")
+	resultTS := time.Now().Add(-40 * time.Second).UTC().Truncate(time.Second)
+	if err := os.Chtimes(result, resultTS, resultTS); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runWait(t, id, "apply", "--timeout", "1"); err != nil || out != "done\n" {
+		t.Fatalf("wait = %q, %v; want done", out, err)
+	}
+	if out, err := runStatus(t, id, "apply"); err != nil || out != "done\n" {
+		t.Fatalf("status = %q, %v; want done", out, err)
+	}
+	events := readDispatchEvents(t, dispatchHistoryPath(repoRoot))
+	if len(events) != 2 || events[1]["action"] != "end" || events[1]["state"] != "done" || events[1]["ts"] != resultTS.Format(time.RFC3339) {
+		t.Fatalf("want one end at the result mtime, got %v", events)
+	}
+}
+
 // TestDispatchWait_AlreadyTerminalReturnsImmediately covers the fast path for
 // every terminal state: `wait` prints it and exits 0 without blocking, so it is
 // safe to re-arm after a restart or re-run after an interruption. A generous
