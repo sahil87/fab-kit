@@ -1,7 +1,7 @@
 ---
 name: fab-incognito
 description: "Prime the agent with fab process knowledge for a redesign discussion — loads the kit's process helper partials and a skill catalog, deliberately skips docs/memory and docs/specs, and holds a standing rule not to open them for the rest of the session. Use when rethinking how the fab process should work rather than how the current system does work. Read-blind, not trace-free: the invocation is still logged to the active change's history when one exists."
-helpers: [_pipeline, _intake, _srad, _generation, _review]
+helpers: [_pipeline, _intake, _srad, _generation, _review, _dispatch]
 ---
 
 # /fab-incognito
@@ -43,7 +43,7 @@ None.
 This section **overrides** the always-load layer, per `_preamble.md` §1 ("the skill file wins"). The skill loads a reduced 5-file `fab/project/` set and skips both doc indexes.
 
 1. **Project layer** — read `fab/project/config.yaml` and `fab/project/constitution.md` (required — error if missing) and `fab/project/context.md`, `fab/project/code-quality.md`, `fab/project/code-review.md` (optional — skip gracefully). Do **NOT** read `docs/memory/index.md` or `docs/specs/index.md`. The constitution's MUST rules are the guardrails a redesign still has to respect; the indexes are the narrative it should not be anchored on.
-2. **Process helpers** — the frontmatter `helpers:` list loads `_pipeline`, `_intake`, `_srad`, `_generation`, `_review` in full (plus `_preamble`, loaded universally). These are the fab process knowledge and the primary payload of this skill.
+2. **Process helpers** — the frontmatter `helpers:` list loads `_pipeline`, `_intake`, `_srad`, `_generation`, `_review`, `_dispatch` in full (plus `_preamble`, loaded universally). These are the fab process knowledge and the primary payload of this skill.
 3. **Skill catalog** — for every deployed `.agents/skills/*/SKILL.md`, read only the frontmatter `name` and `description` (never the body). Include the helper partials (`_*`) and the `internal-*` skills; mark entries with `user-invocable: false` as helpers. Any mechanism that reads frontmatter only is fine, e.g.:
 
    ```bash
@@ -84,7 +84,7 @@ Logging is deliberate: incognito governs what is *read*, not what is *recorded* 
 ## Behavior
 
 1. Load the `fab/project/` layer (skip optional files gracefully)
-2. Load the six process helpers via `helpers:`
+2. Load the process helpers declared in `helpers:`
 3. Build the skill catalog from deployed frontmatter
 4. Read the kit version
 5. Resolve the active change via `fab resolve --folder --or-none`
@@ -101,7 +101,7 @@ Project: {name} — {description}
 Kit: {version}   (deployed skills read from .agents/skills/)
 
 Process helpers loaded:
-  _preamble, _pipeline, _intake, _srad, _generation, _review
+  _preamble, _pipeline, _intake, _srad, _generation, _review, _dispatch
 
 Skill catalog: {N} skills ({U} user-invocable, {H} helpers)
 

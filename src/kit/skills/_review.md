@@ -58,7 +58,7 @@ The dispatched worker reads this file, runs the applicable checks inline with fu
 **Framing** (present in this file, which the worker reads): *"conformance to plan.md is necessary but not sufficient; also judge the diff on its own merits against the repo."* There is **no read-prohibition** and **no phase-ordering** on `plan.md` — the worker MAY read anything in any order (`plan.md` rides in the review diff regardless, so an ordering instruction would be flaky).
 
 **Context the worker operates on**:
-- Standard subagent context files (per `_preamble.md` § Standard Subagent Context)
+- Standard subagent context files (per `_dispatch.md` § Standard Subagent Context)
 - For the initial pass, compute the diff and changed-file list from the merge base to the **current worktree**. This includes committed, staged, and unstaged changes. The merge base is taken against the branch returned by `fab resolve --base-branch` (see `_cli-fab.md` § fab resolve). The sequencer supplies the change's `{id}`.
 
   ```bash
@@ -77,10 +77,10 @@ The dispatched worker reads this file, runs the applicable checks inline with fu
   git ls-files --others --exclude-standard
   ```
 
-  If preparing the diff exits non-zero, return `status: failure` with the error from stderr as the reason and no verdict (sequencer handling: `_preamble.md` § Dispatch-Prompt Obligations, obligation 1).
+  If preparing the diff exits non-zero, return `status: failure` with the error from stderr as the reason and no verdict (sequencer handling: `_dispatch.md` § Dispatch-Prompt Obligations, obligation 1).
 
   In `diff-only` mode, exclude untracked files under the change's own `fab/changes/{name}/` folder, which holds artifacts reconstructed from the diff. Apply the expected-area check in `git-pr.md` Step 3a item 1 to the remaining untracked paths before opening any of their contents. Add in-area files to the changed-file list. Check each in-area path for a symlink (`test -L`) before opening it. For a symlink, review only the target path text from `readlink`, which is what Git records. Leave the target unopened whether it is inside or outside the expected write areas or missing. Inspect the contents of other in-area files directly. Leave out-of-area files unopened and report their paths together in one finding because the boundary commit stops on them.
-- Full tool access (Read, Edit, Write, Bash, per `_preamble.md` § Standard Subagent Context). The worker's only writes to `plan.md` are acceptance checkmarks with verification annotations, `## Deletion Candidates`, and `## Deferred Findings`. The worker MUST preserve the items in `## Requirements`, `## Tasks`, and `## Acceptance` as written.
+- Full tool access (Read, Edit, Write, Bash, per `_dispatch.md` § Subagent Dispatch (Driver Skills)). The worker's only writes to `plan.md` are acceptance checkmarks with verification annotations, `## Deletion Candidates`, and `## Deferred Findings`. The worker MUST preserve the items in `## Requirements`, `## Tasks`, and `## Acceptance` as written.
 
 ### Plan-Conformance Steps (`full` mode only)
 
@@ -164,7 +164,7 @@ The floor is kit-fixed. Project `## Severity Definitions` classify findings with
 
 Include a description and a file:line reference where applicable. A finding whose fix requires a new requirement or acceptance item is a **scope suggestion**. Return it in `should_fix` with the prefix `scope — `, followed by the path and description. Only an `always-serious class` basis can make such an issue must-fix.
 
-Return the findings using `_preamble.md` § Dispatch-Prompt Obligations. Compute the worker verdict using the verdict rule in `_pipeline.md` § Review Result Handling step 3. The sequencer applies that procedure to the returned result.
+Return the findings in the format supplied in the dispatch prompt (see `_dispatch.md` § Dispatch-Prompt Obligations). Compute the worker verdict using the verdict rule in `_pipeline.md` § Review Result Handling step 3. The sequencer applies that procedure to the returned result.
 
 ### Deferred Findings
 

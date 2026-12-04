@@ -90,8 +90,8 @@ dispatch:                 # ABSENT exactly when the native rung resolves
   `result.effort` and `dispatch:` presence at every dispatch site, so a skipped or mis-resolved
   dispatch is visible in output rather than silent. They branch **only on `dispatch:` key presence**:
   absent ⇒ native Agent-tool dispatch; present ⇒ the CLI adapter (`fab dispatch`), and the value is
-  never executed by the skill. The deployed owners of the wiring are `_preamble.md` § Per-Stage
-  Model Resolution and `_cli-fab-pane.md` § fab dispatch resolve.
+  never executed by the skill. The deployed owners of the wiring are `_dispatch.md` § Stage Dispatch
+  Procedure and `_cli-fab-pane.md` § fab dispatch resolve.
 - With gig not installed, `result` is a built-in Claude Code fallback (no model, no effort,
   `can.native: true`) after one notice; a gig error surfaces as fab's error carrying gig's message.
 - It runs outside a fab project too: `dispatch.mode` degrades to the project-free cascade
@@ -202,7 +202,7 @@ A stage (or dispatched step) resolves the same role regardless of which caller d
   `/fab-fff`'s full-lane ship step. (In the light lane those steps run inline with no resolution.)
   `/git-pr` and `/git-pr-review` self-manage their own `fab status` transitions on every arm
   (owned by [`harness-adapters.md`](harness-adapters.md) § Dispatch-prompt obligations).
-- **`/fab-adopt`'s ship step** follows the same resolution and dispatch rules via `_preamble.md` § Per-Stage Model Resolution and § CLI-Adapter Dispatch.
+- **`/fab-adopt`'s ship step** follows the same resolution and dispatch rules via `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr).
 - **`/fab-proceed`'s prefix steps** resolve a role by name: `/fab-switch` and `/git-branch` run
   `fab dispatch resolve quick -o yaml`, the `_intake` create-intake dispatch runs
   `fab dispatch resolve session -o yaml`. Both dispatch through the two native seams (empty ⇒
@@ -227,7 +227,7 @@ Per-stage selection is **CLI-neutral by construction**, not Claude-locked:
   as itself; an empty model stays the inherit signal; a non-Claude ID leaves `model_alias` empty and
   resolution descends instead of selecting the native rung). The effort rides a prompt instruction
   (§ Effort asymmetry). This coupling is not introduced by this feature — fab's subagent-dispatch
-  design (`_preamble.md` § Subagent Dispatch) is already Claude-Code-shaped.
+  design (`_preamble.md` § Subagent Dispatch (core)) is already Claude-Code-shaped.
 - *Cross-harness stage dispatch (the optional `dispatch:` mapping):* `dispatch.mode` plus gig's
   capabilities is the seam for handing one stage to a native Agent-tool, pane or headless CLI
   adapter. Pane and headless resolutions emit `dispatch.rung` and the shell command fab composes
@@ -238,7 +238,7 @@ Per-stage selection is **CLI-neutral by construction**, not Claude-locked:
   verbatim. The native adapter is one of *three* dispatch adapters catalogued in
   [`harness-adapters.md`](harness-adapters.md) — the two `fab dispatch` modes are the others —
   which fixes the cross-adapter protocol (dispatch-prompt obligations, the five-state machine,
-  hooks-enhance-never-own); the skill wiring lives in `_preamble.md` § CLI-Adapter Dispatch.
+  hooks-enhance-never-own); the skill wiring lives in `_dispatch.md` § CLI-Adapter Dispatch.
   **Mode resolution is shared:** `fab dispatch resolve` and the `fab dispatch` launch verbs consume
   the same pure selector. Explicit flags precede automatic `dispatch.mode` descent, a missing
   capability skips its rung and never ascends, the pane path performs a real tmux probe (under

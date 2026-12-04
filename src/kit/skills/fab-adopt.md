@@ -1,7 +1,7 @@
 ---
 name: fab-adopt
 description: "Adopt a completed off-pipeline change (a feature branch with an OPEN or not-yet-created PR, authored without fab) into the Fab pipeline — reconstruct intake + plan from the diff, run review/hydrate/ship for real, with apply marked skipped."
-helpers: [_srad, _generation, _review, _pipeline]
+helpers: [_srad, _generation, _review, _pipeline, _dispatch]
 ---
 
 # /fab-adopt [<slug>]
@@ -112,7 +112,7 @@ fab status set-summary {name} "adopted off-pipeline change; apply skipped"
 
 ### Step 3 — Review (dispatched, `mode: diff-only`)
 
-Capture the baseline per `_pipeline.md` § Review Snapshots. Run the Stage Dispatch Procedure for `review`, targeting `/fab-continue` Review Behavior with `mode: diff-only` and `pass: initial`. Name the worker per `_preamble.md` § Worker Continuation on the native arm. Apply `_pipeline.md` § Review Result Handling before taking the verdict here.
+Capture the baseline per `_pipeline.md` § Review Snapshots. Follow `_dispatch.md` § Stage Dispatch Procedure for `review`, targeting `/fab-continue` Review Behavior with `mode: diff-only` and `pass: initial`. Name the worker per `_dispatch.md` § Worker Continuation on the native arm. Apply `_pipeline.md` § Review Result Handling before taking the verdict here.
 
 **Verdict**
 
@@ -125,7 +125,7 @@ Use the full-lane worker handoff and fallback from `_pipeline.md` Step 3. Adopti
 
 ### Step 5 — Ship (refresh Meta on the existing PR)
 
-Run `fab dispatch resolve ship -o yaml` and surface the resolved YAML per `_preamble.md` § Per-Stage Model Resolution. Branch on `dispatch:` presence and follow the existing-record check on either branch per § CLI-Adapter Dispatch, then dispatch `/git-pr {name}` with the **folder name**. Because the PR is OPEN (or `none`), `/git-pr` takes its existing-PR path (or creates the PR fresh when `pr_state == none`). Its **Step 3d Meta sync** delegates to `fab pr-sync`, which refreshes the open PR's `## Meta` block in place — splicing between the markers, or adopting a pre-marker bare `## Meta` section rather than duplicating it (idempotent — a no-op when the block is already current). `/git-pr` runs `finish ship` itself (best-effort) — ship is the terminal stage, so the adoption is complete there.
+Dispatch `/git-pr {name}` with the change folder name per `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). Because the PR is OPEN (or `none`), `/git-pr` takes its existing-PR path (or creates the PR fresh when `pr_state == none`). Its **Step 3d Meta sync** delegates to `fab pr-sync`, which refreshes the open PR's `## Meta` block in place — splicing between the markers, or adopting a pre-marker bare `## Meta` section rather than duplicating it (idempotent — a no-op when the block is already current). `/git-pr` runs `finish ship` itself (best-effort) — ship is the terminal stage, so the adoption is complete there.
 
 ### Step 6 — Land at ship done
 

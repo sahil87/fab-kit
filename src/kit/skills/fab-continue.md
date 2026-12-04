@@ -1,14 +1,13 @@
 ---
 name: fab-continue
 description: "Advance the active change one pipeline stage — intake, apply, review, hydrate, ship, or review-pr — or reset to a given stage."
-helpers: [_srad]
 ---
 
 # /fab-continue [<change-name>] [<stage>]
 
 > Read the `_preamble` skill first (deployed to `.agents/skills/` via `fab sync`). Then follow its instructions before proceeding.
 
-> **Stage-conditional helpers** (see `_preamble.md` § Skill Helper Declaration): `_generation` and `_review` are deliberately NOT in this skill's frontmatter `helpers:`. Read `.agents/skills/_generation/SKILL.md` only when generating an artifact (apply entry with no `plan.md`, or intake-`active` regeneration), and `.agents/skills/_review/SKILL.md` only when entering Review Behavior. Hydrate, ship, review-pr, and apply-resumes need neither.
+> **Stage-conditional helpers** (see `_preamble.md` § Skill Helper Declaration): The sequencer reads `.agents/skills/_dispatch/SKILL.md` before any post-intake dispatch (Normal Flow Step 1). Read `.agents/skills/_generation/SKILL.md` and `.agents/skills/_srad/SKILL.md` only when intake regeneration or the apply entry's Plan Generation sub-step runs. Read `.agents/skills/_review/SKILL.md` only on entering Review Behavior. The dispatch prompt carries the worker's obligations.
 
 ---
 
@@ -31,7 +30,7 @@ helpers: [_srad]
 
 Advance through the 6-stage Fab pipeline one step at a time. Each invocation handles the current stage's work and transitions to the next. When called with a stage argument, resets to that stage and re-runs from there.
 
-> **Per-stage model (one-stage sequencer)**: post-intake `/fab-continue` is a **one-stage sequencer** — it dispatches its stage as a sub-agent (see Normal Flow Step 1) and resolves that stage's model once immediately before the dispatch. Mechanics in Step 1's dispatch contract; selection rules in `_preamble.md` § Subagent Dispatch → Per-Stage Model Resolution. Every post-intake stage `/fab-continue` runs is dispatched, so the resolved profile applies uniformly and is never merely advisory. (Intake is pre-boundary — it runs in the main session and resolves no role via `/fab-continue`. The `/fab-ff`/`/fab-fff` light lane — inline stages with no dispatch — is the bracket's carve-out, owned by `_pipeline.md` § Light Lane, not this skill's.)
+> **One-stage sequencer** — post-intake `/fab-continue` dispatches the current stage per Normal Flow Step 1. Intake runs in the main session. The automatic drivers’ inline stages are governed by `_pipeline.md` § Light Lane.
 
 ---
 
@@ -62,29 +61,23 @@ Dispatch on preflight's derived `stage` and `display_state`. If progress is `pen
 
 - **`ready`** (intake) → Finish intake (auto-activates apply), then run the apply sequencer (resolve + dispatch the apply sub-agent — its entry sub-step generates `plan.md`, then runs tasks — then finish apply)
 - **`active`** (intake) → Generate intake if missing and advance to `ready` (backward compat for interrupted generations) — main session, no dispatch
-- **`active`/`ready`** (post-intake execution) → resolve the stage's model, dispatch the stage's block as a sub-agent, then finish/fail/reset per the returned result
+- **`active`/`ready`** (post-intake execution) → follow the stage's row below
 
-**Sub-agent dispatch contract (apply / review / hydrate):**
+**Sub-agent dispatch contract (apply / review / hydrate):** Follow `_dispatch.md` § Stage Dispatch Procedure with a fresh worker and the actions in the matching row below. Do not invoke `/fab-continue` recursively.
 
-1. Run `fab dispatch resolve <stage> -o yaml` immediately before dispatch and surface the resolved YAML — at minimum `result.cli`, `result.model`, `model_alias`, `result.effort`, and `dispatch:` presence. Branch only on `dispatch:` key presence: absence means the shared `dispatch.mode` capability ladder resolved native; presence carries the selected pane/headless `command` but is never executed by this skill.
-2. Run the Dispatch Contract for `<stage>` per `_preamble.md` § CLI-Adapter Dispatch.
-3. Target the named Behavior section of this file in a fresh worker; do not invoke `/fab-continue` recursively.
-4. Carry `_preamble.md` § Dispatch-Prompt Obligations in the worker prompt: standard context, result obligation, block-contract carve-out, and terminal refresh.
-5. Read the result and run the row's `finish`/`fail`/`reset` transition in this sequencer.
-
-Ship and review-pr are the local delta: they resolve their roles, then delegate full `/git-pr` and `/git-pr-review` behaviors — branching on `dispatch:` key presence exactly like the contract above (native arm through the two model/effort seams; `dispatch:`-present arm per `_preamble.md` § CLI-Adapter Dispatch — mirroring `/fab-fff` Step 4). Follow that section's existing-record check on either branch. Those skills manage their own stage transitions on every arm, so their dispatch prompts omit the block-contract transition prohibition (the carve-out is owned by `_preamble.md` § Dispatch-Prompt Obligations).
+Ship and review-pr use `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). This sequencer reconciles any outstanding transition with the only-if-still-active guards below.
 
 | Derived stage | State | Action |
 |---------------|-------|--------|
-| `intake` | `ready` | finish intake (auto-activates apply) → run the apply sequencer: `fab dispatch resolve apply -o yaml` → dispatch the apply sub-agent (its entry sub-step generates `plan.md` — including its `## Requirements` — then runs tasks) → on success `finish <change> apply fab-continue` (auto-activates review) |
-| `intake` | `active` | generate intake if missing (read `.agents/skills/_generation/SKILL.md` first — Intake Generation Procedure) → advance to `ready` (main session — no dispatch) |
-| `apply` | `active`/`ready` | `fab dispatch resolve apply -o yaml` → dispatch the apply sub-agent (entry: generate `plan.md` if absent; main: run tasks) → on completion run `finish <change> apply fab-continue` (auto-activates review) |
-| `review` | `active`/`ready` | `fab dispatch resolve review -o yaml` → carry `change_type` from the change's `.status.yaml` in the block prompt (preflight does not emit it) → dispatch Review Behavior with `mode: full` and `pass: initial` → handle the result per § Verdict (Path A) |
+| `intake` | `ready` | finish intake (auto-activates apply) → dispatch Apply Behavior (Plan Generation as needed, then Task Execution) → on success `finish <change> apply fab-continue` (auto-activates review) |
+| `intake` | `active` | generate intake if missing (read `.agents/skills/_srad/SKILL.md` and `.agents/skills/_generation/SKILL.md` first, then follow the Intake Generation Procedure) → advance to `ready` (main session — no dispatch) |
+| `apply` | `active`/`ready` | Dispatch Apply Behavior (Plan Generation as needed, then Task Execution) → on completion run `finish <change> apply fab-continue` (auto-activates review) |
+| `review` | `active`/`ready` | Dispatch Review Behavior with `mode: full` and `pass: initial` → handle the result per § Verdict (Path A) |
 | `review` | `failed` | *(Keys on `progress.review == failed` via the guard above. Preflight does surface a parked failure — `display_stage`/`display_state` read `review`/`failed` via DisplayStage's failed tier — but the derived routing `stage` lands on the next pending stage, so the progress map is the reliable key.)* Run `reset <change> apply fab-continue` (the same post-fail reset the Verdict fail path runs — review cascades to `pending`, apply re-activates), then present the rework menu (Review Behavior § Verdict, **Fail** options table) directly and stop for the user's choice — do NOT re-run review first |
-| `hydrate` | `active`/`ready` | Run the existing-record check for hydrate, then take any deferred pane reap still due per `_preamble.md` § CLI-Adapter Dispatch → `fab dispatch resolve hydrate -o yaml` → dispatch a fresh hydrate sub-agent → on success run `finish <change> hydrate fab-continue` |
-| `ship` | `active` | *(`ready` is unreachable — ship's AllowedStates are `{pending, active, done, skipped}`.)* `fab dispatch resolve ship -o yaml` (surface the resolved YAML, then branch on `dispatch:` presence — native arm: the two seams; `dispatch:` present: the CLI adapter per `_preamble.md` § CLI-Adapter Dispatch — mirroring `/fab-fff` Step 4) → Execute `/git-pr` behavior **with the resolved change as the explicit `<change>` argument** (`/git-pr {name}` — transient override; its branch guard verifies the checked-out branch) → git-pr finishes ship internally (its Step 4b); only if the stage is still `active` after it returns, run `finish <change> ship fab-continue` (ship is the terminal stage — the pipeline is complete) |
-| `review-pr` | `active` | *(`ready` is unreachable — review-pr's AllowedStates are `{pending, active, done, failed, skipped}`.)* `fab dispatch resolve review-pr -o yaml` (surface the resolved YAML, then branch on `dispatch:` presence — same two-branch rule as the ship row) → Execute `/git-pr-review` behavior **with the resolved change as the explicit `<change>` argument** (`/git-pr-review {name}` — same transient-override + branch-guard contract) → it routes all terminal paths through its Step 6 and runs its own transitions. Pass/no-reviews: only if the stage is still `active` after it returns, run `finish <change> review-pr fab-continue`. Fail: only if the stage is still `active` after it returns (its Step 6 normally runs `fail` itself), run `fail <change> review-pr` |
-| `review-pr` | `failed` | *(Keys on `progress.review-pr == failed` via the guard above — the same progress-map mechanism as the `review`/`failed` row.)* `fab dispatch resolve review-pr -o yaml` (surface and branch on `dispatch:` presence — same as the `active` row) → Re-execute `/git-pr-review` behavior **with the resolved change as the explicit `<change>` argument** — its Step 0 runs `fab status start <change> review-pr`, and the CLI's review-pr `start` transition accepts `failed → active`; from there it routes terminal paths through its Step 6 with the same only-if-still-active guards as the row above. Do NOT route through `reset` — reset's From-set is `{done, ready, skipped}` (excludes `failed`); the CLI would error |
+| `hydrate` | `active`/`ready` | Run the existing-record check for hydrate, then take any deferred pane reap still due per `_dispatch.md` § CLI-Adapter Dispatch → dispatch fresh Hydrate Behavior → on success run `finish <change> hydrate fab-continue` |
+| `ship` | `active` | *(`ready` is unreachable — ship's AllowedStates are `{pending, active, done, skipped}`.)* Dispatch `/git-pr {name}` per `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). Git-pr finishes ship internally (its Step 4b). Only if the stage is still `active` after it returns, run `finish <change> ship fab-continue` (ship is terminal). |
+| `review-pr` | `active` | *(`ready` is unreachable — review-pr's AllowedStates are `{pending, active, done, failed, skipped}`.)* Dispatch `/git-pr-review {name}` per `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). It routes terminal outcomes through its Step 6. Only if the stage is still `active` after return, run `finish <change> review-pr fab-continue` on success or no reviews, or `fail <change> review-pr` on failure. |
+| `review-pr` | `failed` | *(Keys on `progress.review-pr == failed` via the guard above.)* Dispatch `/git-pr-review {name}` per `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). Its Step 0 runs `fab status start <change> review-pr`, which accepts `failed → active`. Apply the same only-if-still-active guards as the previous row. Do NOT route through `reset` — its From-set is `{done, ready, skipped}`, so the CLI rejects it for `failed`. |
 | all `done` | — | Block: "Change is complete." |
 
 > **PR boundary actions.** Every `finish` of apply / review / hydrate in the table above is followed by the matching boundary of `_pipeline.md` § PR Boundary Procedure (apply-exit open / review-pass / hydrate) — that section owns the mechanics; this skill points, never restates. The sequencer runs the procedure inline in its own context, after reading the dispatched worker's result. The ship/review-pr rows delegate to `/git-pr` / `/git-pr-review`, which handle the PR themselves.
@@ -95,9 +88,9 @@ Load per `_preamble.md` layers. Stage-specific additions: intake loads memory fi
 
 ### Step 3: SRAD + Generation
 
-**Intake only** (main session — the only non-dispatched stage): Apply SRAD (`_srad.md`, loaded via `helpers:`) before generating. Budget: 1-2 unresolved questions. Tentative decisions get `<!-- assumed: ... -->` markers. (Inside apply, under-specified requirements are resolved inline as graded SRAD assumptions in `plan.md` `## Assumptions` — not as questions or markers.)
+**Intake only** (main session — the only non-dispatched stage): For intake regeneration, apply SRAD before generating using the helper read in the intake-`active` row. Budget: 1-2 unresolved questions. Tentative decisions get `<!-- assumed: ... -->` markers. (Inside apply, under-specified requirements are resolved inline as graded SRAD assumptions in `plan.md` `## Assumptions` — not as questions or markers.)
 
-**Post-intake stages** run their procedure **inside the dispatched sub-agent** (per the dispatch contract in Step 1), not in the sequencer: apply → [Apply Behavior](#apply-behavior) (entry reads `_generation.md` at point of use), review → [Review Behavior](#review-behavior) (reads `_review.md` at point of use), hydrate → [Hydrate Behavior](#hydrate-behavior). The sub-agent reads its Behavior section and any stage-conditional helper at its point of use.
+**Post-intake stages** run their procedure **inside the dispatched sub-agent** (per the dispatch contract in Step 1), not in the sequencer: apply → [Apply Behavior](#apply-behavior) (entry reads `_generation.md` and `_srad.md` at point of use when generating a plan), review → [Review Behavior](#review-behavior) (reads `_review.md` at point of use), hydrate → [Hydrate Behavior](#hydrate-behavior). The sub-agent reads its Behavior section and any stage-conditional helper at its point of use.
 
 **No scoring at any stage `/fab-continue` runs.** Intake scoring is authoritative and is performed by `/fab-new` / `/fab-clarify`; `/fab-continue` operates only at apply and later, where there is no scoring.
 
@@ -130,7 +123,7 @@ Apply runs as **two sub-steps in a single dispatch**: a Plan Generation entry su
 ### Plan Generation (entry sub-step)
 
 1. **If `plan.md` already exists** with at least a `## Tasks` heading: skip generation entirely. Resumability path — the existing plan is authoritative; user-edited entries are preserved. To force regeneration, the user MUST delete `plan.md` before re-running `/fab-continue`.
-2. **Otherwise**: read `.agents/skills/_generation/SKILL.md` (if not already loaded), then invoke the **Plan Generation Procedure**. Write `plan.md` to the change folder. `fab status refresh` recomputes `plan.generated`, `plan.task_count`, and `plan.acceptance_count` on `.status.yaml`, self-healed at the next `advance`/`finish`/`preflight` — no manual call needed.
+2. **Otherwise**: read `.agents/skills/_srad/SKILL.md` and `.agents/skills/_generation/SKILL.md` if not already loaded, then invoke the **Plan Generation Procedure**. Write `plan.md` to the change folder. `fab status refresh` recomputes `plan.generated`, `plan.task_count`, and `plan.acceptance_count` on `.status.yaml`, self-healed at the next `advance`/`finish`/`preflight` — no manual call needed.
 3. Apply MUST ignore the `## Acceptance` section during the main sub-step — that section is consumed by review.
 
 ### Pattern Extraction
@@ -167,7 +160,7 @@ If `fab/project/code-quality.md` exists, load its `## Principles` as additional 
 
 ### Resumability
 
-Plan Generation sub-step is skipped when `plan.md` already exists (idempotent on file presence). Task Execution starts from the first unchecked item; checked items assumed complete.
+Plan Generation sub-step is skipped per its step 1 (an existing `plan.md` with a `## Tasks` heading). Task Execution starts from the first unchecked item; checked items assumed complete.
 
 ---
 
@@ -183,7 +176,7 @@ The review worker reads `.agents/skills/_review/SKILL.md` (if not already loaded
 
 Follow `_pipeline.md` § Review Result Handling, including its basis-less must-fix downgrade and Deferred Findings update. Use the resulting verdict for Pass or Fail below.
 
-**Pass**: Run `fab status finish <change> review fab-continue` (auto-activates hydrate). Update acceptance progress via `fab status set-acceptance <change> acceptance_completed <N>`. Take any deferred review reap still due per `_preamble.md` § CLI-Adapter Dispatch step 3. Output report + `Next: {per state table}`.
+**Pass**: Run `fab status finish <change> review fab-continue` (auto-activates hydrate). Update acceptance progress via `fab status set-acceptance <change> acceptance_completed <N>`. Take any deferred review reap still due per `_dispatch.md` § CLI-Adapter Dispatch step 3. Output report + `Next: {per state table}`.
 
 **Fail** (manual rework — Path A, the `/fab-continue` sequencer): Run `fab status fail <change> review` then `fab status reset <change> apply fab-continue`. Update acceptance progress via `fab status set-acceptance <change> acceptance_completed <N>`. Present the returned findings with priority annotations, then offer rework options:
 
@@ -199,7 +192,7 @@ Address every must-fix finding during rework. Should-fix and scope entries remai
 
 ## Hydrate Behavior
 
-> **This section is the hydrate block.** Manual `/fab-continue` dispatches a fresh sub-agent per Normal Flow Step 1. In the `/fab-ff`/`/fab-fff` **light lane**, the sequencer runs the block inline (`_pipeline.md` § Light Lane). In the **full lane**, the block may run in the continued apply worker (`_preamble.md` § Worker Continuation). In every case the block returns completion status and runs no `fab status` transition. The sequencer runs `finish`.
+> **This section is the hydrate block.** Manual `/fab-continue` dispatches a fresh sub-agent per Normal Flow Step 1. In the `/fab-ff`/`/fab-fff` **light lane**, the sequencer runs the block inline (`_pipeline.md` § Light Lane). In the **full lane**, the block may run in the continued apply worker (`_dispatch.md` § Worker Continuation). In every case the block returns completion status and runs no `fab status` transition. The sequencer runs `finish`.
 
 ### Preconditions
 

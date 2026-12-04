@@ -3,9 +3,11 @@
 
 ## 2026-12-04
 - **Update** [clis-and-profiles](/runtime/clis-and-profiles.md) — skill-correctness-drift-fixes (hq51)
+- **Update** [dispatch](/runtime/dispatch.md) — dispatch-helper-extraction (1tz5)
 - **Update** [dispatch](/runtime/dispatch.md) — Continue review workers across rework, defer their pane reaps, guard fresh launches, and use the current worktree for review and adoption. (2izi)
 - **Update** [dispatch](/runtime/dispatch.md) — hydrate-in-apply-worker (czgr)
 - **Update** [dispatch](/runtime/dispatch.md) — skill-correctness-drift-fixes (hq51)
+- **Update** [pane-commands](/runtime/pane-commands.md) — dispatch-helper-extraction (1tz5)
 - **Update** [pane-commands](/runtime/pane-commands.md) — Target fab pane open splits at the invoking tmux pane using $TMUX_PANE (vp94)
 
 ## 2026-12-02

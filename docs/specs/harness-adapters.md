@@ -117,7 +117,7 @@ file it will edit. The continued worker owes the result, the block contract, and
 The worker keeps the standard context files and its first-dispatch model and effort. An unreachable
 handle triggers an ordinary fresh dispatch with the full obligations. A replacement reviewer keeps
 the original review target and mode. Manual `/fab-continue` dispatches fresh.
-`_preamble.md` § Worker Continuation owns the mechanics.
+`_dispatch.md` § Worker Continuation owns the mechanics.
 
 **Adapter 3 carries the same capability through a different mechanism; adapter 2 carries none.**
 
@@ -130,7 +130,7 @@ the original review target and mode. Manual `/fab-continue` dispatches fresh.
   `.fab-dispatch/{id}/` and runs `fab dispatch deliver <change> <stage> --prompt-file <path>`.
   For hydrate, `fab dispatch open <change> hydrate --reuse-pane apply` writes a hydrate record
   for the existing pane and persists the handoff prompt. The sequencer then delivers on the hydrate
-  record. Reuse or delivery failure triggers a fresh dispatch per `_preamble.md` § Worker Continuation.
+  record. Reuse or delivery failure triggers a fresh dispatch per `_dispatch.md` § Worker Continuation.
 
 The pipeline still never types into a *delivered* worker — resume delivery happens only while the worker
 is `done` and sitting at its prompt, never mid-stage (§ Steering a pane worker changes no contract).
@@ -318,7 +318,7 @@ Mechanics, all fixed by this spec:
   deciding what a parked screen wants belongs to the sequencer. All three
   classifications are a successful observation (the `wait`-timeout precedent); non-zero exit is
   reserved for real errors. The gate's budget, escalation classes, and login-wall rule are skill-side
-  policy in `_preamble.md` § CLI-Adapter Dispatch, exactly as the recovery policy is.
+  policy in `_dispatch.md` § CLI-Adapter Dispatch, exactly as the recovery policy is.
 - **A fresh pane launch requires a reachable tmux server and a gig `start` command on the resolved
   CLI.** Fresh `open` selects pane explicitly and errors before launch or state writes if either
   prerequisite is missing. `open --reuse-pane` checks the existing pane and skips gig.
@@ -378,11 +378,11 @@ Mechanics, all fixed by this spec:
   `dispatch.reap_done` policy (default *true*) allows it. Other states, headless records, and a disabled
   policy produce reported no-ops. A missing record is an error. An eligible reap still kills the
   named pane if another stage is using it. Follow the shared-pane timing rule in
-  `_preamble.md` § CLI-Adapter Dispatch step 3. Reap MUST remove **no**
+  `_dispatch.md` § CLI-Adapter Dispatch step 3. Reap MUST remove **no**
   `.fab-dispatch/` files (§ Cleanup). Reap is **shape-blind** like every other pane-ID-keyed operation.
   The addressed record still reports `done` because its result takes precedence over pane liveness.
   **Invoking reap is the sequencer's choice** —
-  the skill-side wiring is `_preamble.md` § CLI-Adapter Dispatch step 3.
+  the skill-side wiring is `_dispatch.md` § CLI-Adapter Dispatch step 3.
 
 ---
 
@@ -390,9 +390,9 @@ Mechanics, all fixed by this spec:
 
 The protocol is what makes an adapter interchangeable: whichever adapter launches the worker, the
 **outcome contract** is identical. It has a sequencer-side half and a worker-side half; the
-worker-side half (dispatch-prompt obligations) is **implemented by 3d**, but its rules are designed here — the deployed rule text lives in `_preamble.md` § Dispatch-Prompt Obligations (the deployed owner).
+worker-side half (dispatch-prompt obligations) is **implemented by 3d**, but its rules are designed here — the deployed rule text lives in `_dispatch.md` § Dispatch-Prompt Obligations (the deployed owner).
 
-Before any fresh stage launch on either branch, the existing-record check in `_preamble.md`
+Before any fresh stage launch on either branch, the existing-record check in `_dispatch.md`
 § CLI-Adapter Dispatch inspects panes with unconfirmed delivery read-only and rechecks stage progress.
 
 ### Dispatch-prompt obligations (the worker-side half — 3d implements)
@@ -408,11 +408,11 @@ Whatever adapter dispatches a stage, the prompt handed to the worker MUST:
    exits on task completion, so there is nothing else to key on.
 2. **Carry the standard subagent context files** — `fab/project/config.yaml`,
    `fab/project/constitution.md`, and (optional) `context.md` / `code-quality.md` / `code-review.md`
-   (`_preamble.md` § Standard Subagent Context). A worker in a fresh context/harness has no other
+   (`_dispatch.md` § Standard Subagent Context). A worker in a fresh context/harness has no other
    awareness of project principles. **This obligation binds every *dispatch*.** Named native
    continuations and same-stage pane continuations carry obligations 1 and 3. A pane hydrate
    handoff also carries the standard context files because its persisted prompt may be reused by
-   a fresh worker on restart. `_preamble.md` § Worker Continuation owns the mechanics.
+   a fresh worker on restart. `_dispatch.md` § Worker Continuation owns the mechanics.
 3. **End with a post-stage `fab status refresh <change>` epilogue** so the worker recomputes state from
    artifacts after finishing (the pull-based state-recompute surface change 3a lands — `fab status
    refresh`, replacing the removed artifact-write hook). This keeps a dispatched stage's `.status.yaml`
@@ -474,7 +474,7 @@ about the observation contract changes (the blocking `fab dispatch wait` below, 
 file, a review `verdict: fail` inside a `done` result is still a review outcome rather than a dispatch
 failure). A review result with `status: failure`, read from a dispatch that reported `done`, carries no verdict: the review
 could not run, so the sequencer surfaces its `reason` and stops with review left `active`, running no
-transition and counting no rework cycle (`_preamble.md` § Dispatch-Prompt Obligations owns the rule).
+transition and counting no rework cycle (`_dispatch.md` § Dispatch-Prompt Obligations owns the rule).
 
 ### Observation is a blocking wait, not a poll loop
 
@@ -560,20 +560,20 @@ sequencer MAY and MUST NOT do over the existing states:
   trust dialog, a survey, or a first-run picker — and `fab dispatch ready` / `fab dispatch deliver` are
   the sanctioned mechanical senders. **From successful delivery onward the rule above applies unchanged**:
   a wall that appears mid-stage MUST escalate, never be answered. The gate's round budget and its
-  never-answer classes (credential and login walls) are skill-side policy in `_preamble.md`
-  § CLI-Adapter Dispatch, and a **resume** delivery is not an exception to the rule — it targets a
+  never-answer classes (credential and login walls) are skill-side policy in `_dispatch.md`
+  § The pane readiness gate, and a **resume** delivery is not an exception to the rule — it targets a
   `done` worker sitting at its prompt. A reused pane still holds the worker's stage context, so
   only verified delivery may send input. A failed delivery or delivered-but-silent stall on a
-  reused pane follows the fresh-worker fallback in `_preamble.md` § Worker Continuation.
+  reused pane follows the fresh-worker fallback in `_dispatch.md` § Worker Continuation.
 - **Reap belongs to the success path.** The addressed record must be `done` (§ 3). Follow the
-  shared-pane timing rule in `_preamble.md` § CLI-Adapter Dispatch step 3 when multiple records name
+  shared-pane timing rule in `_dispatch.md` § CLI-Adapter Dispatch step 3 when multiple records name
   one pane. Use `kill` for recovery.
 - **No supervisor, timer, or background sweep.** The sequencer's own observation remains the only clock.
   Recovery happens where it already waits — a `wait` that returns a non-`done` state, or one that returns
   `running` at its bound — which is why it needs no protocol surface of its own.
 
 The concrete wiring — the restart budget, the peek cadence (a `wait` timeout-return), and the three-way
-classification of a result-less dispatch — is skill-side policy in `_preamble.md` § CLI-Adapter Dispatch → *Recovery policy*,
+classification of a result-less dispatch — is skill-side policy in `_dispatch.md` § CLI-Adapter Dispatch → *Recovery policy*,
 not part of this contract. It is stated here only to fix the boundary: **recovery composes over the five
 states; it does not extend them.**
 

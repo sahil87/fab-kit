@@ -323,27 +323,19 @@ The `_` (underscore) prefix denotes internal partial files that are loaded by sk
 
 | File | Load strategy | Purpose |
 |------|--------------|---------|
-| `_preamble.md` | Always-load (every skill) | Context loading, SRAD, confidence scoring, Next Steps, Skill Helper Declaration, inlined Naming Conventions, inlined HexoKit (rk) Reference, Common fab Commands |
+| `_preamble.md` | Always-load (every skill) | Context loading, confidence scoring, Next Steps, helper declaration, naming, native dispatch core, rk detection, and common fab commands |
 | `_cli-fab.md` | Selective (via `helpers: [_cli-fab]`) | Fab CLI command reference (core families) — commands and flags beyond the Common fab Commands headline in `_preamble`. No skill declares it currently; consumers reach it by pointer |
 | `_cli-fab-pane.md` | Selective (via `helpers: [_cli-fab-pane]`) | Fab CLI reference — `fab pane` and `fab dispatch` families. No skill declares it currently; consumers reach it by pointer |
-| `_generation.md` | Selective (via `helpers: [_generation]`) | Spec/tasks/intake generation procedures. Used by `fab-new`, `fab-draft`, `fab-ff`, `fab-fff`, `fab-adopt` |
-| `_review.md` | Selective (via `helpers: [_review]`) | Review procedures. Used by `fab-ff`, `fab-fff`, `fab-adopt` |
-| `_srad.md` | Selective (via `helpers: [_srad]`) | SRAD autonomy framework — decision scoring, confidence grades, artifact markers, the Assumptions Summary block. The most widely declared helper: `fab-new`, `fab-draft`, `fab-continue`, `fab-clarify`, `fab-ff`, `fab-fff`, `fab-adopt`, plus the report-only analysis skills `code-reorg` and `code-dedupe` (report-item confidence grading) |
+| `_generation.md` | Declared or read at point of use | Intake and plan generation, including diff-based adoption |
+| `_review.md` | Declared or read at point of use | Review procedures and sequencer-side result handling rules |
+| `_srad.md` | Declared or read at point of use | Decision scoring, confidence grades, artifact markers, and the Assumptions Summary block. `/fab-continue` reads it only for intake regeneration and Plan Generation |
 | `_pipeline.md` | Selective (via `helpers: [_pipeline]`) | Shared ff/fff pipeline bracket — intake gate, apply → review → hydrate, the auto-rework loop and its exhaustion stop. Used by `fab-ff`, `fab-fff` (full bracket) and `fab-adopt` (partial consumer — the rework loop + hydrate dispatch only) |
+| `_dispatch.md` | Declared by the pipeline drivers and `fab-incognito`, read in-body by the `fab-continue` sequencer | Stage dispatch, worker continuation, CLI adapter and pane readiness, prompt obligations, and self-managed stage dispatch |
 | `_intake.md` | Selective (via `helpers: [_intake]`) | Shared pre-boundary Create-Intake Procedure, parameterized by a `{questioning-mode}` knob. Used by `fab-new`, `fab-draft` |
 | `_cli-agents.md` | Selective (via `helpers: [_cli-agents]`) | Agent-CLI interaction reference — generic spawn / pre-send-validation / peek / await procedures for driving another agent CLI in a tmux pane, plus a four-CLI operational dictionary (claude, codex, agy, kimi). No skill declares it currently; consumers (the pane readiness gate, `_cli-fab-pane.md`) reach it by pointer |
 | `_cli-external.md` | Selective (via `helpers: [_cli-external]`) | **Fab-owned** external-tool content only (clix): the escalation `rk notify` usage, the agent-messaging and pane peek/kill/process usage pointers (`rk mux send`/`await` usage owned by `_cli-agents.md` § Pre-Send Validation / § Await; `rk mux capture`/`kill`/`process` usage owned by `_cli-agents.md` § Peek; the verbs' contracts are tool-owned), the absent-binary discipline, and `tmux` (reduced — captures ride `rk mux capture`, sends ride `rk mux send`, `fab pane capture` staying dispatch-internal; `new-window` remains). Each owned binary's *usage knowledge* — `wt`/`idea` (bare) and `rk`/`hop` (`command -v`-gated fail-silent) — is delegated at use-time to `<tool> skill` (with a silent `https://shll.ai/<tool>/skill` version-skew fallback), its command tree to `<tool> help-dump`. No skill declares it currently; consumers reach it by pointer |
 
-Only `_preamble.md` is always-loaded. All other helpers are opt-in via the `helpers:` frontmatter field on each skill. `_naming.md` and `_cli-rk.md` do not exist as separate files — their content is inlined into `_preamble.md` (`## Naming Conventions`, `## HexoKit (rk) Reference`).
-
-Skill → helper mapping (the declaration lives in each skill's frontmatter; `grep -l '^helpers:' src/kit/skills/*.md` is the roster):
-- `fab-new`, `fab-draft` → `[_generation, _srad, _intake]`
-- `fab-ff`, `fab-fff` → `[_generation, _review, _srad, _pipeline]`
-- `fab-adopt` → `[_srad, _generation, _review, _pipeline]`
-- `fab-continue`, `fab-clarify`, `code-reorg`, `code-dedupe` → `[_srad]`
-- The other 19 of the 29 user-facing skills declare no `helpers:` (they load only `_preamble`)
-
-`_preamble.md` § Skill Helper Declaration is where the field is specified: it enumerates the nine allowed values (`_generation`, `_review`, `_cli-fab`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`) and shows a fenced `fab-ff` frontmatter example. That example's `helpers:` line is illustrative — the preamble itself declares no helpers and loads nothing extra by default.
+`_preamble.md` is the universal helper. Skills load additional helpers via `helpers:` or explicit in-body reads. The preamble's Skill Helper Declaration owns the closed allow-list, and [Context Loading](/_shared/context-loading.md) records the consumer mapping. The preamble covers naming and rk detection. Pipeline rk escalation uses `_dispatch.md` and the tool reference in `_cli-external.md`.
 
 #### `fab resolve --pane` Flag
 
