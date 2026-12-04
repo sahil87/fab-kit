@@ -9,3 +9,4 @@
 {"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T10:31:27Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-04T10:32:27Z"}
 {"event":"review","result":"passed","ts":"2026-12-04T10:32:27Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-04T10:34:41Z"}
