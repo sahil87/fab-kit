@@ -9,11 +9,9 @@
 
 ## Severity Definitions
 
-<!-- How findings are prioritized. The review sub-agent classifies each finding
-     into one of these tiers. Override the defaults below to match your project's
-     quality bar. -->
+<!-- Set project severity definitions within the kit's must-fix floor. -->
 
-- **Must-fix**: Spec mismatches, failing tests, checklist violations — always addressed during rework
+- **Must-fix** requires a basis under the kit-fixed floor in `_review.md` § Findings & Verdict. Declare any additional project must-fix classes under `## Project-Specific Review Rules`.
 - **Should-fix**: Code quality issues, pattern inconsistencies — addressed when clear and low-effort
 - **Nice-to-have**: Style suggestions, minor improvements — may be skipped
 
@@ -37,11 +35,10 @@
 
 ## Rework Budget
 
-<!-- Max auto-rework cycles before escalating to the user.
-     Applies to /fab-fff and /fab-ff auto-rework loops. -->
+<!-- Applies to the autonomous loop. See `_pipeline.md` § Auto-Rework Loop
+     for the fixed escalation rule. -->
 
 - Max cycles: 3
-- After 2 consecutive "fix code" attempts on the same issue, escalate to "revise plan" or "revise requirements"
 
 ## Project-Specific Review Rules
 

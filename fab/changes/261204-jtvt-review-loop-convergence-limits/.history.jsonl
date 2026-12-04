@@ -1,0 +1,7 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-04T07:32:00Z"}
+{"args":"jtvt","cmd":"fab-new","event":"command","ts":"2026-12-04T07:32:00Z"}
+{"delta":"+3.2","event":"confidence","score":3.2,"trigger":"calc-score","ts":"2026-12-04T07:39:35Z"}
+{"delta":"+0.0","event":"confidence","score":3.2,"trigger":"calc-score","ts":"2026-12-04T07:39:44Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-04T07:40:48Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-04T07:40:49Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-04T07:54:16Z"}
