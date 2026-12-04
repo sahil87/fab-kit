@@ -254,16 +254,16 @@ fab resolve [--id|--folder|--dir|--status|--pane|--base-branch|--default-branch]
 | `--dir` | Directory path (`fab/changes/.../`) |
 | `--status` | `.status.yaml` path |
 | `--pane` | Tmux pane ID (errors `ERROR: no tmux pane found for change "<folder>"` if no matching pane) |
-| `--base-branch` | The change's recorded `base_branch` when `refs/remotes/origin/<base_branch>` resolves, otherwise the repository default |
-| `--default-branch` | The repository default, independent of any change. Works in Git worktrees without a `fab/` directory |
+| `--base-branch` | The change's recorded `base_branch` when `refs/remotes/origin/<base_branch>` resolves, otherwise the default branch of the change's project. Runs from the Fab project root |
+| `--default-branch` | The default branch of the current Git worktree, resolved from the working directory. Works in Git worktrees without Fab metadata |
 | `--or-none` | Absence-as-data opt-in: maps **state-sentinel** resolution failures to the exact token `(none)` on stdout + exit `0` — not-found always (bare and with an explicit `<change>` override); ambiguous **only bare** ("multiple changes exist, none active" IS the no-active-change state — a named-but-multi-matching override stays a non-zero error). Infrastructure errors (missing `fab/` root, I/O) stay non-zero, flag or no flag |
 | `--server <name>` / `-L <name>` | Pane mode only: target tmux socket (`tmux -L <name>`), searched server-wide across all sessions; skips the `$TMUX` requirement. Without it, pane lookup is current-session-only and requires `$TMUX` (`ERROR: not inside a tmux session` otherwise) |
 
 The seven output-mode flags are **mutually exclusive**. Passing two exits `2`. Passing a `<change>` argument or `--or-none` with `--default-branch` also exits `2`. For change-resolving modes, `--or-none` replaces the usual output with `(none)` only on a qualifying change-resolution failure. Later failures, such as a failed pane lookup or an unreadable status file, stay non-zero.
 
-Both branch queries print a plain branch name followed by a newline. The repository default is the first match in this order.
+Both branch queries print a plain branch name followed by a newline. Qualify the printed name as `refs/remotes/origin/<name>` for local Git operations. The repository default is the first match in this order.
 
-1. The target of `origin/HEAD`, with `origin/` stripped, when its remote-tracking ref resolves.
+1. The target of `refs/remotes/origin/HEAD`. Verify the full symbolic target under `refs/remotes/origin/`, then strip that prefix.
 2. The non-empty result of `gh repo view --json defaultBranchRef -q .defaultBranchRef.name` on success. A failed command falls through silently. The name can refer to a branch that hasn't been fetched.
 3. `main` if `refs/remotes/origin/main` resolves, otherwise literal `master`.
 

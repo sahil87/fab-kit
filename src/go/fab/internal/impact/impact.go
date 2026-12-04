@@ -160,8 +160,11 @@ func resolvePreferredBaseRef(repoDir, baseBranch string) string {
 			return ref
 		}
 	}
-	if head := strings.TrimSpace(gitOutput(repoDir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")); head != "" && refExists(repoDir, "refs/remotes/"+head) {
-		return head
+	// Verify the exact symbolic target so a colliding tag can neither
+	// obscure a valid remote ref nor stand in for a dangling one.
+	head := trimLineEnding(gitOutput(repoDir, "symbolic-ref", "refs/remotes/origin/HEAD"))
+	if strings.HasPrefix(head, "refs/remotes/origin/") && refExists(repoDir, head) {
+		return strings.TrimPrefix(head, "refs/remotes/")
 	}
 	return ""
 }
@@ -173,17 +176,32 @@ func ghDefaultBranch(repoDir string) string {
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(out))
+	return trimLineEnding(string(out))
 }
 
-// MergeBase returns the merge-base of HEAD against baseRef (trimmed), or an
-// error when baseRef is empty or the merge-base cannot be computed. Pinned to
-// repoDir like ResolveBaseRef.
+func trimLineEnding(out string) string {
+	if line, ok := strings.CutSuffix(out, "\r\n"); ok {
+		return line
+	}
+	return strings.TrimSuffix(out, "\n")
+}
+
+// MergeBase returns the merge-base of HEAD against baseRef. For origin/
+// shorthand from ResolveBaseRef, it verifies the exact ref and uses its OID.
 func MergeBase(repoDir, baseRef string) (string, error) {
 	if baseRef == "" {
 		return "", fmt.Errorf("base ref is empty (no per-change base_branch and no origin/HEAD, origin/main, or origin/master resolved)")
 	}
-	out, err := gitOutputErr(repoDir, "merge-base", baseRef, "HEAD")
+	gitBaseRef := baseRef
+	if strings.HasPrefix(baseRef, "origin/") {
+		fullRef := "refs/remotes/" + baseRef
+		oid, err := gitOutputErr(repoDir, "show-ref", "--verify", "--hash", fullRef)
+		if err != nil {
+			return "", fmt.Errorf("git show-ref --verify --hash %s: %w", fullRef, err)
+		}
+		gitBaseRef = trimLineEnding(oid)
+	}
+	out, err := gitOutputErr(repoDir, "merge-base", gitBaseRef, "HEAD")
 	if err != nil {
 		return "", fmt.Errorf("git merge-base %s HEAD: %w", baseRef, err)
 	}
@@ -194,9 +212,9 @@ func MergeBase(repoDir, baseRef string) (string, error) {
 	return base, nil
 }
 
-// refExists reports whether ref (e.g. refs/remotes/origin/main) resolves.
+// refExists checks whether the exact, fully qualified ref exists.
 func refExists(repoDir, ref string) bool {
-	_, err := gitOutputErr(repoDir, "rev-parse", "--verify", "-q", ref)
+	_, err := gitOutputErr(repoDir, "show-ref", "--verify", "--quiet", ref)
 	return err == nil
 }
 

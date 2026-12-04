@@ -42,7 +42,7 @@ One line per capability, keyed to its command:
 - **Resolution** — `fab resolve [--id|--folder|--dir|--status|--pane|--base-branch] [--or-none] [<change>]`
   converts a change reference to canonical output. With `--or-none`, a missing change or ambiguous
   bare lookup yields `(none)` and exit 0. Other errors stay non-zero. Use `fab resolve --default-branch`
-  for the repository default without selecting a change. Before dispatch, use
+  for the current Git worktree's default branch. Before dispatch, use
   `fab dispatch resolve <stage> -o yaml` for gig's agent selection and fab's dispatch rung.
 - **Dispatch** — `fab dispatch {resolve,start,open,ready,deliver,restart,status,wait,logs,kill,reap,clean}`
   runs a stage as a worker (the cross-harness CLI adapter), in two modes with two entries:

@@ -168,6 +168,8 @@ The lane decision is Step 1's one-time fork; this section owns the light-lane ex
 
 Run the Stage Dispatch Procedure for `review`, targeting `/fab-continue` Review Behavior for `{id}`. The single worker reads `_review.md`, runs both checklists inline, and returns one structured findings set (must-fix / should-fix / nice-to-have) with a pass/fail verdict.
 
+Check the result's `status` before its verdict, here and at every re-review in the loop below: a `status: failure` result is not a verdict and never reaches Pass or Fail — handle it per `_preamble.md` § Dispatch-Prompt Obligations (obligation 1).
+
 **Pass**: run `fab status finish <change> review {driver}`, then run the **review-pass boundary** of § PR Boundary Procedure. Proceed to Step 3 (Hydrate).
 
 **Fail**: enter the Auto-Rework Loop below.

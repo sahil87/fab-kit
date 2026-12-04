@@ -247,6 +247,79 @@ func TestResolveBranchNames(t *testing.T) {
 	}
 }
 
+func TestResolveBranchesWithOriginHeadTagCollision(t *testing.T) {
+	dir := setupRefRepo(t, []string{"main", "develop"}, "develop")
+	mustGit(t, dir, "config", "core.warnAmbiguousRefs", "true")
+	mustGit(t, dir, "update-ref", "refs/tags/origin/develop", "HEAD")
+	stubGH(t, "exit 1")
+
+	if got := ResolveDefaultBranch(dir); got != "develop" {
+		t.Errorf("ResolveDefaultBranch() = %q, want develop", got)
+	}
+	if got := ResolveBaseBranch(dir, "deleted-parent"); got != "develop" {
+		t.Errorf("ResolveBaseBranch(deleted-parent) = %q, want develop", got)
+	}
+	if got := ResolveBaseRef(dir, "deleted-parent"); got != "origin/develop" {
+		t.Errorf("ResolveBaseRef(deleted-parent) = %q, want origin/develop", got)
+	}
+}
+
+func TestResolveDefaultBranchRejectsTagMatchingDanglingOriginHeadTarget(t *testing.T) {
+	dir := setupRefRepo(t, []string{"main"}, "develop")
+	mustGit(t, dir, "update-ref", "refs/tags/refs/remotes/origin/develop", "HEAD")
+	stubGH(t, "exit 1")
+
+	if got := ResolveDefaultBranch(dir); got != "main" {
+		t.Errorf("ResolveDefaultBranch() = %q, want main for a dangling origin/HEAD", got)
+	}
+}
+
+func TestResolveBaseBranchRejectsTagMatchingRecordedBase(t *testing.T) {
+	dir := setupRefRepo(t, []string{"release"}, "release")
+	mustGit(t, dir, "update-ref", "refs/tags/refs/remotes/origin/parent", "HEAD")
+	stubGH(t, "exit 1")
+
+	if got := ResolveBaseBranch(dir, "parent"); got != "release" {
+		t.Errorf("ResolveBaseBranch(parent) = %q, want release", got)
+	}
+	if got := ResolveBaseRef(dir, "parent"); got != "origin/release" {
+		t.Errorf("ResolveBaseRef(parent) = %q, want origin/release", got)
+	}
+}
+
+func TestResolveDefaultBranchRejectsTagMatchingOriginMain(t *testing.T) {
+	dir := setupRefRepo(t, nil, "")
+	mustGit(t, dir, "update-ref", "refs/tags/refs/remotes/origin/main", "HEAD")
+	stubGH(t, "exit 1")
+
+	if got := ResolveDefaultBranch(dir); got != "master" {
+		t.Errorf("ResolveDefaultBranch() = %q, want master", got)
+	}
+	if got := ResolveBaseRef(dir, ""); got != "" {
+		t.Errorf("ResolveBaseRef() = %q, want empty", got)
+	}
+}
+
+func TestResolveDefaultBranchPreservesTrailingUnicodeWhitespace(t *testing.T) {
+	const branch = "release\u00a0"
+
+	t.Run("git symbolic-ref", func(t *testing.T) {
+		dir := setupRefRepo(t, []string{branch}, branch)
+		stubGH(t, "exit 1")
+		if got := ResolveDefaultBranch(dir); got != branch {
+			t.Errorf("ResolveDefaultBranch() = %q, want %q", got, branch)
+		}
+	})
+
+	t.Run("GitHub default", func(t *testing.T) {
+		dir := setupRefRepo(t, nil, "")
+		stubGH(t, "printf '%s\\r\\n' '"+branch+"'")
+		if got := ResolveDefaultBranch(dir); got != branch {
+			t.Errorf("ResolveDefaultBranch() = %q, want %q", got, branch)
+		}
+	})
+}
+
 func TestResolveBaseRefDoesNotInvokeGH(t *testing.T) {
 	dir := setupRefRepo(t, nil, "")
 	t.Setenv("GH_CALLED_FILE", filepath.Join(dir, "gh-called"))
@@ -286,6 +359,28 @@ func TestMergeBase_ResolvesAgainstRef(t *testing.T) {
 	want := strings.TrimSpace(string(mustGit(t, dir, "rev-parse", "HEAD")))
 	if base != want {
 		t.Errorf("MergeBase(origin/main) = %q, want HEAD %q", base, want)
+	}
+}
+
+func TestMergeBase_PrefersRemoteRefToCollidingTag(t *testing.T) {
+	dir := setupRepo(t)
+	mustGit(t, dir, "update-ref", "refs/remotes/origin/release", "HEAD^")
+	mustGit(t, dir, "update-ref", "refs/tags/origin/release", "HEAD")
+
+	got, err := MergeBase(dir, "origin/release")
+	want := strings.TrimSpace(string(mustGit(t, dir, "rev-parse", "HEAD^")))
+	if err != nil || got != want {
+		t.Errorf("MergeBase(origin/release) = %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestMergeBase_MissingRemoteRefRejectsCollidingTag(t *testing.T) {
+	dir := setupRefRepo(t, nil, "")
+	mustGit(t, dir, "update-ref", "refs/tags/refs/remotes/origin/trunk", "HEAD")
+
+	base, err := MergeBase(dir, "origin/trunk")
+	if base != "" || err == nil || !strings.Contains(err.Error(), "refs/remotes/origin/trunk") {
+		t.Errorf("MergeBase(origin/trunk) = %q, %v; want a missing-remote-ref error", base, err)
 	}
 }
 

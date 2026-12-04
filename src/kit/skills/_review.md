@@ -55,10 +55,20 @@ The dispatched worker IS the single review agent: it reads this file, runs the a
 - The diff of all changed files, computed against the merge-base of the branch returned by `fab resolve --base-branch` (see `_cli-fab.md` § fab resolve). The sequencer supplies the change's `{id}`.
 
   ```bash
-  base_branch=$(fab resolve --base-branch "{id}")
-  base=$(git merge-base HEAD "origin/$base_branch")
+  base_branch=$(fab resolve --base-branch "{id}") || exit 1
+  base_ref="refs/remotes/origin/$base_branch"
+  base_oid=$(git show-ref --verify --hash "$base_ref" 2>/dev/null) || {
+    printf 'Base ref %s not found locally. Run git fetch origin, then retry review.\n' "$base_ref" >&2
+    exit 1
+  }
+  base=$(git merge-base HEAD "$base_oid") || {
+    printf 'Cannot compute a merge base with %s.\n' "$base_ref" >&2
+    exit 1
+  }
   git diff "$base"...HEAD
   ```
+
+  If preparing the diff exits non-zero, return `status: failure` with the error from stderr as the reason and no verdict (sequencer handling: `_preamble.md` § Dispatch-Prompt Obligations, obligation 1).
 
 - The list of changed file paths: use the same resolved `<base>` with `git diff --name-only <base>...HEAD`
 - Full tool access (Read, Edit, Write, Bash, per `_preamble.md` § Standard Subagent Context) — the worker MAY read any file in the repo, and MAY modify `plan.md` (marking acceptance checkmarks in the Plan-Conformance Steps below)

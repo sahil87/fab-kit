@@ -96,7 +96,7 @@ Determine:
 - **has_unpushed** — commits ahead of upstream, or no upstream at all
 - **pr_state** — `state` from `gh pr view` (`OPEN`, `CLOSED`, `MERGED`), or `none` when no PR exists. Step 3 branches on this explicitly — a CLOSED or MERGED PR is NOT treated as "the branch already has a PR"
 - **number** / **url** — from `gh pr view` (unset when no PR exists); interpolated by Step 3's MERGED STOP and the "already shipped" output
-- **default_branch** — the repository default used by the Step 2 guard (always non-empty)
+- **default_branch** — the current Git worktree's default branch used by the Step 2 guard (always non-empty)
 - **base_branch** — the PR target used for rebase and PR creation (always non-empty)
 - **issues** — issue IDs from `fab status get-issues` (space-joined), or empty
 
@@ -215,8 +215,8 @@ git fetch origin
 if [ -n "$lease_oid" ] && [ "$(git rev-parse '@{u}')" != "$lease_oid" ]; then
   : # the PR branch moved on the remote since this checkout last fetched → STOP (see step 2)
 fi
-if git rev-parse --verify -q "refs/remotes/origin/$base_branch" >/dev/null; then
-  git rebase "origin/$base_branch"
+if git show-ref --verify --quiet "refs/remotes/origin/$base_branch"; then
+  git rebase "refs/remotes/origin/$base_branch"
 else
   echo "  ⚠ rebase — origin/$base_branch not found after fetch; pushing without rebase"
 fi
@@ -231,7 +231,7 @@ fi
    ```
 
 3. If `refs/remotes/origin/$base_branch` does not resolve → print the one-line warning above and continue to 3b without rebasing.
-4. Otherwise `git rebase "origin/$base_branch"` to rebase onto the PR target from Step 1.
+4. Otherwise `git rebase "refs/remotes/origin/$base_branch"` to rebase onto the PR target from Step 1.
 5. **On conflict**, classify each conflicting file:
    - **Generated `docs/memory/**/index.md` or `log.md`** → the 3a-bis never-hand-merge rule applies: resolve topic files only, re-run `fab docs-index docs/memory`, take its output wholesale, `git add` it, `git rebase --continue`.
    - **Any other file whose resolution is clear from this change's own intent** (the plan and the diff you just shipped) → resolve it, `git add`, `git rebase --continue`.

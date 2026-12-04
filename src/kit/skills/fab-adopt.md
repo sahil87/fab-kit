@@ -65,8 +65,15 @@ gh pr view --json number,state,url,baseRefName 2>/dev/null || echo "NO_PR"
    base_branch="$default_branch"
    [ "{pr_state}" = "OPEN" ] && base_branch=$(gh pr view --json baseRefName -q .baseRefName 2>/dev/null)
    [ -n "$base_branch" ] || base_branch="$default_branch"
-   git rev-parse --verify -q "refs/remotes/origin/$base_branch" >/dev/null || base_branch="$default_branch"
-   base=$(git merge-base HEAD "origin/$base_branch")
+   git show-ref --verify --quiet "refs/remotes/origin/$base_branch" || base_branch="$default_branch"
+   base_oid=$(git show-ref --verify --hash "refs/remotes/origin/$base_branch" 2>/dev/null) || {
+     printf 'Base branch origin/%s not found locally — run git fetch origin, then re-run /fab-adopt.\n' "$base_branch" >&2
+     exit 1
+   }
+   base=$(git merge-base HEAD "$base_oid") || {
+     printf 'Cannot compute a merge base with refs/remotes/origin/%s.\n' "$base_branch" >&2
+     exit 1
+   }
    git diff "$base"...HEAD            # the adopted diff
    git diff --name-only "$base"...HEAD # the changed file list
    ```
@@ -103,7 +110,7 @@ Run the Dispatch Contract for `review` per `_preamble.md` § CLI-Adapter Dispatc
 
 The adopt-specific delta is **`mode: diff-only`** (`_review.md`): omit plan-conformance steps and the all-tasks-checked precondition. The single review worker reads `git diff {base}...HEAD` directly; no file-set prompt is needed.
 
-**Verdict** (owned here):
+**Verdict** (owned here; a result with `status: failure` is not a verdict — `_preamble.md` § Dispatch-Prompt Obligations, obligation 1):
 - **Pass** (no must-fix, including zero findings — a `diff-only` review with no available external reviewer passes best-effort): `fab status finish {name} review {driver}`.
 - **Fail**: auto-rework per `_pipeline.md` § Auto-Rework Loop budget when run autonomously; when run interactively, **hand the findings back** to the user rather than auto-editing a hand-authored branch (the default for adopted code is hand-back — see Key Properties). On exhaustion, stop per the bracket's exhaustion rule.
 
@@ -171,6 +178,7 @@ Next: /git-pr-review
 | On default branch | STOP: "Cannot adopt from the default branch ({default_branch})." |
 | PR already MERGED | STOP: scenario-A out-of-scope message (Step 0.2) |
 | Branch already maps to a fab change | STOP: point at /fab-continue (already in the pipeline) |
+| Selected base ref missing locally | STOP: "Base branch origin/{base_branch} not found locally — run git fetch origin, then re-run /fab-adopt." |
 | Empty diff against default branch | STOP: "No diff against {default_branch} — nothing to adopt." |
 | `fab change new` failure | Surface stderr and STOP |
 | Review fails (autonomous) | Auto-rework per `_pipeline.md` budget; on exhaustion stop with the per-cycle summary |

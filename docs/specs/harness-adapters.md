@@ -458,7 +458,9 @@ its prompt reads `done`, not `running`. A liveness-first rule would never termin
 consuming a pane dispatch therefore handles three states and never waits for the other two; nothing else
 about the observation contract changes (the blocking `fab dispatch wait` below, `done` ⇒ read the result
 file, a review `verdict: fail` inside a `done` result is still a review outcome rather than a dispatch
-failure).
+failure). A review result with `status: failure`, read from a dispatch that reported `done`, carries no verdict: the review
+could not run, so the sequencer surfaces its `reason` and stops with review left `active`, running no
+transition and counting no rework cycle (`_preamble.md` § Dispatch-Prompt Obligations owns the rule).
 
 ### Observation is a blocking wait, not a poll loop
 

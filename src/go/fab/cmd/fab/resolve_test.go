@@ -64,8 +64,8 @@ func TestResolveBranchFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A nested Git repository would supply different refs if the command
-	// ran Git in the caller's directory instead of the fab project root.
+	// The base branch belongs to the outer Fab project. The nested Git
+	// worktree has no remote refs and supplies the default-branch fallback.
 	nested := filepath.Join(repo, "nested")
 	if err := os.Mkdir(nested, 0o755); err != nil {
 		t.Fatal(err)
@@ -80,12 +80,46 @@ func TestResolveBranchFlags(t *testing.T) {
 	}{
 		{[]string{"--base-branch", "ab12"}, "stack/parent\n"},
 		{[]string{"--base-branch"}, "stack/parent\n"},
-		{[]string{"--default-branch"}, "develop\n"},
+		{[]string{"--default-branch"}, "master\n"},
 	} {
 		out, err := runResolveCmd(t, tc.args...)
 		if err != nil || out != tc.want {
 			t.Errorf("resolve %v: output %q, error %v; want %q", tc.args, out, err, tc.want)
 		}
+	}
+}
+
+func TestResolveBaseBranchReportsWriteFailure(t *testing.T) {
+	resolveTestRepoWith(t, resolveTestFolder)
+	stubResolveGH(t, "echo main")
+
+	var errOut bytes.Buffer
+	code := run([]string{"resolve", "--base-branch", "ab12"}, errWriter{}, &errOut)
+	if code != 1 || !strings.Contains(errOut.String(), "write failed") {
+		t.Errorf("resolve --base-branch with failing stdout: exit %d, stderr %q; want a write error",
+			code, errOut.String())
+	}
+}
+
+func TestResolveDefaultBranchIgnoresAncestorFabDirectory(t *testing.T) {
+	for _, projectName := range []string{"project", "project "} {
+		t.Run(projectName, func(t *testing.T) {
+			workspace := t.TempDir()
+			mustMkdir(t, filepath.Join(workspace, "fab"))
+			project := filepath.Join(workspace, projectName)
+			mustMkdir(t, project)
+			gitRun(t, project, "init")
+			gitRun(t, project, "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Initial commit")
+			gitRun(t, project, "update-ref", "refs/remotes/origin/release", "HEAD")
+			gitRun(t, project, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release")
+			stubResolveGH(t, "exit 1")
+			chdirTestEnv(t, project, nil)
+
+			out, err := runResolveCmd(t, "--default-branch")
+			if err != nil || out != "release\n" {
+				t.Errorf("resolve --default-branch: output %q, error %v; want release", out, err)
+			}
+		})
 	}
 }
 
@@ -95,12 +129,24 @@ func TestResolveDefaultBranchWithoutFabProject(t *testing.T) {
 	if err := os.Mkdir(nested, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	stubResolveGH(t, "[ -d .git ] || exit 1\necho trunk")
+	stubResolveGH(t, "[ -d ../.git ] || exit 1\necho trunk")
 	chdirTestEnv(t, nested, nil)
 
 	out, err := runResolveCmd(t, "--default-branch")
 	if err != nil || out != "trunk\n" {
 		t.Errorf("resolve --default-branch: output %q, error %v; want trunk", out, err)
+	}
+}
+
+func TestResolveDefaultBranchRequiresWorktree(t *testing.T) {
+	stubResolveGH(t, "exit 1")
+	chdirTestEnv(t, t.TempDir(), nil)
+
+	var out, errOut bytes.Buffer
+	code := run([]string{"resolve", "--default-branch"}, &out, &errOut)
+	if code != 1 || out.Len() != 0 || !strings.Contains(errOut.String(), "Git worktree") {
+		t.Errorf("resolve --default-branch: exit %d, stdout %q, stderr %q; want a worktree error",
+			code, out.String(), errOut.String())
 	}
 }
 

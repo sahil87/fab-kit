@@ -12,15 +12,29 @@
 (no `origin/` prefix) followed by a newline, and exit 0. It MUST resolve the name through the
 default-branch chain, first match wins, and the result MUST always be non-empty:
 
-1. the target of `refs/remotes/origin/HEAD` with `origin/` stripped, accepted only when
-   `refs/remotes/origin/<target>` itself resolves;
+1. the target of `refs/remotes/origin/HEAD`, read as a **full ref name**
+   (`git symbolic-ref refs/remotes/origin/HEAD`, no `--short`), accepted only when that full ref
+   itself resolves, and reduced to a branch name by stripping `refs/remotes/origin/` — a tag or
+   branch whose name collides with the shortened form (`origin/develop`) MUST NOT make the rung
+   skip a valid target;
 2. the output of `gh repo view --json defaultBranchRef -q .defaultBranchRef.name`, accepted when
    `gh` exits 0 with non-empty output; any `gh` failure falls through silently; the answer is not
    ref-verified;
 3. `main` when `refs/remotes/origin/main` resolves, else the literal `master`.
 
-git and `gh` MUST run pinned to the repo root (`filepath.Dir(fabRoot)`). The command MUST NOT run
-any mutating git operation.
+`--default-branch` MUST run git and `gh` in the **current Git worktree** (resolved from the process
+cwd), independent of any `fab/` root: an unrelated `fab/` directory above a standalone checkout
+MUST NOT redirect the query to another directory. (`--base-branch` stays pinned to the project
+root of the resolved change — see R2.) The command MUST NOT run any mutating git operation.
+<!-- rework cycle 1: revised — was "pinned to filepath.Dir(fabRoot)" for both modes -->
+
+- **GIVEN** sibling directories `workspace/fab/` and `workspace/project/.git`, with `project`'s `origin/HEAD` → `origin/release`, and `gh` unavailable
+- **WHEN** `fab resolve --default-branch` runs with cwd `workspace/project`
+- **THEN** stdout is `release\n`
+
+- **GIVEN** a repo whose `origin/HEAD` → `refs/remotes/origin/develop` and a tag named `origin/develop`
+- **WHEN** `fab resolve --default-branch` runs
+- **THEN** stdout is `develop\n`
 
 - **GIVEN** a repo whose `origin/HEAD` points at `origin/develop` and that ref exists
 - **WHEN** `fab resolve --default-branch` runs
@@ -39,6 +53,7 @@ any mutating git operation.
 do (bare = the active change), read `base_branch` from that change's `.status.yaml`, and print the
 recorded value as a plain branch name when `refs/remotes/origin/<recorded>` resolves. When the
 recorded value is empty or its ref does not resolve, it MUST print the R1 chain's result instead.
+git and `gh` run pinned to the project root of the resolved change (`filepath.Dir(fabRoot)`).
 
 - **GIVEN** a change whose `.status.yaml` records `base_branch: parent` and `origin/parent` exists
 - **WHEN** `fab resolve --base-branch <change>` runs
@@ -71,6 +86,77 @@ neither flag. The command's `Example:` block SHOULD show both forms.
 - **GIVEN** any repo
 - **WHEN** `fab resolve --default-branch ab12` or `fab resolve --default-branch --or-none` runs
 - **THEN** the command fails as a usage error and prints no branch name
+
+#### R8: Ref checks are exact, names are returned verbatim, and local git operations use the full remote ref
+<!-- rework cycle 2: added -->
+Every existence check in the chain (the recorded-base rung, the `origin/HEAD` target, the
+`origin/main` rung) MUST verify the exact ref `refs/remotes/origin/<name>` (`git show-ref --verify`),
+never a revision lookup that can fall back to a same-named tag. Names read from git or `gh` MUST
+have only the trailing line ending removed — no other trimming — so the printed name identifies
+the selected branch exactly. `--default-branch` MUST run git in the process cwd without passing
+through a path that is whitespace-trimmed.
+
+Consumers that feed the resolved name to a **local** git operation MUST use the fully-qualified
+remote-tracking ref (`refs/remotes/origin/$base_branch`), because the shorthand `origin/<name>`
+resolves a same-named tag first: the merge-base in `_review.md` and `fab-adopt.md` Step 0 item 4,
+the rebase in `git-pr.md` Step 3a-ter, and `impact.MergeBase` when handed an `origin/<name>` ref.
+The plain name stays the value for `gh pr create --base` and `fab status set-base-branch`, and
+`ResolveBaseRef` keeps returning `origin/<name>`.
+
+<!-- rework cycle 3: added -->
+A diff base MUST be pinned to a verified commit before it is used: `_review.md`, `fab-adopt.md`
+Step 0 item 4 and `impact.MergeBase` resolve the selected remote-tracking ref to its OID with an
+exact lookup (`git show-ref --verify --hash refs/remotes/origin/<name>`) and compute the
+merge-base from that OID. When the ref does not exist locally (e.g. `gh` named a default branch
+that was never fetched) or the merge-base fails, the consumer MUST stop with an error instead of
+continuing to a `git diff` with an empty base — an empty diff must never be mistaken for "no
+changes".
+
+- **GIVEN** `gh` answers `trunk`, `refs/remotes/origin/trunk` is absent, and a tag named `refs/remotes/origin/trunk` exists at HEAD
+- **WHEN** the `_review.md` or `fab-adopt.md` diff-base snippet runs
+- **THEN** it stops with an error naming the missing ref and runs no `git diff`
+
+- **GIVEN** the same refs
+- **WHEN** `impact.MergeBase(dir, "origin/trunk")` runs
+- **THEN** it returns an error
+
+- **GIVEN** a vanished recorded base `parent`, a tag named `refs/remotes/origin/parent`, and `origin/HEAD` → `origin/release`
+- **WHEN** `fab resolve --base-branch <change>` runs
+- **THEN** stdout is `release\n`
+
+- **GIVEN** no `origin/main`, a failing `gh`, and a tag named `refs/remotes/origin/main`
+- **WHEN** `fab resolve --default-branch` runs
+- **THEN** stdout is `master\n`
+
+- **GIVEN** a checkout whose directory name ends in a space, with `origin/HEAD` → `origin/release`
+- **WHEN** `fab resolve --default-branch` runs there
+- **THEN** stdout is `release\n`
+
+- **GIVEN** `origin/HEAD` targeting a branch whose name ends in U+00A0
+- **WHEN** `fab resolve --default-branch` runs
+- **THEN** the printed name keeps the trailing U+00A0
+
+- **GIVEN** a tag `origin/release` at HEAD and `refs/remotes/origin/release` one commit behind
+- **WHEN** `impact.MergeBase(dir, "origin/release")` runs
+- **THEN** it returns the remote-tracking ref's commit, not HEAD
+
+#### R9: A review that could not run is not a verdict
+<!-- post-exhaustion rework, user-directed: added -->
+A review result with `status: failure` (the worker could not run the review, e.g. R8's diff-base
+stop) carries no verdict. Every sequencer that reads a review result (`_pipeline.md` Step 2 and
+its re-reviews, `fab-continue.md`'s review row, `fab-adopt.md` Step 3) MUST check `status` before
+`verdict`: on `failure` it surfaces the result's `reason` and stops with review left `active` for
+retry — no `fail`, `reset` or `finish`, and no rework cycle consumed. The rule MUST have one
+owner in deployed content (`_preamble.md` § Dispatch-Prompt Obligations, which owns the result
+contract); the sequencers point at it.
+
+- **GIVEN** a review worker that cannot prepare its diff because the base ref is not fetched
+- **WHEN** it writes `review-result.yaml` with `status: failure` and a `reason`
+- **THEN** the sequencer surfaces the reason and stops with `progress.review` still `active`, having run no `fail`/`reset` and counted no rework cycle
+
+- **GIVEN** `fab-adopt.md`'s "Pass on zero findings" rule
+- **WHEN** the review result has `status: failure`
+- **THEN** the pass branch is not taken
 
 ### Go: internal/impact
 
@@ -197,6 +283,33 @@ chain or the affected skills' tool lists) MUST be swept to match.
 
 - [x] T013 Run `go build ./...`, `go vet ./...` and `go test ./internal/impact/... ./cmd/fab/...` in `src/go/fab` (widen to `go test ./...` across `src/go/fab` and `src/go/fab-kit` since deployed-content guard tests live there); check the CLI surface against `shll standards principles`, `help-dump` and `skill`; confirm `git grep -n defaultBranchRef -- src/kit/skills` hits only `_cli-fab.md` and that no file under `.claude/skills/` or `.agents/skills/` was edited <!-- R5 R6 R7 -->
 
+### Phase 5: Rework (review cycle 1)
+
+- [x] T014 `src/go/fab/internal/impact/impact.go`: in the shared `origin/HEAD` rung, read the full symbolic target (`git symbolic-ref refs/remotes/origin/HEAD`, no `--short`), verify that full ref, and derive `origin/<branch>` / `<branch>` by stripping the `refs/remotes/` / `refs/remotes/origin/` prefix; reject a target outside `refs/remotes/origin/`. Keep `ResolveBaseRef`'s contract (returns `origin/<x>` or `""`, no `gh`). Add a collision test to `impact_test.go` (tag named `origin/develop` + `origin/HEAD` → `origin/develop`) for `ResolveDefaultBranch`, `ResolveBaseBranch` with a vanished recorded base, and `ResolveBaseRef` <!-- R1 R2 R4 -->
+- [x] T015 `src/go/fab/cmd/fab/resolve.go` `resolveDefaultBranchOutput`: resolve the repo dir from the current Git worktree (process cwd) unconditionally — never from `resolve.FabRoot()` — so an unrelated ancestor `fab/` cannot redirect the query; `--base-branch` keeps `filepath.Dir(fabRoot)`. Add a regression test to `resolve_test.go` for the sibling layout (`workspace/fab/` beside `workspace/project/.git`, cwd in `project`, `origin/HEAD` → `origin/release`, `gh` stubbed to fail → prints `release`). Update the `--default-branch` wording in `src/kit/skills/_cli-fab.md` § fab resolve (and `skill.md` / `docs/site/skill.md` if they state where it runs) to say it answers for the current Git worktree <!-- R1 R7 -->
+- [x] T016 `docs/specs/templates.md` (~line 76): the raw-field example omits the required argument — write it as `fab status get-base-branch <change> [--json]` <!-- R7 -->
+- [x] T017 Re-run `go build ./...`, `go vet ./...` and `go test ./...` in `src/go/fab` (and `src/go/fab-kit` if any `src/kit/**` file changed); confirm `cmp src/go/fab/cmd/fab/skill.md docs/site/skill.md` <!-- R5 -->
+
+### Phase 6: Rework (review cycle 2)
+
+- [x] T018 `src/go/fab/internal/impact/impact.go`: make `refExists` an exact check (`git show-ref --verify --quiet <full-ref>`) so the recorded-base and `origin/main`/`origin/master` rungs cannot match a tag; replace `strings.TrimSpace` on names read from git (`symbolic-ref`) and `gh` with removal of the trailing line ending only; in `MergeBase`, qualify an `origin/<name>` base ref to `refs/remotes/origin/<name>` before calling git (keep `ResolveBaseRef`'s return value and the existing error wording). Tests in `impact_test.go`: tag `refs/remotes/origin/parent` with vanished recorded base; tag `refs/remotes/origin/main` with no `origin/main`; `origin/HEAD` target and `gh` answer ending in U+00A0; `MergeBase` with tag `origin/release` and the remote ref on a different commit; the existing `ResolveBaseRef` table still passes <!-- R8 R4 -->
+- [x] T019 `src/go/fab/cmd/fab/resolve.go` `resolveDefaultBranchOutput`: drop the `pane.GitWorktreeRoot` lookup (it whitespace-trims the path) and run the chain in the process cwd (`impact.ResolveDefaultBranch("")`), keeping a clear error when cwd is not inside a Git worktree; remove the now-unused `pane` import if nothing else needs it. Add a `resolve_test.go` case for a checkout directory whose name ends in a space; keep the sibling-`fab/` regression passing <!-- R8 R1 -->
+- [x] T020 Skills: use the fully-qualified ref for local git operations — `src/kit/skills/_review.md` (`git merge-base HEAD "refs/remotes/origin/$base_branch"`), `src/kit/skills/fab-adopt.md` Step 0 item 4 (same merge-base line), `src/kit/skills/git-pr.md` Step 3a-ter (`git rebase "refs/remotes/origin/$base_branch"` in the code block and step 4's prose). Leave user-facing messages (`origin/{base_branch}`), `gh pr create --base "$base_branch"` and step numbers unchanged. Add one sentence to `src/kit/skills/_cli-fab.md` § fab resolve telling consumers to qualify the printed name as `refs/remotes/origin/<name>` for local git operations; sweep `docs/specs/skills.md` if it quotes any of the changed lines <!-- R8 -->
+- [x] T021 Re-run `go build ./...`, `go vet ./...`, `go test ./...` in `src/go/fab` and `go test ./...` in `src/go/fab-kit`; confirm `cmp src/go/fab/cmd/fab/skill.md docs/site/skill.md` <!-- R5 -->
+
+### Phase 7: Rework (review cycle 3)
+
+- [x] T022 `src/kit/skills/_review.md` (Review Agent Dispatch snippet) and `src/kit/skills/fab-adopt.md` (Step 0 item 4 snippet): resolve the selected ref to an OID with `git show-ref --verify --hash "refs/remotes/origin/$base_branch"`, stop on failure (review: return a failed result naming the missing ref and suggesting `git fetch origin`; adopt: STOP `Base branch origin/{base_branch} not found locally — run git fetch origin, then re-run /fab-adopt.` and add the matching Error Handling row), compute `base=$(git merge-base HEAD "$base_oid")` and stop if it fails, and only then run the `git diff` lines. Keep fab-adopt's fail-open to `default_branch` for a vanished PR base; the new stop applies only when the final selected ref is absent. Sweep `docs/specs/skills.md` if it quotes the changed lines <!-- R8 -->
+- [x] T023 `src/go/fab/internal/impact/impact.go` `MergeBase`: for an `origin/<name>` base ref, resolve the exact ref to an OID (`show-ref --verify --hash`) and return an error when it is missing, then compute the merge-base from the OID — no revision-lookup fallback. Tests in `impact_test.go`: tag named `refs/remotes/origin/trunk` with the remote-tracking ref absent → error; existing `MergeBase` tests still pass <!-- R8 -->
+- [x] T024 `src/go/fab/cmd/fab/resolve.go`: return the `fmt.Fprintln` error on the `--base-branch` output path (as `--default-branch` already does), with a test using a failing writer <!-- R2 -->
+- [x] T025 Re-run `go build ./...`, `go vet ./...`, `go test ./...` in `src/go/fab` and `go test ./...` in `src/go/fab-kit` <!-- R5 -->
+
+### Phase 8: Rework (post-exhaustion, user-directed)
+
+- [x] T026 `src/kit/skills/_preamble.md` § Dispatch-Prompt Obligations (obligation 1, the `status` vs `verdict` paragraph): state the rule — a review result with `status: failure` carries no verdict; sequencers check `status` first, surface `reason`, stop with review `active`, run no `fail`/`reset`/`finish`, count no rework cycle <!-- R9 -->
+- [x] T027 Point the review callers at it: `src/kit/skills/_pipeline.md` Step 2 (covering every re-review), `src/kit/skills/fab-continue.md` review row, `src/kit/skills/fab-adopt.md` Step 3 Verdict, and the `status: failure` return in `src/kit/skills/_review.md` <!-- R9 -->
+- [x] T028 Run `go test ./...` in `src/go/fab-kit` (deployed-content guard tests) after the skill edits <!-- R9 -->
+
 ## Execution Order
 
 - T001 blocks T002 and T003; T003 blocks T004
@@ -207,8 +320,8 @@ chain or the affected skills' tool lists) MUST be swept to match.
 
 ### Functional Completeness
 
-- [x] A-001 R1: `fab resolve --default-branch` (source-built binary) prints a plain, non-empty branch name resolved through the three-rung chain and exits 0
-- [x] A-002 R2: `fab resolve --base-branch [<change>]` prints the recorded base when its `origin/` ref resolves and the chain result otherwise
+- [x] A-001 R1. The source-built CLI preserved trailing U+00A0 in both the Git and gh branch names from a checkout whose path ends in a space. A dangling remote HEAD selected gh. With gh unavailable, the CLI returned `main` while its exact remote ref existed and `master` when only a same-named tag remained.
+- [x] A-002 R2. Both the active lookup and the explicit change ID returned `stack/parent`. Removing its remote ref made both select the worktree default despite a tag named `refs/remotes/origin/stack/parent`. Removing the status field also selected the default.
 - [x] A-003 R3: both flags are in the mutually-exclusive output-mode group; `--default-branch` rejects `<change>` and `--or-none` as usage errors; `fab change resolve` has neither flag; `Example:` shows both forms
 - [x] A-004 R4: `impact` exports the two branch-name resolvers; the recorded-base and `origin/HEAD` rungs exist once and are shared with `ResolveBaseRef`
 - [x] A-005 R6: all six probe sites call the command with the replacements in the R6 table
@@ -217,7 +330,7 @@ chain or the affected skills' tool lists) MUST be swept to match.
 ### Behavioral Correctness
 
 - [x] A-007 R4: `ResolveBaseRef` behaves exactly as before (existing table test unmodified and passing; no `gh` invocation; `""` when nothing resolves)
-- [x] A-008 R6: the always-write / write-if-absent split, `git-pr.md` Step 2's literal `main`/`master` safety net, and `fab-adopt.md` Step 0 item 4 are unchanged in meaning
+- [x] A-008 R6/R8. The branch-creation skills preserve the base-write rules, and the ship guard covers literal `main` and `master`. Both review and adoption stopped before running a diff when the remote ref was missing or a shallow checkout hid the merge-base. Once the remote ref resolved, both used its commit despite a colliding tag at HEAD.
 
 ### Removal Verification
 
@@ -244,6 +357,10 @@ chain or the affected skills' tool lists) MUST be swept to match.
 - [x] A-020 No fab-kit-only citations: no `src/go/*`, `docs/memory/*`, `docs/specs/*` or `docs/site/*` path cited from `src/kit/**`
 - [x] A-021 Sibling sweep: `fab-new.md` ↔ `git-branch.md` twins and the aggregate specs are consistent with each other
 
+### Sequencer handling
+
+- [x] A-022 R9. Traced initial review, re-review, manual continuation and adoption to obligation 1 in `_preamble.md`. A returned `status: failure` surfaces the reason and leaves review active for retry before any verdict handling or rework accounting. The worker's diff-preparation error path points to the same obligation.
+
 ## Notes
 
 - Check items as you review: `- [x]`
@@ -251,6 +368,10 @@ chain or the affected skills' tool lists) MUST be swept to match.
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
 - This repo's `fab` is pinned to 2.32.2 (`fab/.fab-version`); verify new flags with a source build (`go build -o <scratch>/fab ./cmd/fab` in `src/go/fab`), not plain `fab`.
 - For the PR body: `git-pr.md` frontmatter still lacks `Bash(fab:*)` (plan step C1 item 19).
+
+## Deletion Candidates
+
+- None. The six shell probes have been removed. Branch creation uses the raw field to preserve a previously recorded base, and PR metadata and stage metrics use the local-only resolver.
 
 ## Assumptions
 

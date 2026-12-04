@@ -4,10 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/impact"
-	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/resolve"
 	sf "github.com/sahil87/fab-kit/src/go/fab/internal/statusfile"
 	"github.com/spf13/cobra"
@@ -41,7 +41,7 @@ func resolveCmd() *cobra.Command {
   # Base branch of a change, as a plain branch name
   fab resolve --base-branch b91h
 
-  # Default branch of the repository, independent of any change
+  # Default branch of the current Git worktree
   fab resolve --default-branch
 
   # probe form: absence is data — prints "(none)", exit 0
@@ -71,7 +71,7 @@ func resolveCmd() *cobra.Command {
 	cmd.Flags().Bool("status", false, "Output .status.yaml path")
 	cmd.Flags().Bool("pane", false, "Output tmux pane ID")
 	cmd.Flags().Bool("base-branch", false, "Output the change's base branch name")
-	cmd.Flags().Bool("default-branch", false, "Output the repository's default branch name (takes no change argument)")
+	cmd.Flags().Bool("default-branch", false, "Output the current Git worktree's default branch name (takes no change argument)")
 	cmd.Flags().StringP("server", "L", "", "Target tmux socket label for --pane (passed as 'tmux -L <name>'). Defaults to $TMUX / tmux default socket.")
 	cmd.Flags().Bool("or-none", false, "Print \"(none)\" and exit 0 when no change resolves (not-found always; ambiguous only without <change>); real errors still fail")
 	cmd.MarkFlagsMutuallyExclusive("id", "folder", "dir", "status", "pane", "base-branch", "default-branch")
@@ -153,25 +153,18 @@ func runResolve(cmd *cobra.Command, changeArg, outputMode, server string, orNone
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(w, impact.ResolveBaseBranch(filepath.Dir(fabRoot), status.BaseBranch))
+		_, err = fmt.Fprintln(w, impact.ResolveBaseBranch(filepath.Dir(fabRoot), status.BaseBranch))
+		return err
 	}
 	return nil
 }
 
 func resolveDefaultBranchOutput(cmd *cobra.Command) error {
-	fabRoot, err := resolve.FabRoot()
-	repoDir := filepath.Dir(fabRoot)
-	if errors.Is(err, resolve.ErrNoFabRoot) {
-		// Standalone Git operations can query the default in a project without fab.
-		repoDir, err = pane.GitWorktreeRoot(".")
-		if err != nil {
-			return fmt.Errorf("locate Git worktree for --default-branch: %w", err)
-		}
+	out, err := exec.Command("git", "rev-parse", "--is-inside-work-tree").Output()
+	if err != nil || string(out) != "true\n" {
+		return fmt.Errorf("--default-branch requires running inside a Git worktree")
 	}
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintln(cmd.OutOrStdout(), impact.ResolveDefaultBranch(repoDir))
+	_, err = fmt.Fprintln(cmd.OutOrStdout(), impact.ResolveDefaultBranch(""))
 	return err
 }
 
