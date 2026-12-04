@@ -19,17 +19,14 @@ helpers: [_srad]
 - Detector Configuration
 - Behavior
 - Memory Home
-- Key Properties
 
 ## Purpose
 
 `/code-dedupe` finds code that should have been a shared utility and wasn't. It sweeps a scoped area for duplicate and near-duplicate functions, groups them into **clusters**, decomposes each cluster into a shared core plus opt-in variation layers, proposes a canonical home, and presents a ranked, evidence-backed consolidation report.
 
-The report is the skill's **terminal output and entire effect**. The skill is fully read-only: it modifies no files, refactors nothing, creates no changes, and creates no git state. It does **not** draft intakes or decide how a cluster gets consolidated (micro change vs `/fab-new` vs ignore) — that routing is the user's per-cluster choice. Each cluster MAY carry an informational suggested-next-action line (e.g. a ready-to-paste `/fab-new consolidate {shared behavior} into {canonical home}`), which the skill never executes.
+The report is the skill's **terminal output and entire effect**. The skill is fully read-only: it modifies no files, refactors nothing, creates no changes, advances no stage, and leaves Git and `.fab-status.yaml` untouched. The same scope and code yield the same clusters. It does **not** draft intakes or decide how a cluster gets consolidated (micro change vs `/fab-new` vs ignore) — that routing is the user's per-cluster choice. Each cluster MAY carry an informational suggested-next-action line (e.g. a ready-to-paste `/fab-new consolidate {shared behavior} into {canonical home}`), which the skill never executes.
 
 Hard boundary: **content duplication only**. Where files live and what they are called — placement, naming, folder shape — is `/code-reorg`'s scope; structural smells encountered here are reported as pointers to `/code-reorg`, never analyzed.
-
-"Do nothing" is a first-class outcome: a clean scope yields a plain `no consolidation candidates in {scope}` close. That is a success, not a failure.
 
 **Language-agnostic by construction.** Detectors are configured commands, probed at run time and skipped silently when absent. A repo with no detectors installed still works — the agent sweeps unaided, just with a smaller seed.
 
@@ -89,13 +86,13 @@ Placeholders substituted before execution:
 
 **Quote both before substituting.** Substitute shell-quoted values — single-quote each path (`'…'`, with an embedded `'` written `'\''`) — so a path containing a space, `$`, `;`, or any other metacharacter reaches the detector as one intact argument instead of splitting the command or executing part of it. The values come from scope resolution and project config, not a trusted allowlist, so quoting is required, not defensive.
 
-**Probe before running, fail silent.** For each configured detector, check the binary with `command -v <bin> >/dev/null 2>&1` before invoking it. Missing → skip it silently and continue. This mirrors the fail-silent `rk` detection rule in `_preamble.md`. Report which detectors ran in the sweep report (§ Step 4) so a skipped one is visible as information, not as failure.
+**Probe before running, fail silent.** For each configured detector, check the binary with `command -v <bin> >/dev/null 2>&1` before invoking it. Missing → skip it silently and continue. Report which detectors ran in the sweep report (§ Step 4) so a skipped one is visible as information, not as failure.
 
 **A detector that runs but exits non-zero is not a STOP.** Duplication tools routinely exit non-zero to signal "threshold exceeded" — that is a finding, not an error. Parse whatever output exists, note the exit code in the report, and continue. This is an explicit per-skill exception to `_preamble.md` § Common fab Commands' failure rule, which governs `fab` commands, not third-party tools.
 
 ### Suggested per-language detectors
 
-Not defaults — add to project config where the repo warrants it. Verified 2026-07-28.
+Add applicable detectors to project config.
 
 | Language | Detector | Clone type | Notes |
 |---|---|---|---|
@@ -240,20 +237,3 @@ The file SHOULD carry an honest coverage header, because a utilities index that 
 ```markdown
 Coverage: swept `src/go` (test helpers) 2026-07-28 · not yet swept: `src/kit`, `scripts`
 ```
-
----
-
-## Key Properties
-
-| Property | Value |
-|----------|-------|
-| Requires active change? | No |
-| Runs preflight? | No |
-| Read-only? | Yes — modifies no files, creates no changes, advances no stage, creates no git state |
-| Idempotent? | Yes — same scope + same code ⇒ same clusters |
-| Advances stage? | No |
-| Modifies `.fab-status.yaml`? | No |
-| Modifies git state? | No |
-| Refactors code or drafts intakes? | **No** — the report is the terminal output; routing each cluster is the user's choice |
-| Judges placement/naming/structure? | **No** — content duplication only; structure is pointed at `/code-reorg` |
-| Outputs `Next:` line? | No — ends with the report (opt-out per `_preamble.md` § Next Steps Convention) |

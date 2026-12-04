@@ -5,7 +5,7 @@ description: "Condense a skill to its core — remove verbosity and redundancy w
 
 # Internal Skill Optimize
 
-Condense a skill (or all skills) to their core — remove verbosity, redundant examples, and re-explained concepts without losing any critical functionality — and apply two structural health checks (table-of-contents on long files, one-level reference depth).
+Use the content and structural signals below to condense skills while preserving functionality.
 
 ---
 
@@ -20,8 +20,6 @@ Condense a skill (or all skills) to their core — remove verbosity, redundant e
 - Constraints
 
 ## Pass Scoping
-
-The skill runs two kinds of pass with **different scoping rules**. This section is the single statement of which files each pass touches.
 
 | Pass | Targets | `_*.md` partials |
 |------|---------|------------------|
@@ -107,8 +105,8 @@ For each skill file, read it fully and evaluate against these bloat signals.
 
 ### Batch mode (no argument)
 
-1. Read all skill files, sorted by line count descending (biggest bloat first)
-2. **Content** optimization skips files under 80 lines ("Already lean — skipped"). **Structural** checks (TOC > 100 lines; depth) run on **every** file regardless — sub-80-line files included
+1. Read skill files in descending line-count order.
+2. Apply the targets in § Pass Scoping and the under-80-line exception in § Constraints.
 3. For each file, produce the before/after line count, content change summary, TOC action, fallback removals, consumer↔partial duplication findings, pointer findings, and depth findings
 4. After per-file analysis, run the cross-skill comparison (below)
 5. Present a single consolidated summary table to the user:
@@ -139,5 +137,4 @@ Runs in every pass that has two or more content targets (§ Pass Scoping): batch
 - DO NOT change the logical behavior of any skill
 - DO NOT remove error handling or edge case coverage
 - DO NOT merge skills or move content between skills (beyond referencing `_preamble.md`)
-- The reference-depth check is **report-only** — it never restructures or moves content (flattening a deep chain is a separate, content-moving change).
-- If a skill is already under 80 lines, report it as "Already lean — skipped" for **content** optimization — but still run the **structural** checks on it. (The TOC check is a no-op below 100 lines — it adds nothing — while the depth check applies at any length; so a sub-80-line file is only ever flagged for a deep reference chain, never for a missing TOC.)
+- Under 80 lines, report "Already lean — skipped" for content optimization. Still run the structural checks.

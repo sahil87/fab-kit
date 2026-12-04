@@ -1,9 +1,12 @@
 ---
 name: docs-reorg-memory
 description: "Analyze memory files for themes and suggest reorganization. Read-only unless user approves changes. Also the memory rebalancer — diagnoses folder shape and splits/merges/flattens domains, rewriting links, on approval."
+helpers: [_memory-write]
 ---
 
 # /docs-reorg-memory
+
+> Read the `_preamble` skill first (deployed to `.agents/skills/` via `fab sync`). Then follow its instructions before proceeding.
 
 ## Contents
 
@@ -13,17 +16,14 @@ description: "Analyze memory files for themes and suggest reorganization. Read-o
 - Behavior
 - Output
 - Error Handling
-- Key Properties
 
 ---
 
 ## Purpose
 
-Read all memory files across all domains in `docs/memory/`, identify themes (up to 10), diagnose **tree shape** (folder fan-out/depth **and** over-size files), detect **duplicate coverage** (the same topic in 2+ files), triage `_unsorted/` staging, and propose a reorganization plan. Read-only by default — files only moved/rewritten with explicit user approval.
+Rebalance `docs/memory/`: identify themes, diagnose folder and file size, detect duplicate coverage, and triage staging. Propose splits, merges, flattening, and moves. Apply only with explicit user approval, advancing no stage. Balanced, converted trees need no changes.
 
-As the **memory rebalancer**, the skill proposes `split-file` / `merge-file` operations and domain splits, merges, or flattening when the ideal-shape bounds below are exceeded. On approval it performs the moves, rewrites affected **bundle-relative** links, and regenerates indexes via `fab docs-index docs/memory`.
-
-> **FKF-aware moves (`$(fab kit-path)/reference/fkf.md` §7).** Memory↔memory links are **bundle-relative** (`](/{domain}[/{sub}]/{file}.md)`, resolved from `docs/memory/`), so a move updates the path-after-`/` only when the target changes domain/sub-domain. Every move MUST **preserve the moved file's FKF frontmatter** (`type: memory` + `description:`) verbatim — never strip or regenerate it.
+> **FKF-aware moves.** Follow the bundle-relative link convention in `$(fab kit-path)/templates/memory.md`. Rewrite the path after the initial slash when a target changes location. Preserve moved topic files' frontmatter verbatim.
 
 ### Ideal Shape Bounds
 
@@ -42,7 +42,7 @@ Bounds are **soft SHOULD guidance**, not hard gates — a folder at 13 files is 
 
 ### Sub-Domain Addressing (External)
 
-A split creates `docs/memory/{domain}/{sub-domain}/{topic}.md`. Sub-domains are **first-class, externally addressed**: the rest of fab refers to a sub-domain file as `{domain}/{sub-domain}/{file-name}` (the flat `{domain}/{file-name}` form remains valid for un-split domains). `fab docs-index docs/memory` generates a `{domain}/{sub-domain}/index.md` for every sub-domain and references it from the parent domain index, so the selective-load walk is: domain index → sub-domain index → file (see `_preamble` § Memory File Lookup).
+See `_preamble.md` § Memory File Lookup for flat and sub-domain addressing.
 
 ---
 
@@ -57,7 +57,7 @@ If either fails, STOP with appropriate message.
 
 ## Context Loading
 
-Loads `docs/memory/index.md`, all domain (and sub-domain) `index.md` files, and every `.md` file in each domain. Does NOT require `.fab-status.yaml`, config, or constitution.
+Skip the always-load layer under `_preamble.md` § 1. Always Load. Load the memory indexes and topic files in Step 1. No active change, config, or constitution is required.
 
 ---
 
@@ -67,29 +67,13 @@ Loads `docs/memory/index.md`, all domain (and sub-domain) `index.md` files, and 
 
 Read `docs/memory/index.md` and every domain directory (recursing into sub-domain folders). For each memory file: extract `##`/`###` headings, brief section summaries, and approximate line count. For each folder, record its **topic-file count** (excluding `index.md`) and its **depth** in folder levels relative to `docs/memory/` (a domain is depth 1, a sub-domain depth 2). Exclude `_shared/` and `_unsorted/` from shape measurement.
 
-**Loss detection.** Run the check below for navigation that regeneration would lose, including on a first run over a hand-written index.
+**Loss detection and advisories.** Run once, including on first adoption:
 
 ```sh
 fab docs-index docs/memory --check --json
 ```
 
-and read its exit code + JSON loss report (see `_cli-fab-docs.md` § fab docs-index):
-
-- **Exit 0** (clean) / **exit 1** (benign drift): **no destructive losses**. Skip the Loss remediation report (Step 3). For first-run adoption semantics, consult `_cli-fab-docs.md` § fab docs-index.
-- **Exit 2** (destructive loss): the JSON `losses[]` enumerates each loss by `category` — `description` (a hand-managed description that would regenerate to `—`), `tombstone` (a row whose `docs/memory/`-relative link target is absent on disk — the removal-history rows the generator drops; external/absolute links are already excluded by the primitive), and `grouping` (a custom structural heading in the root `index.md` the domains-only regen would flatten). Each loss carries `path` (the index file) and `detail` (the lost text / dropped link target / flattened heading). Map these directly into the findings report (Step 3); tombstone candidates are still **surfaced for explicit user confirmation** before any relocation (Step 5).
-
-The primitive is the single source of truth for what regen would destroy — reorg consumes its classification rather than re-implementing `frontmatter.Field` semantics, tombstone heuristics, or the flatten rule in prose. Record the parsed findings alongside the shape measurements; they feed the findings report in Step 3.
-
-**Sampled advisories.** Follow `_cli-fab-docs.md` § fab docs-index's sampling contract: when the advisory list is sampled, measure file-size candidates during the existing read-all-files pass and list `_unsorted/` directly, as in the advisory fallback below. Loss detection still uses the complete `losses[]` array.
-
-**One call feeds three consumers.** The same `fab docs-index docs/memory --check --json` invocation additionally records the report's **`warnings[]`** array — the advisory machine surface — alongside the `losses[]` findings:
-
-- **`file-size`** findings (a topic file over ~400 lines OR ~15KB, carrying `count` = lines and `bytes`) → the **Shape Report file rows** (split candidates, Step 3).
-- **`unsorted-nonempty`** finding (a non-empty `docs/memory/_unsorted/`) → the **`_unsorted/` staging triage** pass (Step 3/4).
-
-So one call feeds loss detection (`losses[]`), the file-split Shape Report rows (`warnings[]` `file-size`), and the `_unsorted/` triage (`warnings[]` `unsorted-nonempty`). Record all three alongside the shape/theme measurements. The **completion chain to `/docs-distill-memory`** (§ Output) reuses this **same** call's `malformed[]` + `warnings[]` output once more at completion — a fourth reuse, no second `fab docs-index docs/memory` call.
-
-> **Older-binary fallback.** First follow `_cli-fab-docs.md` § fab docs-index’s version-skew fallback; the legacy behavior below applies only if that also lacks the required surface.  If `fab docs-index docs/memory` does not support `--check`'s loss tiers / `--json` (an older binary — `--json` is unknown, the exit code is binary clean/dirty with no tier 2, or the `warnings` key is absent), fall back to the **legacy prose detection** during the read-all-files pass: a topic file with no frontmatter or no `description:` key is a missing-description finding (`frontmatter.Field` semantics); a row in an existing index whose `docs/memory/`-relative link target is absent on disk is a tombstone candidate (relative-target-absent is the primary signal, strikethrough `~~...~~` a non-required corroborating hint, external/absolute links excluded); a `### Apps`/`### Packages`-style heading in the root `index.md` beyond the domains-only table is a custom-grouping finding. **The `warnings[]` consumers also fall back**: file-size split candidates are measured from the read-all-files pass's approximate line counts (Step 1 already records them); `_unsorted/` staging is read by a direct `docs/memory/_unsorted/` folder listing. Then warn the user to upgrade `fab` so detection becomes mechanical.
+Use `_cli-fab-docs.md` § fab docs-index for exit tiers and first-run adoption. On exit 2, record each `losses[]` category (`description`, `tombstone`, `grouping`), source `path`, and `detail` for Step 3. When there is no destructive loss, omit that report. Use `warnings[]`'s `file-size` (`count` = lines, `bytes` = size; over ~400 lines or ~15KB) for Shape Report file rows and `unsorted-nonempty` for staging triage. On sampled advisories, use the full read for file sizes and list `_unsorted/` directly. Losses remain complete. Retain the JSON for § Completion chain → `/docs-distill-memory`.
 
 ### Step 2: Identify Themes (up to 10)
 
@@ -124,14 +108,13 @@ Then emit an explicit **Shape Report** flagging every folder that violates the I
 | runtime/big-but-cohesive.md | 612 | 22KB | ⚠ over size — long but cohesive; no split proposed | leave (report only) |
 ```
 
-A folder is `✓ ok`, `⚠ over width`, `⚠ over depth`, or `⚠ under floor`. The `Depth` column counts folder levels (domain = 1, sub-domain = 2); since the ≤3 bound counts the *topic file's* path segments, `⚠ over depth` fires for any folder deeper than 2 — its files sit at ≥4 segments. Reserved domains (`_shared`, `_unsorted`) are listed as `— exempt`.
+Statuses: `✓ ok`, `⚠ over width`, `⚠ over depth`, `⚠ under floor`, or `— exempt` for reserved domains. Use Step 1's folder-depth measurement and § Ideal Shape Bounds.
 
-**File rows — reactive, not prophylactic.** Apply § `split-file`: only an
-over-size file with at least two genuine topic clusters is a split candidate.
+**File rows.** Evaluate over-size files under § `split-file` (file-granularity split).
 Report a long cohesive file without proposing a split. If every folder and file
 is within bounds, skip to "structure is fine".
 
-**Loss remediation report (only on exit 2).** List the description, tombstone, and grouping losses reported in Step 1 and propose the remediation.
+**Loss remediation report (exit 2).** List losses by category. Show each tombstone’s source index and target for confirmation, especially unstruck rows. Propose the Step 5 remediation.
 
 ```
 ## Loss remediation (fab docs-index --check exit 2)
@@ -146,8 +129,6 @@ Proposed remediation (on approval):
   3. Rebalance + regenerate indexes (fab docs-index docs/memory)
 ```
 
-List the tombstone candidates explicitly (with their source index and link target) so the user can confirm them before relocation — un-struck candidates especially, since they are the easiest to misjudge.
-
 **Duplicate-coverage detection.** Alongside theme identification (Step 2), flag the **same topic covered in 2+ files**. Signals: near-identical filenames or `description:` frontmatter (e.g. `mock-infrastructure.md` vs `msw-mock-infrastructure.md`), the **same filename in two domains** (e.g. `right-panel-sections.md` under two domains), and heavy heading overlap between two files. Emit a `## Duplicate Coverage` table (omit entirely when no duplication is found):
 
 ```
@@ -159,9 +140,9 @@ List the tombstone candidates explicitly (with their source index and link targe
 | Right-panel sections | app-a/right-panel-sections.md, app-b/right-panel-sections.md | same filename, two domains; partial overlap | move-section (partial) |
 ```
 
-Remediation rides the Migration Map: a **`merge-file`** row (move B's unique sections into canonical file A via the `move-section` machinery, rewrite all inbound links to A, delete the emptied B — parallel to `merge-domain` at file granularity, with the Link Impact note + the no-dangling-link guard), or plain **`move-section`** rows for partial overlap. The report **notes the tie to the open single-sourcing seam audit** as a cross-reference (not scope — this pass surfaces cross-file duplication; the audit is a separate effort).
+Remediation rides the Migration Map: a **`merge-file`** row (move B's unique sections into canonical file A via the `move-section` machinery, rewrite all inbound links to A, delete the emptied B — parallel to `merge-domain` at file granularity, with the Link Impact note + the no-dangling-link guard), or plain **`move-section`** rows for partial overlap.
 
-**`_unsorted/` staging triage.** `_unsorted/` keeps its bounds exemption (never split/merged/flattened — Reserved Domains), but gains a **triage listing**: every staged topic file gets a per-file proposal. Signal: the Step 1 `warnings[]` `unsorted-nonempty` finding; fallback: a direct `docs/memory/_unsorted/` folder listing. Emit a `## _unsorted/ Triage` block (omit when `_unsorted/` is empty or absent):
+**`_unsorted/` staging triage.** Use Step 1 to propose an action for every staged topic file. Omit the block if staging is empty or absent.
 
 ```
 ## _unsorted/ Triage — staging should trend to empty
@@ -188,14 +169,14 @@ Per-file proposal is **`move`** to a named domain (the existing `move` kind — 
 |---|------|------|----|------|-----------|
 ```
 
-`Kind` is one of: `move-section` (relocate a `##`/`###` block between files), `split-domain` (fan out an over-width folder into sub-domains), `merge-domain` (fold an under-floor folder into a sibling), `flatten` (reduce depth > 3), `move` (relocate a single file between domains/sub-domains without a split/merge/flatten), `split-file` (fan one multi-topic file into ≥2 topic files in the same domain/sub-domain — file-granularity parallel of `split-domain`), `merge-file` (fold a duplicate-coverage file's unique sections into a canonical sibling and delete the emptied file — file-granularity parallel of `merge-domain`; see the duplicate-coverage detection pass in Step 3).
+`Kind` is one of: `move-section` (relocate a `##`/`###` block between files), `split-domain` (fan out an over-width folder into sub-domains), `merge-domain` (fold an under-floor folder into a sibling), `flatten` (reduce depth > 3), `move` (relocate a single file between domains/sub-domains without a split/merge/flatten), `split-file` (see below), or `merge-file` (fold a duplicate-coverage file's unique sections into a canonical sibling and delete the emptied file, per Step 3).
 
 #### `split-file` (file-granularity split)
 
 A `split-file` row fans one over-size, multi-topic file into **≥2 topic files in the same domain/sub-domain** (parallel to `split-domain` at file granularity), proposed only for a file whose heading clusters show ≥2 genuine topics (Shape Report file rows). Rules:
 
 - **Body content moves verbatim** — each cluster's `##`/`###` blocks move byte-for-byte to their new file. Restyling prose to present-truth remains **`/docs-distill-memory`'s** job, preserving the skills' division of labor (reorg moves structure; distill rewrites prose).
-- **New files carry `type: memory` + a fresh change-id-free `description:`** — the same authoring rule as `split-domain`'s new files (a routing signal, not a provenance record, FKF §3.2).
+- **New files use the template frontmatter** specified in Step 5.
 - **The original path is kept for the dominant topic** when one exists (the largest / titular cluster stays at the original filename), else the emptied original is removed.
 - **New files target ~300 lines** — detection flags at 400 lines / 15KB; authoring aims at ~300 (the existing "keep files under ~300 lines" constraint).
 - **Width chaining** — a split that pushes the folder past the ~12 width bound MAY chain into the existing `split-domain` flow **in the same proposal**.
@@ -212,9 +193,7 @@ For any `split-domain` / `merge-domain` / `flatten` / `move` / `split-file` / `m
 
 A link from a moved file to a sibling that did NOT move needs no rewrite (the §7 payoff — see the FKF-aware-moves blockquote above). If a move-bearing migration breaks zero links, state "Link Impact: none" explicitly so approval is informed.
 
-Constraints: prefer fewer files per domain; preserve existing domain names where possible; keep files under ~300 lines (`split-file` targets ~300 for its new files); respect the Ideal Shape Bounds (split over-width, merge under-floor, flatten over-depth) but only when a genuine cluster justifies it; never **split/merge/flatten** `_shared`/`_unsorted` (they keep their bounds exemption — but `_unsorted/` staged files ARE triaged per-file via the `_unsorted/` triage pass: `move` to a domain, or `delete` with per-file confirmation); say so if the current structure is fine.
-
-> **Index previews are NOT hand-authored here.** Indexes are a generated artifact — `fab docs-index docs/memory` writes them. The proposal shows the *post-migration folder layout*, not a hand-rolled index preview; the actual `index.md` files (domain and sub-domain tiers) are regenerated on apply (Step 5).
+Prefer fewer files and existing domain names. Aim for ~300 lines per file and follow § Ideal Shape Bounds and § Reserved Domains (exempt from bounds). Say when the structure is fine. Show the proposed folder layout; leave index previews to regeneration in Step 5.
 
 ### Step 5: User Confirmation & Apply
 
@@ -222,32 +201,21 @@ Options: **Apply all**, **Cherry-pick** (select specific migrations), **Skip** (
 
 #### Loss remediation (when Step 1 reports exit 2)
 
-When Step 3 listed losses, the proposed remediation runs **only on explicit user approval** (reorg's existing posture). **If the user declines, report the losses and stop without mutating any file** — no `removed-domains.md` written, no backfill dispatched, no `fab docs-index docs/memory` run; the user keeps their hand-curated tree intact. On approval, run the remediation in this **strict order**, *before* the normal rebalance/regenerate of the approved structural migrations below:
+Run remediation only on explicit approval. If declined, report the losses and stop without writing, dispatching backfill, or regenerating. On approval:
 
-1. **Relocate tombstones → `docs/memory/_shared/removed-domains.md`.** reorg authors this **single mechanical file** — the **only** per-file content-authoring action reorg performs, bounded to mechanical row relocation and explicitly NOT per-file description synthesis:
-   - A leading `description:` frontmatter one-liner **free of change-ids** (a routing signal, FKF §3.2 — so the file round-trips through `fab docs-index docs/memory` like any topic file), then an H1, then the **user-confirmed tombstone rows lifted verbatim from the old index** — preserving the change IDs that explain each removal in the **body rows** (a verbatim tombstone row is a citation-carrying record of a removal, not transition narration; the ban is on change-ids in the `description:` frontmatter, not on these body citations).
-   - **Merge-not-duplicate**: if `docs/memory/_shared/removed-domains.md` already exists, merge the new tombstone rows without duplicating any row already present (match on the row's identifying content). A re-run with no new tombstones leaves the file byte-stable (idempotency — a fab-kit design principle).
-2. **Dispatch backfill to `/docs-hydrate-memory`** as a **general-purpose sub-agent** (per `_preamble.md` § Subagent Dispatch (core) — pass the standard subagent context, the 5 project files). The dispatch prompt:
-   - Instructs the sub-agent to run `/docs-hydrate-memory`'s **backfill mode** over the tree, **naming the operation** ("backfill this tree — add `description:` frontmatter to files missing it") — it does **NOT** pass a file manifest; backfill **re-scans `docs/memory/` itself** (the loose, idempotent seam). Synthesis lives there, not in reorg.
-   - **Signals the reorg-dispatched (defer-regen) caller form** so backfill does NOT run `fab docs-index docs/memory` — reorg owns the single regen in step 3.
-3. **Rebalance + regenerate.** After backfill returns, run reorg's existing split/merge/flatten logic for any approved structural migrations (the per-migration apply below — whose item 4 runs `fab docs-index docs/memory`). **The backfill sub-agent ran zero regens** (it was dispatched defer-regen), so reorg owns the regeneration. If there are **no** structural migrations (loss remediation only), run `fab docs-index docs/memory` **once** here directly to pick up the new `description:` frontmatter, the `removed-domains.md` row, and the regenerated indexes. Either way the tree is regenerated exactly once after backfill, never by the sub-agent. (`fab docs-index docs/memory` is byte-stable, so an extra idempotent run is harmless — but the contract is one regen, owned by reorg.)
+1. Relocate confirmed tombstone rows verbatim, including body citations, to `docs/memory/_shared/removed-domains.md`. On creation, write its leading routing `description:` per `$(fab kit-path)/templates/memory.md`, then H1 and the rows. Merge by row identity if the ledger exists. Leave it byte-stable when there are no new rows.
+2. Dispatch `/docs-hydrate-memory` as a general-purpose sub-agent with the standard project context (`_preamble.md` § Subagent Dispatch (core)). Request backfill of the tree with the reorg defer-regen signal. Pass the operation only, without a file manifest.
+3. After backfill, apply any approved structural migrations below and let their normal apply handle regeneration. For loss remediation without migrations, run only apply item 4, once.
 
-> The `description:` frontmatter on `removed-domains.md` (step 1) is authored **before** this regeneration, the same stub-before-index discipline reorg already uses for new sub-domains — so `fab docs-index docs/memory` reads its description and lists `_shared/removed-domains.md` like any topic file. (`_shared/` is width-exempt, so it is never flagged or split.)
+For each approved migration:
 
-After this orchestration completes (or if there were no losses), proceed with the normal per-migration apply for any approved structural migrations:
+1. **Move files or sections.** Use `git mv` semantics when available and preserve moved frontmatter. Follow § `split-file` (file-granularity split) for splits. For `merge-file`, move B's unique sections to A, delete empty B, and retarget all its inbound links to A.
+2. **Rewrite links** from the Link Impact note. Preserve `#anchor` and leave unchanged targets alone. For split links, follow § `split-file` (file-granularity split).
+3. **Prepare frontmatter.** Apply `$(fab kit-path)/templates/memory.md` frontmatter rules to new topic files; copy or synthesize the description from the source. For new domain or sub-domain indexes, follow `_memory-write.md` § Stub before indexing.
+4. **Regenerate indexes and logs.** Follow `_memory-write.md` § Refuse before regeneration and § Regenerate generated files.
+5. **Verify (no-dangling-link guard).** Confirm all headings and bundle-relative link targets survived. Report any dangling `](/…)` link and its file. Do not finalize until the link is rewritten. **Abort escape**: for an absent or ambiguous target, roll back that migration’s moves and link edits, follow item 4, report the rollback, and continue.
 
-On approval, for each approved migration:
-
-1. **Move files / sections, preserving FKF frontmatter.** Execute approved moves using `git mv` semantics when available. A moved file keeps `type: memory` and `description:` byte-for-byte. Apply the canonical § `split-file` rules to file splits; for `merge-file`, move B's unique sections into A and delete the emptied B.
-2. **Rewrite bundle-relative links** broken by the move — every link in the proposal's **Link Impact** note. Edit each link's path-after-`/` to the moved file's new bundle path (`](/{new-domain}[/{sub}]/{file}.md)`), preserving any `#anchor`. A link to a sibling whose bundle path did NOT change needs no edit (§7). The guard below confirms no `](/…)` memory link dangles.
-3. **Author `description:` frontmatter** — the single hand-curated index field. For any new topic file a split creates, add a `description:` frontmatter line (copy or synthesize from the source file's existing description) **alongside `type: memory`** (the FKF constant — stamp it on any genuinely new topic file so it is FKF-conforming; a *moved* file already carries it from step 1). Any `description:` you author **carries no change-ids** — it is a routing signal, not a provenance record (FKF §3.2). For each **new sub-domain**, create a **stub `index.md` BEFORE `fab docs-index docs/memory` runs (step 4)**: the stub is only the `description:` frontmatter block (a one-liner summarizing the cluster), nothing else — the same stub-before-index pattern as `/docs-hydrate-memory` (FKF §5 stub-before-index). Step 4's regeneration fills in the generated body and round-trips the description.
-4. **Regenerate indexes (and logs)**: run `fab docs-index docs/memory`. It rewrites the root, every domain `index.md`, AND every sub-domain `index.md` from folder contents (including the new sub-domain reference rows in the parent), and regenerates each folder's `log.md` (merging any `log.seed.md` seed input beneath the git-projected entries — FKF §6). Generated content is never hand-edited (see the Index-previews blockquote above) — the `description:` frontmatter from step 3 (including the sub-domain stubs) is the only hand-curated part of the generated tables; primary landings additionally carry a hand-managed `manual` block whose rule is owned by `_cli-fab-docs.md` § fab docs-index.
-5. **Verify (no-dangling-link guard).** Confirm no headings were lost AND no broken bundle-relative link remains. **A remaining dangling `](/…)` memory link is a hard block** — do NOT finalize that migration until every broken link is rewritten. Report any dangling link found and the file it is in. **Abort escape**: if a dangling link cannot be rewritten (its target is genuinely gone, or the correct target is ambiguous), abort that migration instead of blocking indefinitely — roll back its moves and link rewrites (restore original paths), re-run `fab docs-index docs/memory`, report the rollback, and continue with the remaining approved migrations.
-
-Apply § `split-file`'s anchored/unanchored link and ambiguity rules. A
-`merge-file` rewrites every inbound link from emptied B to canonical A.
-
-**`_unsorted/` triage apply.** For each approved `_unsorted/` triage proposal: a **`move`** rides the normal per-migration apply above (it is a `move` Migration Map row — relocate the file into the named domain, rewrite bundle-relative links, regenerate). A **`delete`** is applied **only after explicit per-file confirmation** — confirm each staged file individually, then remove it (git recoverability bounds the risk). `_unsorted/` itself is never split/merged/flattened; only its staged files are triaged.
+**Staging apply.** Use the normal migration flow for approved `_unsorted/` moves. Confirm each proposed deletion separately before removing the file.
 
 Present a change summary after all approved migrations are finalized.
 
@@ -281,7 +249,7 @@ After the completion output above, emit a `Next:` line pointing at `/docs-distil
 
 **Reuse the Step 1 call — no second survey.** Use its `malformed[]` and
 `warnings[]` snapshot and aggregate the four distillation finding kinds exactly
-per `docs-distill-memory.md` § Step 0 Aggregation rules. Counts are best-effort
+per `docs-distill-memory.md` § Step 0: Survey mode (no-arg only). Counts are best-effort
 because approved migrations can change the tree before completion; distill
 re-surveys at entry.
 
@@ -293,7 +261,7 @@ Next: /docs-distill-memory (N files flagged across M domains), or /fab-new
 
 When N = 0 (nothing flagged), omit the count-bearing pointer and emit the normal completion `Next:` (e.g. `Next: /fab-new`).
 
-When Step 1 uses its older-binary fallback or receives sampled advisories, omit unavailable counts and emit a
+When Step 1 receives sampled advisories, omit unavailable counts and emit a
 plain `Next: /docs-distill-memory, or /fab-new`; never fabricate counts.
 
 ---
@@ -306,30 +274,6 @@ plain `Next: /docs-distill-memory, or /fab-new`; never fabricate counts.
 | No memory domains or files besides indexes | Abort: "Nothing to reorganize." |
 | File write/move fails during apply | Report error, roll back that migration, continue |
 | Content verification fails | Warn, show missing heading, ask to proceed |
-| `fab docs-index docs/memory` and its `_cli-fab-docs` version-skew fallback unavailable (older binary) | Warn; fall back to hand-updating affected `index.md` files (legacy path) and tell the user to upgrade `fab` |
-| `fab docs-index docs/memory --check --json` machine surface unavailable | Use Step 1's older-binary fallback |
 | `split-file` with no dominant topic AND un-anchored inbound links (ambiguous retarget) | Take the abort escape (Step 5 Verify item): roll back that migration, regenerate indexes, continue with the rest |
 | `_unsorted/` triage `delete` proposal | Apply **only after explicit per-file confirmation**; never batch-delete staged files. `move` proposals ride the normal per-migration apply |
 | Broken bundle-relative link remains after a move | **Hard block** — report the dangling `](/…)` link; do not finalize that migration until it is rewritten. If it cannot be rewritten, take the abort escape defined in Step 5's Verify item (apply item 5): roll back that migration, regenerate indexes, continue with the rest |
-
----
-
-## Key Properties
-
-| Property | Value |
-|----------|-------|
-| Advances stage? | No |
-| Requires active change? | No |
-| Idempotent? | Yes — balanced/converted trees are no-ops; see Step 5 |
-| Modifies memory files? | Yes — only after explicit confirmation; see Step 5 |
-| FKF-aware moves? | Yes — bundle-relative rewrites preserve FKF frontmatter; see Step 5 Verify |
-| Requires config/constitution? | No |
-| Is the memory rebalancer? | Yes — folder/file split, merge, flatten, and move; see Steps 3–5 |
-| Splits over-size files? | Yes — per `split-file`; restyling stays in `/docs-distill-memory` |
-| Detects duplicate coverage? | Yes — `## Duplicate Coverage`; see Steps 3–4 |
-| Triages `_unsorted/`? | Yes — per-file move/delete with its exemption and approval rules; see Steps 1, 3, 5 |
-| Remediates index losses reported with exit 2? | Yes — detect, approve, relocate, backfill, regenerate; see Steps 1 and 5 |
-| Dispatches sub-agents? | Yes — `/docs-hydrate-memory` backfill during loss remediation; see Step 5 |
-| Link rewriting | Skill-driven from `## Link Impact`; see Step 5 |
-| Indexes hand-edited? | No — `fab docs-index docs/memory` regenerates every tier; see Step 5 |
-| Chains to `/docs-distill-memory`? | Yes — completion reuses Step 1 warnings for counts; see Output |

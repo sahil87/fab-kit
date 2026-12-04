@@ -18,7 +18,6 @@ helpers: [_srad]
 - Context Loading
 - Behavior
 - Error Handling
-- Key Properties
 
 ---
 
@@ -26,11 +25,9 @@ helpers: [_srad]
 
 `/code-reorg` treats folder structure as a **prediction interface**: a structure is good when a reader can predict where a thing lives from its name and what a file contains from its path. The skill sweeps a scoped source tree for concrete **prediction failures** — junk drawers, singleton folders, sibling naming inconsistency, misplaced files evidenced by co-change or import direction — and presents a ranked report of evidence-backed proposals (moves, renames, folder merges/splits), each with rationale, blast radius, and an SRAD-graded confidence. It never re-taxonomizes for taste.
 
-The report is the skill's **terminal output and entire effect**. The skill is fully read-only: it modifies no files, creates no changes, runs no `fab status` transition, and creates no git state. It does **not** apply moves/renames, draft intakes, or decide how a finding gets fixed (micro change vs `/fab-new` vs ignore) — that routing is the user's per-finding choice. Each proposal MAY carry an informational suggested-next-action line (e.g. `micro: rename directly and commit` or a ready-to-paste `/fab-new <description>`), which the skill never executes.
+The report is the skill's **terminal output and entire effect**. The skill is fully read-only: it modifies no files, creates no changes, advances no stage, and leaves Git and `.fab-status.yaml` untouched. The same tree and history yield the same findings. It does **not** apply moves/renames, draft intakes, or decide how a finding gets fixed (micro change vs `/fab-new` vs ignore) — that routing is the user's per-finding choice. Each proposal MAY carry an informational suggested-next-action line (e.g. `micro: rename directly and commit` or a ready-to-paste `/fab-new <description>`), which the skill never executes.
 
 Hard boundary: **structure only** — where files live and what they are called, with no behavioral change. Content and functionality judgment is out of scope; content-duplication smells are not clustered here but reported as pointers to `/code-dedupe`.
-
-"Do nothing" is a first-class outcome: a clean tree yields a plain `no proposals — structure predicts well` close. That is a success, not a failure.
 
 ---
 
@@ -182,21 +179,3 @@ Rules:
 | Path inside `docs/memory/` or `docs/specs/` | Refuse with the `/docs-reorg-memory` / `/docs-reorg-specs` pointer; perform no analysis |
 | Shallow clone or insufficient git history | Skip the co-change signal with an explicit note in the report; other signals still run |
 | No findings survive the taste guard | Report `no proposals — structure predicts well` — a success, not a failure |
-
----
-
-## Key Properties
-
-| Property | Value |
-|----------|-------|
-| Requires active change? | No |
-| Runs preflight? | No |
-| Read-only? | Yes — modifies no files, creates no changes, advances no stage, creates no git state |
-| Idempotent? | Yes — same tree + same history ⇒ same findings |
-| Advances stage? | No |
-| Modifies `.fab-status.yaml`? | No |
-| Modifies git state? | No |
-| Applies moves/renames or drafts intakes? | **No** — the report is the terminal output; routing each fix is the user's choice |
-| Judges code content/functionality? | **No** — structure only; content duplication is pointed at `/code-dedupe` |
-| Sweeps `docs/memory/` or `docs/specs/`? | **No** — refused with a pointer to `/docs-reorg-memory` / `/docs-reorg-specs` |
-| Outputs `Next:` line? | No — ends with the report (opt-out per `_preamble.md` § Next Steps Convention) |
