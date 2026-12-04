@@ -71,23 +71,15 @@ If only 1-3 gaps are found, the skill MAY skip the interactive prompt and procee
 
 ### Structured Memory Output
 
-For each selected gap, the skill SHALL generate a memory file in `docs/memory/{domain}/{topic}.md` following the memory file format: a leading FKF frontmatter block (`type: memory` + a curated one-line `description:` summary consumed by the generated domain index — capped at 500 chars and **free of change-ids**, [fkf.md](../../specs/fkf.md) §3.2) above the `# H1`, then Overview, Requirements with RFC 2119 keywords, and Design Decisions — **no `## Changelog`** (FKF §3.3; change history lives in the generated per-folder `log.md`). The body states **current truth in present tense**, with no transition narration (§3.3). Generated files SHALL synthesize one file per gap (not per source file). When behavior is ambiguous, files SHOULD include `[INFERRED]` markers inline with explanations.
+For each selected gap, generate one memory file using ingest Step 3 and `$(fab kit-path)/templates/memory.md`. Derive RFC 2119 requirements from code, include inferable Design Decisions, and mark ambiguous inferences inline with `[INFERRED]`.
 
-### Placement Rules (d9rs)
+### Placement Rules
 
-Placement rules (target path, domain creation, index stubs, shape bounds) mirror ingest Step 3:
-
-- **Target path**: `docs/memory/{domain}/{topic}.md` — or `docs/memory/{domain}/{sub-domain}/{topic}.md` when the topic belongs to an existing sub-domain
-- **Domain creation**: create the domain folder if needed, plus its `description:`-only `index.md` **stub** — the sub-domain stub likewise — **before** the index-regeneration step runs (see [hydrate](/memory-docs/hydrate.md) § Index Ownership Model)
-- **Shape bounds** (same SHOULD guidance as ingest): ~5–12 topic files per folder, max depth 3, introduce a sub-domain only for a cohesive ≥8-file cluster; `_shared/` and `_unsorted/` are width-exempt
+Use ingest Step 3 for the topic path, domain and sub-domain placement, index stubs, and shape guidance. See [hydrate](/memory-docs/hydrate.md#ingest-mode-behavior).
 
 ### Index Maintenance
 
-Generate mode SHALL reuse the same mechanical index regeneration as ingest mode — `fab docs-index docs/memory`, never hand-edited rows:
-
-1. Author the `description:` frontmatter on every generated topic file (the generated index reads its row Description from this field).
-2. Run `fab docs-index docs/memory` once after generation. It regenerates the root `docs/memory/index.md` (domains-only — `| Domain | Description |`), every `docs/memory/{domain}/index.md` (file rows — `| File | Description |`), and every sub-domain `index.md` deterministically from folder contents + frontmatter (content-only — the index carries no dates since ugde).
-3. The command is the single writer; its output is byte-stable, all links are relative, and entries are derived from disk (so a file present on disk is always listed — there is no manual "do not remove entries" rule to forget).
+Generate Step 3.5 points to ingest Step 3.5 for the post-write self-check. Generate Step 4 points to ingest Step 4 for guarded regeneration. The [ingest procedure](/memory-docs/hydrate.md#ingest-mode-behavior) uses `_memory-write.md` for both operations.
 
 ### Idempotent Generation
 

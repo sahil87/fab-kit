@@ -34,21 +34,22 @@ This gives the agent awareness of project settings, constraints, project context
 
 ### Skill Helper Declaration (Opt-In)
 
-Skills declare additional helper files via the `helpers:` frontmatter list. Allowed values (thirteen): `_generation`, `_review`, `_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`. After reading `_preamble`, the agent MUST read `.agents/skills/{helper}/SKILL.md` for each declared helper before executing the skill body. Pipeline skills reach `_cli-fab-pane.md` § fab dispatch by pointer through `_dispatch.md` § CLI-Adapter Dispatch.
+Skills declare additional helper files via the `helpers:` frontmatter list. Allowed values (fourteen): `_generation`, `_review`, `_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`, `_memory-write`. After reading `_preamble`, the agent MUST read `.agents/skills/{helper}/SKILL.md` for each declared helper before executing the skill body. Pipeline skills reach `_cli-fab-pane.md` § fab dispatch by pointer through `_dispatch.md` § CLI-Adapter Dispatch.
 
-**Stage-conditional loading**: A skill may read a helper at its point of use with an explicit in-body instruction. This leaves the helper off the unconditional frontmatter list. The `/fab-continue` sequencer reads `_dispatch` before post-intake dispatch. Intake regeneration reads `_intake` and `_srad`. The apply worker's Plan Generation sub-step reads `_generation` and `_srad`. Review Behavior reads `_review`. See [Execution Skills](/pipeline/execution-skills.md) § Stage-Conditional Helper Loading.
+**Stage-conditional loading**: A skill may read a helper at its point of use with an explicit in-body instruction. This leaves the helper off the unconditional frontmatter list. The `/fab-continue` sequencer reads `_dispatch` before post-intake dispatch. Intake regeneration reads `_intake` and `_srad`. The apply worker's Plan Generation sub-step reads `_generation` and `_srad`. Review Behavior reads `_review`. Hydrate Behavior reads `_memory-write`. See [Execution Skills](/pipeline/execution-skills.md) § Stage-Conditional Helper Loading.
 
 Current mapping:
 
 | Skill(s) | `helpers:` |
 |----------|------------|
 | `fab-new`, `fab-draft` | `[_srad, _intake]` |
-| `fab-continue` | omitted (in-body reads of `_intake`, `_generation`, `_review`, `_srad`, `_dispatch`) |
+| `fab-continue` | omitted (in-body reads of `_intake`, `_generation`, `_review`, `_srad`, `_dispatch`, `_memory-write`) |
 | `fab-ff`, `fab-fff` | `[_generation, _review, _srad, _pipeline, _dispatch]` (driver-level rework edits `plan.md` sections directly, so `_generation` stays unconditional; `_pipeline` is the shared ff/fff pipeline bracket and constitutes the wrappers' entire body, so its load is unconditional by construction (szxd)) |
 | `fab-adopt` | `[_srad, _review, _pipeline, _dispatch]` |
 | `fab-clarify` | `[_srad]` |
 | `code-reorg`, `code-dedupe` | `[_srad]` (report-only analysis skills — SRAD grades report-item confidence; no `_intake`/`_generation`) |
 | `fab-incognito` | `[_pipeline, _intake, _srad, _generation, _review, _dispatch]` |
+| `docs-hydrate-memory`, `docs-distill-memory`, `docs-reorg-memory` | `[_memory-write]` |
 | All other skills | omitted / `[]` (load only `_preamble` before the body) |
 
 The closed list excludes `_naming` and `_cli-rk`. Naming and rk detection live in `_preamble.md`, with rk usage in `_dispatch.md` and `_cli-external.md`. `_preamble` itself is implicit. `/fab-proceed` dispatches the `_intake` procedure to a subagent that reads the helper. Internal partials rely on their consumers' declarations or point-of-use reads.
@@ -62,6 +63,7 @@ The closed list excludes `_naming` and `_cli-rk`. Naming and rk detection live i
 | intake creation and generation | `_intake` | `{questioning-mode}` (creation only) | `fab-new`, `fab-draft`, `fab-proceed`, `fab-continue` (regeneration only) |
 | post-intake orchestration | `_pipeline` | `{driver}`, `{terminal}` | `fab-ff`, `fab-fff`, `fab-adopt` |
 | stage dispatch | `_dispatch` | stage | `fab-ff`, `fab-fff`, `fab-adopt`, and the `fab-continue` sequencer |
+| memory writes | `_memory-write` | — | `docs-hydrate-memory`, `docs-distill-memory`, `docs-reorg-memory`, and `fab-continue` hydrate |
 
 `_intake` (3xaj) is the **pre-boundary** counterpart to the **post-boundary** `_pipeline` (szxd): intake is the single context-bearing boundary in the pipeline; everything up to and including intake creation runs in the main session context (pre-boundary: `_intake`), the post-intake bracket operates over the intake artifact (post-boundary: `_pipeline`). Both extractions mirror the same shape (shared body + one-or-two knobs + call-site tails). See [pipeline/planning-skills.md](/pipeline/planning-skills.md) § The `_intake` Shared Create-Intake Procedure for the full pre-boundary decomposition.
 
@@ -198,7 +200,7 @@ The exception set is **declared by the skill files themselves** (the preamble ne
 - `/docs-hydrate-memory` — ingests/generates memory content, doesn't pre-load the landscape (carries an explicit `## Context Loading` override section) (d9rs)
 - `/fab-help` — uses no context at all
 - `/fab-archive` — none beyond preflight (`fab change archive` reads `intake.md` and the backlog itself)
-- `/docs-hydrate-specs`, `/docs-reorg-memory`, `/docs-reorg-specs`, `/docs-distill-memory` — load their own doc-tree working sets and run without config, constitution, or an active change. `/docs-hydrate-specs` and `/docs-reorg-specs` read config when present to determine index ownership. `/docs-distill-memory` reads each target domain's topic files + `$(fab kit-path)/reference/fkf.md`; a no-arg invocation first runs a read-only heuristic survey across all domains, then loops every flagged domain sequentially — one domain per approval unit — see [distill](/memory-docs/distill.md)
+- `/docs-hydrate-specs`, `/docs-reorg-memory`, `/docs-reorg-specs`, `/docs-distill-memory` — load their own doc-tree working sets and run without config, constitution, or an active change. `/docs-hydrate-specs` and `/docs-reorg-specs` read config when present to determine index ownership. `/docs-distill-memory` reads each target domain's topic files and only §3.2–§3.3 of `$(fab kit-path)/reference/fkf.md`; a no-arg invocation first runs a read-only heuristic survey across all domains, then loops every flagged domain sequentially — one domain per approval unit — see [distill](/memory-docs/distill.md)
 - `/fab-proceed` — skips preflight/context loading itself, delegating all pipeline context loading to `/fab-fff` (header context note)
 - `/fab-incognito` — loads a reduced 5-file `fab/project/` set (`config.yaml`, `constitution.md`, plus the three optional files) and skips **both doc indexes**; its payload is the process helpers (`_preamble` + `helpers: [_pipeline, _intake, _srad, _generation, _review, _dispatch]`) and a frontmatter-only catalog of every deployed skill, with skill bodies and the `_cli-*` partials lazy-loaded on demand. It then holds a **Standing Session Rule** for the rest of the discussion: no file under `docs/memory/` or `docs/specs/` is opened and Memory File Lookup is suspended, except a file the user names (opened without its index walk); the rule binds the discussion only — a later user-invoked skill follows its own Context Loading section. Read-blind, not trace-free: the invocation is logged via `fab log command` to the active change's history when one exists (nothing is written with no active change). Sibling of `/fab-discuss` with the opposite load profile (znw8)
 
