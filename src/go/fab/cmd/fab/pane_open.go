@@ -24,9 +24,10 @@ func paneOpenCmd() *cobra.Command {
 			"quoted `start` command in a tmux pane. The new pane's id\n" +
 			"is printed on stdout (plus the socket label when --server is non-default).\n\n" +
 			"When run from inside a tmux pane ($TMUX_PANE set, no --server) the spawn is a\n" +
-			"plain split of the current window; otherwise it is a new unnamed window. No\n" +
-			"worker-column placement, no title, no dispatch record, no .fab-dispatch/ state —\n" +
-			"this is the CLI-generic primitive; `fab dispatch open` is the record-keeping\n" +
+			"plain split of the invoking pane's window (split-window -t $TMUX_PANE).\n" +
+			"Otherwise it is a new unnamed window. No worker-column placement, no title,\n" +
+			"no dispatch record, no .fab-dispatch/ state — this is the CLI-generic\n" +
+			"primitive. `fab dispatch open` is the record-keeping\n" +
 			"binding for pipeline workers.\n\n" +
 			"--json emits a single {\"pane\",\"cli\",\"server\"} object instead of the text\n" +
 			"report (server is null for the default socket). Probe the pane with\n" +
@@ -102,10 +103,12 @@ func runPaneOpen(cmd *cobra.Command, cli, role, dir string, jsonFlag bool) error
 		os.Exit(3)
 	}
 
-	// A pane id is meaningless cross-socket, so --server always opens a window;
-	// only an invoker that IS a tmux pane on the target server gets the split.
-	split := os.Getenv("TMUX_PANE") != "" && !serverSet
-	paneID, err := pane.OpenPlainPane(server, split, absDir, spawn.WithInteractiveShell(resolvedCmd))
+	// A pane ID belongs to its own server. With --server, open a new window.
+	target := ""
+	if !serverSet {
+		target = os.Getenv("TMUX_PANE")
+	}
+	paneID, err := pane.OpenPlainPane(server, target, absDir, spawn.WithInteractiveShell(resolvedCmd))
 	if err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "Error: %s\n", err)
 		os.Exit(3)

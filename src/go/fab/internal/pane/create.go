@@ -268,32 +268,28 @@ func runPaneCreator(server, verb, label string, args ...string) (string, error) 
 // NO size, NO title, and NO placement logic (the worker-column carving is
 // dispatch policy and stays behind OpenSplitPane).
 //
-// When split is true the pane is a plain split of the caller's own window
-// (split-window with no -t: tmux resolves the current pane from the invoking
-// client, which is exactly the $TMUX_PANE case the cmd layer gates on);
-// otherwise it is a new UNNAMED window. Both print the pane id, so no
-// follow-up lookup can race a fast-exiting command.
+// A non-empty target explicitly splits the invoking pane ($TMUX_PANE,
+// supplied by the cmd layer). An untargeted split from a client-less process
+// resolves against the session's current window. An empty target opens an
+// unnamed window. Both shapes print the pane ID, so no follow-up lookup can
+// race a fast-exiting command.
 //
 // cmd is passed as the shell-command argument, so — exactly as in OpenWindow —
 // it is the WHOLE left-hand side including its own shell expansions, which
 // expand at invocation inside the new pane.
-func OpenPlainPane(server string, split bool, dir, cmd string) (paneID string, err error) {
-	verb := "new-window"
-	if split {
-		verb = "split-window"
-	}
-	return runPaneCreator(server, verb, dir, plainPaneArgs(split, dir, cmd)...)
+func OpenPlainPane(server, target, dir, cmd string) (paneID string, err error) {
+	args := plainPaneArgs(target, dir, cmd)
+	return runPaneCreator(server, args[0], dir, args...)
 }
 
 // plainPaneArgs composes the spawn argv for OpenPlainPane (without the
 // `-L <server>` prefix, which WithServer adds). Extracted so both shapes are
 // unit-testable without a tmux server.
-func plainPaneArgs(split bool, dir, cmd string) []string {
-	verb := "new-window"
-	if split {
-		verb = "split-window"
+func plainPaneArgs(target, dir, cmd string) []string {
+	if target == "" {
+		return []string{"new-window", "-P", "-F", "#{pane_id}", "-c", dir, cmd}
 	}
-	return []string{verb, "-P", "-F", "#{pane_id}", "-c", dir, cmd}
+	return []string{"split-window", "-t", target, "-P", "-F", "#{pane_id}", "-c", dir, cmd}
 }
 
 // Split argv flags for OpenSplitPane, named so the placement rules are not bare
