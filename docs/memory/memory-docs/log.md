@@ -7,6 +7,7 @@
 - **Update** [hydrate](/memory-docs/hydrate.md) — skill-correctness-drift-fixes (hq51)
 - **Update** [hydrate-generate](/memory-docs/hydrate-generate.md) — skill-correctness-drift-fixes (hq51)
 - **Update** [hydrate-specs](/memory-docs/hydrate-specs.md) — skill-correctness-drift-fixes (hq51)
+- **Update** [specs-index](/memory-docs/specs-index.md) — dispatch-helper-extraction (1tz5)
 - **Update** [specs-index](/memory-docs/specs-index.md) — skill-correctness-drift-fixes (hq51)
 - **Update** [templates](/memory-docs/templates.md) — skill-correctness-drift-fixes (hq51)
 
