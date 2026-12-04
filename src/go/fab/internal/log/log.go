@@ -2,6 +2,8 @@ package log
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,6 +18,7 @@ import (
 const (
 	historyName         = ".history.jsonl"
 	dispatchEvent       = "dispatch"
+	dispatchNativeRung  = "native"
 	DispatchActionStart = "start"
 	DispatchActionEnd   = "end"
 )
@@ -125,28 +128,75 @@ func Transition(fabRoot, changeArg, stage, action, from, reason, driver string) 
 	return appendJSON(changeDir, entry)
 }
 
-// DispatchStart appends the start of a worker run.
-func DispatchStart(changeDir string, run DispatchRun) error {
+// DispatchStart assigns a run token and appends the start event. If supplied,
+// publish saves the token in the dispatch record before the event is appended.
+func DispatchStart(changeDir string, run DispatchRun, publish func(string) error) (string, error) {
+	var token string
+	err := withDispatchLock(changeDir, func() error {
+		events, err := readDispatchHistory(changeDir)
+		if err != nil {
+			return err
+		}
+		token = newDispatchToken(events)
+		if publish != nil {
+			if err := publish(token); err != nil {
+				return err
+			}
+		}
+		return appendJSON(changeDir, run.entry(DispatchActionStart, nowISO(), token))
+	})
+	return token, err
+}
+
+// NewDispatchToken prepares a token for a pane delivery whose verification and
+// history start will happen after the token is saved to the dispatch record.
+func NewDispatchToken(changeDir string) (string, error) {
+	events, err := readDispatchHistory(changeDir)
+	if err != nil {
+		return "", err
+	}
+	return newDispatchToken(events), nil
+}
+
+// DispatchStartWithToken appends a verified pane start with a prepared token.
+func DispatchStartWithToken(changeDir string, run DispatchRun, token string) error {
+	if token == "" {
+		return fmt.Errorf("missing dispatch run token")
+	}
 	return withDispatchLock(changeDir, func() error {
-		return appendJSON(changeDir, run.entry(DispatchActionStart, nowISO()))
+		events, err := readDispatchHistory(changeDir)
+		if err != nil {
+			return err
+		}
+		for _, event := range events {
+			if event.Run == token {
+				return fmt.Errorf("dispatch run token %q already exists", token)
+			}
+		}
+		return appendJSON(changeDir, run.entry(DispatchActionStart, nowISO(), token))
 	})
 }
 
-// DispatchEnd appends a terminal event once for the latest open run of the stage.
-func DispatchEnd(changeDir string, run DispatchRun, state string, endTS time.Time) (bool, error) {
+// DispatchEnd targets the CLI run identified by token or, with an empty token
+// on the native rung, the stage's latest native start. A closed run is a no-op.
+func DispatchEnd(changeDir string, run DispatchRun, token, state string, endTS time.Time) (bool, error) {
+	if token == "" && run.Rung != dispatchNativeRung {
+		return false, nil
+	}
 	appended := false
 	err := withDispatchLock(changeDir, func() error {
-		start, kind, err := openDispatchStart(changeDir, run.Stage)
-		if err != nil || start.IsZero() {
+		events, err := readDispatchHistory(changeDir)
+		if err != nil {
 			return err
 		}
-		// Continuation is a property of delivery, so the launch record's kind
-		// can differ from that of the run being closed.
-		run.Kind = kind
+		start, found := openDispatchStart(events, run, token)
+		if !found {
+			return nil
+		}
 		end := endTS.UTC().Truncate(time.Second)
-		entry := run.entry(DispatchActionEnd, end.Format(time.RFC3339))
+		entry := start.DispatchRun.entry(DispatchActionEnd, end.Format(time.RFC3339), start.Run)
 		entry["state"] = state
-		entry["duration_s"] = max(0, int64(end.Sub(start)/time.Second))
+		entry["duration_s"] = max(0, int64(end.Sub(start.Ts)/time.Second))
 		if err := appendJSON(changeDir, entry); err != nil {
 			return err
 		}
@@ -162,10 +212,10 @@ func withDispatchLock(changeDir string, fn func() error) error {
 	return lockfile.WithLock(filepath.Join(changeDir, ".fab-dispatch-history"), fn)
 }
 
-func (run DispatchRun) entry(action, ts string) map[string]interface{} {
+func (run DispatchRun) entry(action, ts, token string) map[string]interface{} {
 	entry := map[string]interface{}{
 		"ts": ts, "event": dispatchEvent, "stage": run.Stage, "action": action,
-		"rung": run.Rung, "kind": run.Kind,
+		"rung": run.Rung, "kind": run.Kind, "run": token,
 	}
 	if run.Cli != "" {
 		entry["cli"] = run.Cli
@@ -179,35 +229,60 @@ func (run DispatchRun) entry(action, ts string) map[string]interface{} {
 	return entry
 }
 
-// openDispatchStart returns the start timestamp and kind when the stage's
-// latest valid dispatch event is a start. A zero timestamp means no open run.
-func openDispatchStart(changeDir, stage string) (start time.Time, kind string, err error) {
+type dispatchHistoryEvent struct {
+	DispatchRun
+	Event, Action, Run string
+	Ts                 time.Time
+}
+
+func readDispatchHistory(changeDir string) ([]dispatchHistoryEvent, error) {
 	data, err := os.ReadFile(filepath.Join(changeDir, historyName))
 	if os.IsNotExist(err) {
-		return time.Time{}, "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return time.Time{}, "", fmt.Errorf("read history file: %w", err)
+		return nil, fmt.Errorf("read history file: %w", err)
 	}
+	var events []dispatchHistoryEvent
 	for line := range bytes.Lines(data) {
-		var event struct {
-			Event, Stage, Action, Ts, Kind string
+		var event dispatchHistoryEvent
+		if json.Unmarshal(line, &event) == nil && event.Event == dispatchEvent && !event.Ts.IsZero() {
+			events = append(events, event)
 		}
-		if json.Unmarshal(line, &event) != nil || event.Event != dispatchEvent || event.Stage != stage {
-			continue
+	}
+	return events, nil
+}
+
+func newDispatchToken(events []dispatchHistoryEvent) string {
+	used := make(map[string]bool, len(events))
+	for _, event := range events {
+		used[event.Run] = true
+	}
+	for {
+		var random [4]byte
+		rand.Read(random[:])
+		token := hex.EncodeToString(random[:])
+		if !used[token] {
+			return token
 		}
-		ts, err := time.Parse(time.RFC3339, event.Ts)
-		if err != nil {
+	}
+}
+
+func openDispatchStart(events []dispatchHistoryEvent, run DispatchRun, token string) (dispatchHistoryEvent, bool) {
+	closed := make(map[string]bool)
+	for i := len(events) - 1; i >= 0; i-- {
+		event := events[i]
+		if event.Stage != run.Stage || event.Rung != run.Rung || (token != "" && event.Run != token) {
 			continue
 		}
 		switch event.Action {
-		case DispatchActionStart:
-			start, kind = ts, event.Kind
 		case DispatchActionEnd:
-			start, kind = time.Time{}, ""
+			closed[event.Run] = true
+		case DispatchActionStart:
+			return event, event.Run != "" && !closed[event.Run]
 		}
 	}
-	return start, kind, nil
+	return dispatchHistoryEvent{}, false
 }
 
 func appendJSON(changeDir string, entry map[string]interface{}) error {

@@ -138,6 +138,7 @@ type Dispatch struct {
 	Model     string `yaml:"model,omitempty"`
 	Effort    string `yaml:"effort,omitempty"`
 	Kind      string `yaml:"kind,omitempty"`
+	Run       string `yaml:"run,omitempty"`
 	// Pane is the tmux pane ID (e.g. "%17") of an interactive pane dispatch. Its
 	// presence IS the pane-mode signal (see Mode/IsPane).
 	Pane string `yaml:"pane,omitempty"`
@@ -164,10 +165,9 @@ type Dispatch struct {
 	// failed) byte-identical to before, where absence degrades that dispatch to
 	// existence-only liveness.
 	PanePID int `yaml:"pane_pid,omitempty"`
-	// Delivered records that a pane worker has been handed its prompt by
-	// `fab dispatch deliver`. `open` spawns the pane WITHOUT a prompt, so the two
-	// steps are separate events and the record has to carry which one has
-	// happened.
+	// Delivered marks pane input as submitted. `fab dispatch deliver` sets it
+	// immediately before Enter and restores the prior marker if verification
+	// fails. `open` leaves it unset because it spawns the pane without a prompt.
 	//
 	// It is BOOKKEEPING, not a state: the five-state machine and the pane
 	// three-state derivation (DerivePaneState) never consult it. It exists so

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/log"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/resolve"
 	"github.com/spf13/cobra"
@@ -50,18 +52,22 @@ func dispatchDeliverCmd() *cobra.Command {
 	return cmd
 }
 
-// runDispatchDeliver applies the delivery guards, runs the verified send-keys
-// choreography, and — only then — supersedes the previous attempt's completion
-// signal and flips the record's delivery marker.
-//
-// Both writes happen only AFTER verification succeeds: a failed delivery must
-// leave `delivered` unset so the caller can tell "the worker never got its
-// prompt" from "the worker got it and failed at the work" — the exact distinction
-// the old spawn-time argument could not express — and must leave the previous
-// result in place so the dispatch does not end up in a state every recovery verb
-// refuses.
+// runDispatchDeliver publishes a token before typing and records the start
+// after verification. An unverified delivery restores the prior attempt.
 func runDispatchDeliver(cmd *cobra.Command, changeArg, stage, promptFile string) error {
-	rec, dir, id, err := loadPaneDispatch(changeArg, stage, "deliver")
+	dir, id, err := resolveDispatchDir(changeArg)
+	if err != nil {
+		return err
+	}
+	unlock, err := lockDispatchRecord(dir, stage)
+	if errors.Is(err, os.ErrNotExist) {
+		return noDispatchRecordError(changeArg, stage)
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	rec, err := loadPaneDispatch(dir, changeArg, stage, "deliver")
 	if err != nil {
 		return err
 	}
@@ -73,69 +79,147 @@ func runDispatchDeliver(cmd *cobra.Command, changeArg, stage, promptFile string)
 	if err != nil {
 		return err
 	}
+	pending := preparePaneDelivery(cmd, changeArg, rec)
 
-	// Take the PREVIOUS attempt's completion signals out of the way before typing
-	// anything: on a continuation the stale {stage}-result.yaml is what makes the
-	// dispatch read `done`, so leaving it in place would let the sequencer's
-	// next `wait` return immediately on the last cycle's result. They are STASHED
-	// rather than deleted, because only a verified delivery has actually
-	// superseded them — see restoreStash below.
+	// Clear old completion signals before publishing the new token. Retain the
+	// files and their mtimes for rollback and the preceding run's history end.
 	resultPath := dispatch.ResultPath(dir, stage)
 	stash, err := stashSignals(resultPath, dispatch.ExitPath(dir, stage))
 	if err != nil {
-		// A stash that failed part-way has already removed the entries it got
-		// through, and nothing has been typed yet — so put them back before
-		// returning, exactly as the failed-delivery path does.
 		restoreStash(cmd, stash)
 		return err
 	}
-
-	warnings, snippet, err := pane.NewGate(rec.Server).
-		Deliver(rec.Pane, pane.PointerPrompt(pointerPath))
-	for _, w := range warnings {
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %v\n", w)
+	if err := checkDeliveryRecord(dir, stage, rec); err != nil {
+		return err
 	}
-	if err != nil {
-		// A delivery that never verified leaves the dispatch exactly as it found
-		// it. Without this, a failed CONTINUATION would strand the record at
-		// `delivered: true` with no result — derived state `running` — which both
-		// recovery paths refuse: `deliver` via the mid-stage guard below and `open`
-		// via its already-running check. The fresh-dispatch fallback the pane-arm
-		// resume rests on (resume is an optimization, never correctness-bearing)
-		// would then need an undocumented `fab dispatch kill` to become executable
-		// at all.
+	if err := dispatch.Save(dir, stage, pending); err != nil {
 		restoreStash(cmd, stash)
+		return err
+	}
+	if snippet, err := verifyPaneDelivery(cmd, dir, stage, pointerPath, pending); err != nil {
+		restorePaneDelivery(cmd, dir, stage, rec, pending, stash)
 		if snippet != "" {
 			fmt.Fprintf(cmd.ErrOrStderr(), "--- pane %s, last %d lines ---\n%s",
 				rec.Pane, pane.SnippetLines, snippet)
 		}
 		return err
 	}
-
-	rec.Delivered = true
-	err = dispatch.Save(dir, stage, rec)
-	recordPaneDelivery(cmd, changeArg, stage, resultPath, rec, stash)
-	if err != nil {
+	if err := checkDeliveryRecord(dir, stage, pending); err != nil {
 		return err
 	}
+	recordPaneDeliveryHistory(cmd, changeArg, dir, stage, rec, pending, stash)
 	fmt.Fprintf(cmd.OutOrStdout(), "delivered %s/%s (pane %s, prompt %s)\n",
 		id, stage, rec.Pane, pointerPath)
 	return nil
 }
 
-func recordPaneDelivery(cmd *cobra.Command, changeArg, stage, resultPath string, rec *dispatch.Dispatch, stash []stashedSignal) {
-	run := dispatchHistoryRun(stage, rec)
+func preparePaneDelivery(cmd *cobra.Command, changeArg string, rec *dispatch.Dispatch) *dispatch.Dispatch {
+	pending := *rec
+	pending.Delivered = false
+	// A history failure still permits delivery, with an empty token.
+	pending.Run = ""
+	withDispatchHistory(cmd, changeArg, func(changeDir string) error {
+		var err error
+		pending.Run, err = log.NewDispatchToken(changeDir)
+		return err
+	})
+	return &pending
+}
+
+func checkDeliveryRecord(dir, stage string, expected *dispatch.Dispatch) error {
+	current, err := dispatch.Load(dir, stage)
+	if err != nil {
+		return err
+	}
+	if *current != *expected {
+		return fmt.Errorf("dispatch record for %s changed during delivery", stage)
+	}
+	return nil
+}
+
+func verifyPaneDelivery(cmd *cobra.Command, dir, stage, pointerPath string, pending *dispatch.Dispatch) (string, error) {
+	gate := pane.NewGate(pending.Server)
+	gate.BeforeSubmit = func() error {
+		if err := checkDeliveryRecord(dir, stage, pending); err != nil {
+			return err
+		}
+		// Publish the marker before Enter, so an unlocked status read cannot
+		// see submitted input as undelivered. Failed verification rolls it back.
+		if pending.Delivered {
+			return nil // The first attempt already published it.
+		}
+		submitted := *pending
+		submitted.Delivered = true
+		if err := dispatch.Save(dir, stage, &submitted); err != nil {
+			return err
+		}
+		*pending = submitted
+		return nil
+	}
+	warnings, snippet, err := gate.Deliver(pending.Pane, pane.PointerPrompt(pointerPath))
+	for _, w := range warnings {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %v\n", w)
+	}
+	return snippet, err
+}
+
+func restorePaneDelivery(cmd *cobra.Command, dir, stage string, prior, pending *dispatch.Dispatch, stash []stashedSignal) {
+	if err := checkDeliveryRecord(dir, stage, pending); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not restore %s dispatch: %v\n", stage, err)
+		return
+	}
+	restoreStash(cmd, stash)
+	if err := dispatch.Save(dir, stage, prior); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not restore %s dispatch: %v\n", stage, err)
+	}
+}
+
+func recordPaneDeliveryHistory(cmd *cobra.Command, changeArg, dir, stage string, prior, delivered *dispatch.Dispatch, stash []stashedSignal) {
+	if prior.Run == "" && delivered.Run == "" {
+		return
+	}
+	run := dispatchHistoryRun(stage, delivered)
 	if cmd.Flags().Changed("prompt-file") {
 		run.Kind = dispatch.KindContinuation
 	}
-	var priorResultTS time.Time
-	for _, signal := range stash {
-		if signal.path == resultPath {
-			priorResultTS = signal.modTime
-			break
+	resultPath := dispatch.ResultPath(dir, stage)
+	withDispatchHistory(cmd, changeArg, func(changeDir string) error {
+		for _, signal := range stash {
+			if prior.Run != "" && signal.path == resultPath {
+				// Stashing bracketed this result with reads of the prior token.
+				end := dispatchEndObservation{token: prior.Run, mode: prior.Mode(), state: dispatch.StateDone, endTS: signal.modTime}
+				if err := appendDispatchHistoryEnd(changeDir, stage, end); err != nil {
+					return err
+				}
+				break
+			}
 		}
+		if delivered.Run == "" {
+			return nil
+		}
+		if err := log.DispatchStartWithToken(changeDir, run, delivered.Run); err != nil {
+			return err
+		}
+		return reconcilePaneResult(changeDir, dir, stage, resultPath, delivered.Run)
+	})
+}
+
+func reconcilePaneResult(changeDir, dir, stage, resultPath, token string) error {
+	current, err := dispatch.Load(dir, stage)
+	if os.IsNotExist(err) {
+		return nil
 	}
-	dispatchHistoryStart(cmd, changeArg, run, priorResultTS)
+	if err != nil {
+		return err
+	}
+	if current.Run != token {
+		return nil
+	}
+	if result, err := os.Stat(resultPath); err == nil {
+		end := dispatchEndObservation{token: token, mode: dispatch.ModePane, state: dispatch.StateDone, endTS: result.ModTime()}
+		return appendObservedDispatchEnd(changeDir, dir, stage, end)
+	}
+	return nil
 }
 
 // stashedSignal is a prior attempt's file held in memory until its replacement

@@ -22,12 +22,21 @@ func dispatchHistoryPath(repoRoot string) string {
 	return filepath.Join(repoRoot, "fab", "changes", dispatchTestFolder, ".history.jsonl")
 }
 
-func seedDispatchHistory(t *testing.T, repoRoot, stage string, mode dispatch.Mode) {
+func seedDispatchHistory(t *testing.T, repoRoot, stage string) string {
 	t.Helper()
-	run := log.DispatchRun{Stage: stage, Rung: string(mode), Kind: dispatch.KindFresh}
-	if err := log.DispatchStart(filepath.Dir(dispatchHistoryPath(repoRoot)), run); err != nil {
+	dir := dispatch.DirFor(repoRoot, "abcd")
+	rec, err := dispatch.Load(dir, stage)
+	if err != nil {
 		t.Fatal(err)
 	}
+	token, err := log.DispatchStart(filepath.Dir(dispatchHistoryPath(repoRoot)), dispatchHistoryRun(stage, rec), func(token string) error {
+		rec.Run = token
+		return dispatch.Save(dir, stage, rec)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
 }
 
 // setupDispatchRepo builds a repo with one active change and a fake gig whose
@@ -204,7 +213,7 @@ func TestDispatchStart_LaunchesAndPersistsState(t *testing.T) {
 	events := readDispatchEvents(t, dispatchHistoryPath(repoRoot))
 	if len(events) != 1 || events[0]["action"] != "start" || events[0]["rung"] != "headless" ||
 		events[0]["stage"] != "apply" || events[0]["kind"] != rec.Kind || events[0]["cli"] != rec.Cli ||
-		events[0]["model"] != rec.Model || events[0]["effort"] != rec.Effort {
+		events[0]["model"] != rec.Model || events[0]["effort"] != rec.Effort || len(rec.Run) != 8 || events[0]["run"] != rec.Run {
 		t.Fatalf("want headless start with the resolved profile, got %v", events)
 	}
 }

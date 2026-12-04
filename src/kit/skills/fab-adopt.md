@@ -129,6 +129,8 @@ Run `fab dispatch resolve ship -o yaml` and surface the resolved YAML per `_prea
 
 ### Step 6 — Land at ship done
 
+After the dispatched ship worker returns, follow `_preamble.md` § Publish history after dispatched ship and review-pr.
+
 After ship, the pipeline is complete (`review-pr` stays `pending` — manual triage only); render the closing line from § Output.
 
 **Honest-state summary** the skill prints at the end:

@@ -68,6 +68,26 @@ func TestLock_Timeout(t *testing.T) {
 	}
 }
 
+func TestLockWithTimeout_UsesSameLockAndCallerBound(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "record.yaml")
+	unlock, err := Lock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+
+	start := time.Now()
+	if release, err := LockWithTimeout(path, 20*time.Millisecond); err == nil {
+		release()
+		t.Fatal("LockWithTimeout acquired an already-held lock")
+	} else if !strings.Contains(err.Error(), "timed out waiting for lock") {
+		t.Fatalf("want timeout error, got %v", err)
+	}
+	if elapsed := time.Since(start); elapsed >= DefaultTimeout {
+		t.Fatalf("custom timeout used the default bound: %v", elapsed)
+	}
+}
+
 func TestWithLock_MutualExclusion(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.yaml")
 

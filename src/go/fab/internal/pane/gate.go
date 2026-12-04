@@ -103,6 +103,10 @@ const (
 // retried again — a pane that failed verification twice needs eyes, not a loop.
 const deliveryAttempts = 2
 
+// DeliveryTimingBudget covers both attempts, including a delegated readiness
+// probe falling back to raw tmux and all subsequent verification sleeps.
+const DeliveryTimingBudget = deliveryAttempts * (rkReadyTimeout*time.Second + 3*settleDelay + stabilityDelay + busyDelay)
+
 // PaneIO is the tmux surface the gate uses: read the pane's foreground
 // command, capture the screen, type literal text, press a named key. It is an
 // interface so the whole choreography — including the retry path, which no
@@ -149,6 +153,9 @@ type Gate struct {
 	Settle    time.Duration
 	Stability time.Duration
 	Busy      time.Duration
+	// BeforeSubmit runs after pointer echo verification and before Enter.
+	// Returning an error prevents submission on this attempt.
+	BeforeSubmit func() error
 }
 
 // NewGate returns a Gate driving a real tmux server (empty server = the default
@@ -433,6 +440,11 @@ func (g *Gate) deliverOnce(paneID, pointer string) (snippet string, err error) {
 		return Snippet(typed), fmt.Errorf("the pointer line did not echo in the pane")
 	}
 
+	if g.BeforeSubmit != nil {
+		if err := g.BeforeSubmit(); err != nil {
+			return Snippet(typed), err
+		}
+	}
 	if err := g.IO.SendKey(paneID, KeyEnter); err != nil {
 		return "", err
 	}

@@ -401,6 +401,14 @@ func runDispatchLaunch(cmd *cobra.Command, changeArg, stage string, flags *launc
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("create dispatch dir: %w", err)
+	}
+	unlock, err := lockDispatchRecord(dir, stage)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	// Refuse-if-running: a live prior dispatch for this exact (change, stage)
 	// must be killed first. A completed prior attempt (done/failed/orphaned) is
@@ -422,9 +430,13 @@ func runDispatchLaunch(cmd *cobra.Command, changeArg, stage string, flags *launc
 	// the interactive worker at it (the file must exist by the time the worker
 	// reads the pointer). A `restart` source reads that very file and asks for no
 	// re-write.
-	promptPath, err := prepareDispatchFiles(cmd, dir, stage, prompt)
+	promptPath, err := prepareDispatchPrompt(cmd, dir, stage, prompt)
 	if err != nil {
 		return err
+	}
+	closePriorDispatch(cmd, changeArg, dir, id, stage)
+	for _, path := range dispatchAttemptFiles(dir, stage) {
+		_ = os.Remove(path)
 	}
 
 	rec := &dispatch.Dispatch{
@@ -446,11 +458,13 @@ func runDispatchLaunch(cmd *cobra.Command, changeArg, stage string, flags *launc
 		return err
 	}
 
-	if err := dispatch.Save(dir, stage, rec); err != nil {
-		return err
-	}
 	if mode == dispatch.ModeHeadless {
-		dispatchHistoryStart(cmd, changeArg, dispatchHistoryRun(stage, rec), time.Time{})
+		err = saveDispatchStart(cmd, changeArg, dir, rec, dispatchHistoryRun(stage, rec))
+	} else {
+		err = dispatch.Save(dir, stage, rec)
+	}
+	if err != nil {
+		return err
 	}
 
 	// The report names the mode's identity; automatic selection appends its reason so
@@ -477,24 +491,18 @@ func runDispatchLaunch(cmd *cobra.Command, changeArg, stage string, flags *launc
 	return nil
 }
 
-// prepareDispatchFiles persists the next prompt and clears the previous
-// attempt's exit, result and log. Callers check for a running dispatch first.
-func prepareDispatchFiles(cmd *cobra.Command, dir, stage string, prompt promptSource) (string, error) {
+// prepareDispatchPrompt prepares the launch directory and persists a new prompt
+// when the command reads one from stdin.
+func prepareDispatchPrompt(cmd *cobra.Command, dir, stage string, prompt promptSource) (string, error) {
 	promptBytes, persistPrompt, err := prompt(cmd, dir, stage)
 	if err != nil {
 		return "", err
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", fmt.Errorf("create dispatch dir: %w", err)
 	}
 	promptPath := dispatch.PromptPath(dir, stage)
 	if persistPrompt {
 		if err := writeDispatchPrompt(promptPath, promptBytes); err != nil {
 			return "", err
 		}
-	}
-	for _, p := range dispatchAttemptFiles(dir, stage) {
-		_ = os.Remove(p)
 	}
 	return promptPath, nil
 }

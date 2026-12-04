@@ -64,7 +64,7 @@ func runDispatchReap(cmd *cobra.Command, changeArg, stage string) error {
 	observed, observeErr := observeDispatch(dir, id, stage, rec)
 	state := dispatch.State(observed.State)
 	if observeErr == nil {
-		dispatchHistoryEnd(cmd, changeArg, dir, stage, rec, state)
+		dispatchHistoryEnd(cmd, changeArg, dir, stage, observed.history)
 	}
 
 	// The knob is the guard's THIRD condition, so it can only change the outcome once

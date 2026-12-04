@@ -54,18 +54,14 @@ func runDispatchWait(cmd *cobra.Command, changeArg, stage string, timeoutSecs in
 	if err != nil {
 		return err
 	}
-	// The record is loaded ONCE: {stage}.yaml is written by start/restart and is
-	// immutable for the lifetime of an attempt, so only the derived SIGNALS (exit
-	// file, result file, pid/pane liveness) need re-reading per tick.
-	rec, err := loadDispatchRecord(dir, changeArg, stage)
-	if err != nil {
-		return err
-	}
-
-	// The observation carried out of the loop, so the printed object is the one
-	// the terminal (or timed-out) observation produced — identity keys included.
-	var out dispatchStatusJSON
+	// Carry the complete observation out of the loop, including the run token
+	// that was current before reading the terminal signals.
+	var out dispatchObservation
 	observe := func() (dispatch.State, error) {
+		rec, err := loadDispatchRecord(dir, changeArg, stage)
+		if err != nil {
+			return "", err
+		}
 		observed, obsErr := observeDispatch(dir, id, stage, rec)
 		if obsErr != nil {
 			return "", obsErr
@@ -79,6 +75,6 @@ func runDispatchWait(cmd *cobra.Command, changeArg, stage string, timeoutSecs in
 		return err
 	}
 
-	dispatchHistoryEnd(cmd, changeArg, dir, stage, rec, dispatch.State(out.State))
-	return renderDispatchState(cmd, out, jsonFlag)
+	dispatchHistoryEnd(cmd, changeArg, dir, stage, out.history)
+	return renderDispatchState(cmd, out.dispatchStatusJSON, jsonFlag)
 }

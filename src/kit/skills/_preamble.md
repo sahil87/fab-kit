@@ -392,13 +392,28 @@ When `dispatch:` is absent, wrap every native Agent-tool dispatch and native Sen
 fab log dispatch <change> <stage> start --rung native --kind <kind> [--cli <cli>] [--model <model>] [--effort <effort>]
 ```
 
-After the call returns or errors, run:
+When the worker returns its stage result or the tool call fails, run:
 
 ```sh
-fab log dispatch <change> <stage> end --rung native --kind <kind> [--cli <cli>] [--model <model>] [--effort <effort>] --state <state>
+fab log dispatch <change> <stage> end --rung native --state <state>
 ```
 
-Use `fresh` for a new dispatch and `continuation` for SendMessage. Use the receiving stage and take `--cli`, `--model`, and `--effort` from the surfaced `result.cli`, `result.model`, and `result.effort` in `fab dispatch resolve <stage> -o yaml`. Omit flags with empty values. A continuation uses the original worker's resolved values under § Worker Continuation's profile fixity. Use `--state done` whenever the tool returns a worker result, including `verdict: fail` or `status: failure`. Use `--state failed` when the tool call itself errors.
+Use `fresh` for a new dispatch and `continuation` for SendMessage. Use the receiving stage and take the start's `--cli`, `--model`, and `--effort` from the surfaced `result.cli`, `result.model`, and `result.effort` in `fab dispatch resolve <stage> -o yaml`. Omit flags with empty values. A continuation uses the original worker's resolved values under § Worker Continuation's profile fixity. Use `--state done` whenever the tool returns a worker result, including `verdict: fail` or `status: failure`. Use `--state failed` when the tool call itself errors.
+
+A SendMessage acknowledgement leaves the continuation open. Wait for the receiving worker's stage result before logging `end`, so the duration includes the continuation's work.
+
+#### Publish history after dispatched ship and review-pr
+
+After a dispatched worker returns and its `end` is recorded, check the worker's stage result. Publish on either dispatch arm only for these outcomes:
+
+- `ship` returns `status: success` with a nonempty `pr_url`.
+- `review-pr` returns `outcome: success` or `outcome: no-reviews`.
+
+For any other outcome, leave the end in local history. Inline ship skips this procedure.
+
+For an eligible result, run `git branch --show-current` in the sequencer worktree. Proceed only when the branch equals `{name}` or contains `{name}` as a literal substring, matching the `/git-pr` branch guard. An empty or mismatched branch leaves the end local.
+
+On the matching branch, check `git status --porcelain -- "fab/changes/{name}/.history.jsonl"`. A clean file ends the procedure. If it changed, run `git add -- "fab/changes/{name}/.history.jsonl"`, then `git commit --only -m "Record {stage} dispatch end" -- "fab/changes/{name}/.history.jsonl"`. After the commit succeeds, run plain `git push`. Report a check, commit, or push failure as a warning and preserve the worker's outcome.
 
 #### CLI adapter
 

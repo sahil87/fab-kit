@@ -22,28 +22,91 @@ func dispatchHistoryRun(stage string, rec *dispatch.Dispatch) log.DispatchRun {
 	}
 }
 
-func dispatchHistoryStart(cmd *cobra.Command, changeArg string, run log.DispatchRun, priorResultTS time.Time) {
+// saveDispatchStart publishes the record and its token while the history lock
+// is held, so an end observer can wait for the matching start to be appended.
+func saveDispatchStart(cmd *cobra.Command, changeArg, dir string, rec *dispatch.Dispatch, run log.DispatchRun) error {
+	var saveErr error
+	saveAttempted := false
 	withDispatchHistory(cmd, changeArg, func(changeDir string) error {
-		if !priorResultTS.IsZero() {
-			if _, err := log.DispatchEnd(changeDir, run, string(dispatch.StateDone), priorResultTS); err != nil {
-				return err
-			}
+		_, err := log.DispatchStart(changeDir, run, func(token string) error {
+			saveAttempted = true
+			rec.Run = token
+			saveErr = dispatch.Save(dir, run.Stage, rec)
+			return saveErr
+		})
+		if saveErr != nil {
+			return nil // The caller reports the record save failure itself.
 		}
-		return log.DispatchStart(changeDir, run)
+		return err
 	})
+	if saveAttempted {
+		return saveErr
+	}
+	// History setup failed before publication. The worker still needs a record.
+	rec.Run = ""
+	return dispatch.Save(dir, run.Stage, rec)
 }
 
-func dispatchHistoryEnd(cmd *cobra.Command, changeArg, dir, stage string, rec *dispatch.Dispatch, state dispatch.State) {
-	switch state {
+type dispatchEndObservation struct {
+	token string
+	mode  dispatch.Mode
+	state dispatch.State
+	endTS time.Time
+}
+
+func dispatchHistoryEnd(cmd *cobra.Command, changeArg, dir, stage string, observed dispatchEndObservation) {
+	if observed.token == "" {
+		return
+	}
+	switch observed.state {
 	case dispatch.StateDone, dispatch.StateFailed, dispatch.StateFailedNoResult, dispatch.StateOrphaned, dispatch.StateKilled:
 	default:
 		return
 	}
-	endTS := dispatchEndTime(dir, stage, rec.Mode(), state, time.Now())
 	withDispatchHistory(cmd, changeArg, func(changeDir string) error {
-		_, err := log.DispatchEnd(changeDir, dispatchHistoryRun(stage, rec), string(state), endTS)
-		return err
+		return appendObservedDispatchEnd(changeDir, dir, stage, observed)
 	})
+}
+
+func appendObservedDispatchEnd(changeDir, dir, stage string, observed dispatchEndObservation) error {
+	current, err := dispatch.Load(dir, stage)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// The first read preceded the terminal signals and timestamp. This
+	// second read must still identify the same run before we write an end.
+	if current.Run == "" || current.Run != observed.token {
+		return nil
+	}
+	return appendDispatchHistoryEnd(changeDir, stage, observed)
+}
+
+func appendDispatchHistoryEnd(changeDir, stage string, observed dispatchEndObservation) error {
+	run := log.DispatchRun{Stage: stage, Rung: string(observed.mode)}
+	_, err := log.DispatchEnd(changeDir, run, observed.token, string(observed.state), observed.endTS)
+	return err
+}
+
+// closePriorDispatch records the old attempt's outcome while its result and
+// exit signals still exist. Launch and reuse guards run before this call.
+func closePriorDispatch(cmd *cobra.Command, changeArg, dir, id, stage string) {
+	prior, err := dispatch.Load(dir, stage)
+	if os.IsNotExist(err) {
+		return
+	}
+	if err != nil {
+		warnDispatchHistory(cmd, err)
+		return
+	}
+	observed, err := observeDispatch(dir, id, stage, prior)
+	if err != nil {
+		warnDispatchHistory(cmd, err)
+		return
+	}
+	dispatchHistoryEnd(cmd, changeArg, dir, stage, observed.history)
 }
 
 func dispatchEndTime(dir, stage string, mode dispatch.Mode, state dispatch.State, observed time.Time) time.Time {
@@ -77,6 +140,10 @@ func withDispatchHistory(cmd *cobra.Command, changeArg string, write func(change
 		return write(changeDir)
 	}()
 	if err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %s: dispatch history: %v\n", cmd.CommandPath(), err)
+		warnDispatchHistory(cmd, err)
 	}
+}
+
+func warnDispatchHistory(cmd *cobra.Command, err error) {
+	fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %s: dispatch history: %v\n", cmd.CommandPath(), err)
 }

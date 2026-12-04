@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
@@ -58,6 +59,11 @@ type dispatchStatusJSON struct {
 	Exit      *int   `json:"exit,omitempty"`
 }
 
+type dispatchObservation struct {
+	dispatchStatusJSON
+	history dispatchEndObservation
+}
+
 func runDispatchStatus(cmd *cobra.Command, changeArg, stage string, jsonFlag bool) error {
 	dir, id, err := resolveDispatchDir(changeArg)
 	if err != nil {
@@ -72,8 +78,8 @@ func runDispatchStatus(cmd *cobra.Command, changeArg, stage string, jsonFlag boo
 	if err != nil {
 		return err
 	}
-	dispatchHistoryEnd(cmd, changeArg, dir, stage, rec, dispatch.State(out.State))
-	return renderDispatchState(cmd, out, jsonFlag)
+	dispatchHistoryEnd(cmd, changeArg, dir, stage, out.history)
+	return renderDispatchState(cmd, out.dispatchStatusJSON, jsonFlag)
 }
 
 // loadDispatchRecord loads {stage}.yaml, translating "no such file" into the
@@ -84,11 +90,15 @@ func loadDispatchRecord(dir, changeArg, stage string) (*dispatch.Dispatch, error
 	rec, err := dispatch.Load(dir, stage)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("no dispatch for %s/%s (run `fab dispatch start` for a headless worker, or `fab dispatch open` for a pane worker, first)", changeArg, stage)
+			return nil, noDispatchRecordError(changeArg, stage)
 		}
 		return nil, err
 	}
 	return rec, nil
+}
+
+func noDispatchRecordError(changeArg, stage string) error {
+	return fmt.Errorf("no dispatch for %s/%s (run `fab dispatch start` for a headless worker, or `fab dispatch open` for a pane worker, first)", changeArg, stage)
 }
 
 // paneWorkerAlive reports whether the pane a pane-dispatch record names is
@@ -128,12 +138,12 @@ func paneWorkerAlive(rec *dispatch.Dispatch) bool {
 // on every tick, so `wait` and `status` cannot report different states for the
 // same on-disk signals. Keeping it a single function (rather than duplicating the
 // branch in the wait command) is what makes that guarantee structural.
-func observeDispatch(dir, id, stage string, rec *dispatch.Dispatch) (dispatchStatusJSON, error) {
-	out := dispatchStatusJSON{
+func observeDispatch(dir, id, stage string, rec *dispatch.Dispatch) (dispatchObservation, error) {
+	out := dispatchObservation{dispatchStatusJSON: dispatchStatusJSON{
 		Change: id,
 		Stage:  stage,
 		Mode:   string(rec.Mode()),
-	}
+	}}
 
 	var state dispatch.State
 	if rec.IsPane() {
@@ -168,6 +178,10 @@ func observeDispatch(dir, id, stage string, rec *dispatch.Dispatch) (dispatchSta
 		}
 	}
 	out.State = string(state)
+	out.history = dispatchEndObservation{token: rec.Run, mode: rec.Mode(), state: state}
+	if rec.Run != "" && state != dispatch.StateRunning {
+		out.history.endTS = dispatchEndTime(dir, stage, rec.Mode(), state, time.Now())
+	}
 	return out, nil
 }
 

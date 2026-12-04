@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -42,6 +44,47 @@ const bootingPaneCommand = "stty -echo; exec sleep 300"
 // baseline diff (settledPane/settledCapture) requires one, and a bare `cat`
 // screen stays empty until something is typed.
 const readyPaneCommand = "echo READY-PANE; exec cat"
+
+func TestDispatchReady_WaitsForDeliveryAndRefusesMidStageInput(t *testing.T) {
+	repoRoot, id := setupDispatchRepo(t, "")
+	const stage, server = "apply", "fabtest-ready-during-delivery"
+	_, paneID := newTmuxPane(t, server, readyPaneCommand, 200)
+	dir := seedPaneDispatch(t, repoRoot, id, stage, paneID, server)
+	rec, err := dispatch.Load(dir, stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Delivered = true
+	if err := dispatch.Save(dir, stage, rec); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, dispatch.ResultPath(dir, stage), "status: success\n")
+	continuation := filepath.Join(dir, "apply-continuation.md")
+	mustWrite(t, continuation, "rework the change\n")
+	control, finish := pauseDispatchDelivery(t, dir, id, stage, "", "--prompt-file", continuation)
+	current, err := dispatch.Load(dir, stage)
+	if err != nil || !current.Delivered {
+		t.Fatalf("record after Enter = %+v, %v; want delivery marker set", current, err)
+	}
+	keysPath := filepath.Join(control, "keys")
+	before, err := os.ReadFile(keysPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readyResult := contendWithDelivery(t, finish, func() error {
+		_, err := runReady(t, id, stage)
+		return err
+	})
+	if err := finish(); err != nil {
+		t.Fatalf("deliver: %v", err)
+	}
+	if err := readyResult(); err == nil || !strings.Contains(err.Error(), "still running") {
+		t.Fatalf("ready = %v; want mid-stage refusal", err)
+	}
+	if after, err := os.ReadFile(keysPath); err != nil || string(after) != string(before) {
+		t.Fatalf("ready sent input: keys before %q, after %q (%v)", before, after, err)
+	}
+}
 
 // TestDispatchReady_RefusesAMidStageWorker: the probe is a SENDER — it types the
 // sentinel and presses C-u — so it is bound by the same no-input-injection rule as

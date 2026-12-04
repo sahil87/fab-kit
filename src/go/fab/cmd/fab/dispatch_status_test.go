@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/log"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 )
 
@@ -30,9 +32,13 @@ func seedDispatch(t *testing.T, repoRoot, id, stage string, pid int) string {
 func TestDispatchStatus_WarnsWhenHistoryIsUnreadable(t *testing.T) {
 	repoRoot, id := setupDispatchRepo(t, "sh -c 'exit 0'")
 	dir := seedDispatch(t, repoRoot, id, "apply", os.Getpid())
+	seedDispatchHistory(t, repoRoot, "apply")
 	mustWrite(t, dispatch.ExitPath(dir, "apply"), "0\n")
 	mustWrite(t, dispatch.ResultPath(dir, "apply"), "status: success\n")
 	// A directory at the history path is unopenable regardless of permissions.
+	if err := os.Remove(dispatchHistoryPath(repoRoot)); err != nil {
+		t.Fatal(err)
+	}
 	mustMkdir(t, dispatchHistoryPath(repoRoot))
 	cmd := dispatchStatusCmd()
 	var out, stderr bytes.Buffer
@@ -44,6 +50,39 @@ func TestDispatchStatus_WarnsWhenHistoryIsUnreadable(t *testing.T) {
 	}
 	if warning := stderr.String(); !strings.HasPrefix(warning, "Warning: ") || strings.Count(warning, "\n") != 1 {
 		t.Errorf("expected one stderr warning, got %q", warning)
+	}
+}
+
+func TestDispatchStatus_DoesNotCloseNativeRun(t *testing.T) {
+	repoRoot, id := setupDispatchRepo(t, "sh -c 'exit 0'")
+	dir := seedDispatch(t, repoRoot, id, "review", os.Getpid())
+	seedDispatchHistory(t, repoRoot, "review")
+	mustWrite(t, dispatch.ExitPath(dir, "review"), "0\n")
+	mustWrite(t, dispatch.ResultPath(dir, "review"), "status: success\n")
+	if out, err := runStatus(t, id, "review"); err != nil || out != "done\n" {
+		t.Fatalf("first status = %q, %v; want done", out, err)
+	}
+	historyPath := dispatchHistoryPath(repoRoot)
+	native := log.DispatchRun{Stage: "review", Rung: string(dispatch.ModeNative), Kind: dispatch.KindFresh}
+	nativeToken, err := log.DispatchStart(filepath.Dir(historyPath), native, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if out, err := runStatus(t, id, "review"); err != nil || out != "done\n" {
+			t.Fatalf("repeated status = %q, %v; want done", out, err)
+		}
+	}
+	events := readDispatchEvents(t, historyPath)
+	if len(events) != 3 || events[1]["action"] != "end" || events[1]["run"] != events[0]["run"] || events[2]["run"] != nativeToken {
+		t.Fatalf("want closed headless run and open native run, got %v", events)
+	}
+	if err := runLogDispatch(id, "end", native, "done"); err != nil {
+		t.Fatal(err)
+	}
+	events = readDispatchEvents(t, historyPath)
+	if len(events) != 4 || events[3]["action"] != "end" || events[3]["run"] != nativeToken {
+		t.Fatalf("want native end, got %v", events)
 	}
 }
 

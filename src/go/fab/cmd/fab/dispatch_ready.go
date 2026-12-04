@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"os"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
@@ -65,7 +67,19 @@ func dispatchReadyCmd() *cobra.Command {
 // classification, mirroring `wait`'s rule that an observed answer is a success
 // however inconvenient the answer is.
 func runDispatchReady(cmd *cobra.Command, changeArg, stage string) error {
-	rec, dir, _, err := loadPaneDispatch(changeArg, stage, "ready")
+	dir, _, err := resolveDispatchDir(changeArg)
+	if err != nil {
+		return err
+	}
+	unlock, err := lockDispatchRecord(dir, stage)
+	if errors.Is(err, os.ErrNotExist) {
+		return noDispatchRecordError(changeArg, stage)
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	rec, err := loadPaneDispatch(dir, changeArg, stage, "ready")
 	if err != nil {
 		return err
 	}
@@ -100,11 +114,8 @@ func runDispatchReady(cmd *cobra.Command, changeArg, stage string) error {
 	return nil
 }
 
-// loadPaneDispatch resolves a change/stage to a PANE dispatch record with a live
-// pane, or an actionable error. It returns the record, its dispatch dir, and the
-// resolved 4-char change ID — the id because the family's report lines name
-// `<id>/<stage>` whatever spelling of the change the caller typed. Shared by
-// `ready` and `deliver`, the two verbs that only make sense against a pane.
+// loadPaneDispatch reads a live pane dispatch under the caller's record lock.
+// It is shared by ready and deliver.
 //
 // The two refusals are distinct on purpose: a headless record means the caller
 // wanted a different command entirely, while a dead pane means the worker this
@@ -113,22 +124,18 @@ func runDispatchReady(cmd *cobra.Command, changeArg, stage string) error {
 // identity-checked (paneWorkerAlive): a restart-aliased pane is an impostor, so
 // the refusal fires for it too — no sentinel or pointer is ever typed into an
 // unrelated pane.
-func loadPaneDispatch(changeArg, stage, verb string) (rec *dispatch.Dispatch, dir, id string, err error) {
-	dir, id, err = resolveDispatchDir(changeArg)
+func loadPaneDispatch(dir, changeArg, stage, verb string) (*dispatch.Dispatch, error) {
+	rec, err := loadDispatchRecord(dir, changeArg, stage)
 	if err != nil {
-		return nil, "", "", err
-	}
-	rec, err = loadDispatchRecord(dir, changeArg, stage)
-	if err != nil {
-		return nil, "", "", err
+		return nil, err
 	}
 	if !rec.IsPane() {
-		return nil, "", "", fmt.Errorf("%s/%s is a headless dispatch; `fab dispatch %s` applies only to pane workers (a headless worker is handed its prompt on stdin by `fab dispatch start`)",
+		return nil, fmt.Errorf("%s/%s is a headless dispatch; `fab dispatch %s` applies only to pane workers (a headless worker is handed its prompt on stdin by `fab dispatch start`)",
 			changeArg, stage, verb)
 	}
 	if !paneWorkerAlive(rec) {
-		return nil, "", "", fmt.Errorf("pane %s for %s/%s is gone; run `fab dispatch restart %s %s` to open a fresh worker",
+		return nil, fmt.Errorf("pane %s for %s/%s is gone; run `fab dispatch restart %s %s` to open a fresh worker",
 			rec.Pane, changeArg, stage, changeArg, stage)
 	}
-	return rec, dir, id, nil
+	return rec, nil
 }

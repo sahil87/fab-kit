@@ -60,10 +60,17 @@ func TestDispatchOpen_ReusePane(t *testing.T) {
 	if err := dispatch.Save(dir, "apply", source); err != nil {
 		t.Fatal(err)
 	}
-	mustWrite(t, dispatch.ResultPath(dir, "apply"), "status: success\n")
+	source.Run = seedDispatchHistory(t, repoRoot, "apply")
+	sourceResult := dispatch.ResultPath(dir, "apply")
+	mustWrite(t, sourceResult, "status: success\n")
+	sourceEnd := time.Now().Add(-35 * time.Second).UTC().Truncate(time.Second)
+	if err := os.Chtimes(sourceResult, sourceEnd, sourceEnd); err != nil {
+		t.Fatal(err)
+	}
 	if err := dispatch.Save(dir, "hydrate", &dispatch.Dispatch{PID: os.Getpid()}); err != nil {
 		t.Fatal(err)
 	}
+	targetRun := seedDispatchHistory(t, repoRoot, "hydrate")
 	stale := []string{
 		dispatch.ExitPath(dir, "hydrate"),
 		dispatch.ResultPath(dir, "hydrate"),
@@ -97,8 +104,10 @@ func TestDispatchOpen_ReusePane(t *testing.T) {
 		t.Errorf("hydrate profile = %+v, want reused profile from %+v", rec, source)
 	}
 	historyPath := dispatchHistoryPath(repoRoot)
-	if events := readDispatchEvents(t, historyPath); len(events) != 0 {
-		t.Errorf("opening a reused pane recorded worker history before delivery: %v", events)
+	events := readDispatchEvents(t, historyPath)
+	if rec.Run != "" || len(events) != 4 || events[2]["action"] != "end" || events[2]["run"] != targetRun ||
+		events[3]["action"] != "end" || events[3]["run"] != source.Run || events[3]["ts"] != sourceEnd.Format(time.RFC3339) {
+		t.Fatalf("reuse should close prior target and source runs before delivery: %v", events)
 	}
 	record := readReuseFiles(t, dir)[filepath.Base(dispatch.YAMLPath(dir, "hydrate"))]
 	if rec.Delivered || strings.Contains(record, "delivered:") {
@@ -128,10 +137,10 @@ func TestDispatchOpen_ReusePane(t *testing.T) {
 	if err != nil || out != want {
 		t.Fatalf("deliver = %q, %v; want %q (stderr: %s)", out, err, want, stderr)
 	}
-	events := readDispatchEvents(t, historyPath)
-	if len(events) != 1 || events[0]["action"] != "start" || events[0]["stage"] != "hydrate" ||
-		events[0]["rung"] != "pane" || events[0]["kind"] != "reuse" || events[0]["cli"] != source.Cli ||
-		events[0]["model"] != source.Model || events[0]["effort"] != source.Effort {
+	events = readDispatchEvents(t, historyPath)
+	if len(events) != 5 || events[4]["action"] != "start" || events[4]["stage"] != "hydrate" ||
+		events[4]["rung"] != "pane" || events[4]["kind"] != "reuse" || events[4]["cli"] != source.Cli ||
+		events[4]["model"] != source.Model || events[4]["effort"] != source.Effort {
 		t.Fatalf("want a hydrate start with the source profile, got %v", events)
 	}
 	mustWrite(t, dispatch.ResultPath(dir, "hydrate"), "status: success\n")
@@ -529,6 +538,9 @@ func readReuseFiles(t *testing.T, dir string) map[string]string {
 	}
 	files := make(map[string]string, len(entries))
 	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".yaml.lock") {
+			continue // Persistent flock sidecars are independent of attempt data.
+		}
 		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
 		if err != nil {
 			t.Fatal(err)

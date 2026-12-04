@@ -113,10 +113,12 @@ gig's `start` and `run` commands are **never merged and never substitute for eac
 |------|-----------|----------|
 | `{stage}-prompt.md` | `start`/`open` (from stdin) | the stage prompt — piped to the dispatched command's stdin (headless) or **pointed at** by the one-line prompt `deliver` types into the pane worker. Also **`restart`'s input**, which reads it and leaves it byte-identical (see § restart) |
 | `{stage}-continuation.md` *(convention)* | the sequencer | a rework-cycle continuation prompt for the pane-arm resume, handed over with `deliver --prompt-file`. fab neither writes nor requires it; the path is the wiring's convention (`_preamble.md` § Pane-arm continuation) and it is cleaned with the rest of the dir |
-| `{stage}.yaml` | `start`, `open`, `restart`, and `deliver` | `spawn_cmd`, `started_at`, and the optional worker profile fields `cli`, `model`, `effort`, and `kind`. The mode-specific fields are `pid`/`pgid`/`timeout` (headless) or `pane`/`window`/`server`/`pane_pid`/`delivered` (pane). `window` holds `fab-{id}-{stage}` as the tmux window name or split pane title. Empty mode-specific and profile fields are omitted. Fab derives the mode from the identity fields. |
+| `{stage}.yaml` | `start`, `open`, `restart`, and `deliver` | `spawn_cmd`, `started_at`, the optional worker profile fields `cli`, `model`, `effort`, and `kind`, and the optional history token `run`. The mode-specific fields are `pid`/`pgid`/`timeout` (headless) or `pane`/`window`/`server`/`pane_pid`/`delivered` (pane). `window` holds `fab-{id}-{stage}` as the tmux window name or split pane title. Empty optional fields are omitted. Fab derives the mode from the identity fields. |
 | `{stage}.log` | the wrapper | combined stdout+stderr of the dispatched command — **headless only** (a pane worker's output is tmux scrollback) |
 | `{stage}.exit` | the wrapper | the exit code (`echo $? > ...`) — its presence is the "process finished" signal; **headless only** |
 | `{stage}-result.yaml` | the dispatched agent (contract) | the stage result; presence is required for `done` in both modes, and is the **sole** completion signal in pane mode |
+
+`deliver`, `ready`, `kill`, `start`, `open`, and `restart` share an exclusive lock on the addressed `{stage}.yaml` record, held using the sibling `{stage}.yaml.lock` file. `open --reuse-pane` locks its target stage. Delivery holds the lock from before sending any key through history reconciliation. `ready` reads the record under the lock and refuses mid-stage input. Relaunch holds the lock through publication of the replacement, and `kill` holds it through termination. Lock waits are bounded and a timeout is reported as a command error.
 
 ### Worker run history
 
@@ -125,11 +127,14 @@ gig's `start` and `run` commands are **never merged and never substitute for eac
 | Command | History event |
 |---------|---------------|
 | `start`, headless `restart` | `start` after the successful launch and record save |
-| `deliver` | `start` at verified pane delivery. `--prompt-file` selects `continuation`; otherwise the launch record supplies the kind. If delivery stashed a prior result for a still-open run, it first records `end` with `state: done` at that result's mtime. |
+| `deliver` | `start` at verified pane delivery. `--prompt-file` selects `continuation`; otherwise the launch record supplies the kind. A stashed result closes a still-open prior run before the new start. A result from the new run that arrives during verification closes it after the start. Both ends use their result's mtime. |
+| `start`, fresh `open`, `restart`, `open --reuse-pane` | After the launch guards pass, close the prior target run with its observed terminal state and timestamp before clearing its files. Reuse also closes the source run at its result's mtime. |
 | `wait`, `status`, `reap` | `end` when they observe `done`, `failed`, `failed (no-result)`, or `orphaned` |
-| `kill` | `end` with `state: killed` for a running worker, or with the observed state for an already terminal worker |
+| `kill` | `end` with `state: killed` before terminating a running worker, or with the observed state for an already terminal worker |
 
-The terminal timestamp comes from `{stage}-result.yaml` mtime for `done`, `{stage}.exit` mtime for headless `failed` and `failed (no-result)`, observation time for `orphaned`, and kill time for `killed`. If an artifact mtime is unavailable, Fab uses observation time. The first end for an open run closes it. Telemetry failures print a stderr warning and preserve the command's stdout and exit code.
+Each CLI start saves its `run` token in `{stage}.yaml` before appending the event. Terminal observers read the token before checking the result, exit, and liveness signals, then check it again before writing the end. They close only the still-open run identified by the same nonempty token in both reads. Each wait tick reads the current record, so a wait armed before delivery can observe the delivered run.
+
+The terminal timestamp comes from `{stage}-result.yaml` mtime for `done`, `{stage}.exit` mtime for headless `failed` and `failed (no-result)`, observation time for `orphaned`, and the time just before termination for `killed`. If an artifact mtime is unavailable, Fab uses observation time. Telemetry failures print a stderr warning and preserve the command's stdout and exit code.
 
 ### fab dispatch resolve — `fab dispatch resolve <stage|role> [-o yaml] [--cli <name>] [--model <id>] [--effort <level>]`
 
@@ -294,8 +299,8 @@ Verification is the point: a spawn-time positional prompt either is or is not in
 
 - **`--prompt-file <path>`** points the worker at a different prompt. For a pane-arm resume, it delivers the continuation prompt to the stage's still-live pane. See `_preamble.md` § Worker Continuation for the prompt rules and fallback. With no flag the pointer names `{stage}-prompt.md`.
 - **The previous attempt's `{stage}-result.yaml` and `{stage}.exit` are taken out of the way before the first send** — so a continuation reads `running` again rather than letting the next `wait` return immediately on the last cycle's result — and **restored if no attempt verifies**. Only a delivery that landed has superseded them; a failed continuation that kept `delivered: true` with no result would read `running`, which `deliver` and `open` both refuse, leaving the mandatory fresh-dispatch fallback unexecutable without a `kill`.
-- **The delivery marker** (`delivered: true` in `{stage}.yaml`) is written only after verification succeeds and reflects the **last recorded verification**. Prompt submission can succeed before the marker is saved, and a failed continuation retains the prior `true`. See `_preamble.md` § CLI-Adapter Dispatch (existing-record check) for how the sequencer uses the marker on takeover.
-- **Worker history.** Verified delivery appends the pane `start` event. See [Worker run history](#worker-run-history) for kinds and continuation behavior.
+- **The delivery record** carries the new `run` token with `delivered` unset before the first keystroke. After the pointer echoes, `deliver` sets `delivered: true` just before pressing Enter. Failed delivery restores the prior token and delivery marker. See `_preamble.md` § CLI-Adapter Dispatch (existing-record check) for how the sequencer uses the marker on takeover.
+- **Worker history.** Verified delivery appends the pane `start` event and then checks for a result that already arrived. See [Worker run history](#worker-run-history) for kinds and continuation behavior.
 - Delivery refuses before any keystroke for a headless record, a dead pane, a missing prompt file, or a mid-stage worker (`delivered: true` with no result). A completed record can receive a continuation when its pane is free. If another running stage of the same change names the same pane and socket, the shared guard names the occupying stage and leaves the addressed stage's result in place. The occupancy check skips siblings with results and warns on unreadable sibling records.
 - Output: `delivered <id>/<stage> (pane %N, prompt <repo-relative-path>)` — the resolved 4-char ID, whatever spelling of the change was typed, as with `dispatched …` and `opened …`.
 

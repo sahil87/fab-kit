@@ -3,11 +3,13 @@ package main
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/log"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/resolve"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/statusfile"
 	"github.com/spf13/cobra"
 )
 
@@ -133,12 +135,12 @@ func logDispatchCmd() *cobra.Command {
 	var run log.DispatchRun
 	var state string
 	cmd := &cobra.Command{
-		Use:   "dispatch <change> <stage> <start|end> --rung <rung> --kind <kind>",
-		Short: "Log a dispatched worker run's start or end",
-		Long:  "Append worker history to .history.jsonl. Logging failures warn on stderr and exit 0.",
+		Use:   "dispatch <change> <stage> <start|end>",
+		Short: "Log a native worker run's start or end",
+		Long:  "Append native worker history to .history.jsonl. Ends copy the profile from the matching start. Logging failures warn on stderr and exit 0.",
 		Args:  cobra.ExactArgs(3),
-		Example: `  fab log dispatch b91h review start --rung native --kind fresh
-  fab log dispatch b91h review end --rung native --kind fresh --state done`,
+		Example: `  fab log dispatch b91h review start --kind fresh
+  fab log dispatch b91h review end --state done`,
 		Run: func(cmd *cobra.Command, args []string) {
 			run.Stage = args[1]
 			if err := runLogDispatch(args[0], args[2], run, state); err != nil {
@@ -146,11 +148,11 @@ func logDispatchCmd() *cobra.Command {
 			}
 		},
 	}
-	cmd.Flags().StringVar(&run.Rung, "rung", "", "Dispatch rung (native, pane, or headless)")
-	cmd.Flags().StringVar(&run.Kind, "kind", "", "Run kind (fresh, continuation, restart, or reuse)")
-	cmd.Flags().StringVar(&run.Cli, "cli", "", "Resolved worker CLI")
-	cmd.Flags().StringVar(&run.Model, "model", "", "Resolved worker model")
-	cmd.Flags().StringVar(&run.Effort, "effort", "", "Resolved worker effort")
+	cmd.Flags().StringVar(&run.Rung, "rung", string(dispatch.ModeNative), "Dispatch rung (native only)")
+	cmd.Flags().StringVar(&run.Kind, "kind", dispatch.KindFresh, "Run kind for start (fresh or continuation)")
+	cmd.Flags().StringVar(&run.Cli, "cli", "", "Resolved worker CLI for start")
+	cmd.Flags().StringVar(&run.Model, "model", "", "Resolved worker model for start")
+	cmd.Flags().StringVar(&run.Effort, "effort", "", "Resolved worker effort for start")
 	cmd.Flags().StringVar(&state, "state", "", "Terminal worker state (required for end)")
 	return cmd
 }
@@ -159,22 +161,22 @@ func runLogDispatch(changeArg, action string, run log.DispatchRun, state string)
 	if action != log.DispatchActionStart && action != log.DispatchActionEnd {
 		return fmt.Errorf("invalid action %q (expected start or end)", action)
 	}
-	if action == log.DispatchActionEnd {
+	if statusfile.StageNumber(run.Stage) == 0 {
+		return fmt.Errorf("unknown stage %q (valid: %s)", run.Stage, strings.Join(statusfile.StageOrder, ", "))
+	}
+	if run.Rung != string(dispatch.ModeNative) {
+		return fmt.Errorf("invalid --rung %q (expected native)", run.Rung)
+	}
+	if action == log.DispatchActionStart {
+		if run.Kind != dispatch.KindFresh && run.Kind != dispatch.KindContinuation {
+			return fmt.Errorf("invalid --kind %q (expected fresh or continuation)", run.Kind)
+		}
+	} else {
 		switch dispatch.State(state) {
 		case dispatch.StateDone, dispatch.StateFailed, dispatch.StateFailedNoResult, dispatch.StateOrphaned, dispatch.StateKilled:
 		default:
 			return fmt.Errorf("end requires a valid terminal --state, got %q", state)
 		}
-	}
-	switch dispatch.Mode(run.Rung) {
-	case dispatch.ModeNative, dispatch.ModePane, dispatch.ModeHeadless:
-	default:
-		return fmt.Errorf("invalid --rung %q", run.Rung)
-	}
-	switch run.Kind {
-	case dispatch.KindFresh, dispatch.KindContinuation, dispatch.KindRestart, dispatch.KindReuse:
-	default:
-		return fmt.Errorf("invalid --kind %q", run.Kind)
 	}
 	fabRoot, err := resolve.FabRoot()
 	if err != nil {
@@ -185,9 +187,10 @@ func runLogDispatch(changeArg, action string, run log.DispatchRun, state string)
 		return err
 	}
 	if action == log.DispatchActionStart {
-		return log.DispatchStart(changeDir, run)
+		_, err := log.DispatchStart(changeDir, run, nil)
+		return err
 	}
-	appended, err := log.DispatchEnd(changeDir, run, state, time.Now())
+	appended, err := log.DispatchEnd(changeDir, run, "", state, time.Now())
 	if err == nil && !appended {
 		return fmt.Errorf("no open dispatch start for %s/%s", changeArg, run.Stage)
 	}

@@ -1,6 +1,7 @@
 package log
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -240,8 +241,16 @@ func TestDispatchHistoryShape(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, historyName)
 	run := DispatchRun{Stage: "apply", Rung: "pane", Kind: "fresh", Cli: "codex", Model: "gpt-6.2-sol", Effort: "xhigh"}
-	if err := DispatchStart(dir, run); err != nil {
-		t.Fatal(err)
+	var published string
+	token, err := DispatchStart(dir, run, func(token string) error {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("start must follow token publication: %v", err)
+		}
+		published = token
+		return nil
+	})
+	if _, hexErr := hex.DecodeString(token); err != nil || hexErr != nil || len(token) != 8 || token != strings.ToLower(token) || token != published {
+		t.Fatalf("DispatchStart token = %q, published %q, error = %v", token, published, err)
 	}
 	start := parseJSON(t, readLastLine(t, path))
 	startTS, err := time.Parse(time.RFC3339, start["ts"].(string))
@@ -249,23 +258,22 @@ func TestDispatchHistoryShape(t *testing.T) {
 		t.Fatalf("start timestamp = %v (%v), want RFC3339 UTC", startTS, err)
 	}
 	want := map[string]interface{}{
-		"event": "dispatch", "ts": start["ts"], "action": "start", "stage": "apply", "rung": "pane", "kind": "fresh",
+		"event": "dispatch", "ts": start["ts"], "action": "start", "stage": "apply", "rung": "pane", "kind": "fresh", "run": token,
 		"cli": "codex", "model": "gpt-6.2-sol", "effort": "xhigh",
 	}
 	if !reflect.DeepEqual(start, want) {
 		t.Fatalf("start = %v, want %v", start, want)
 	}
 	endTS := startTS.Add(1769 * time.Second)
-	if appended, err := DispatchEnd(dir, run, "done", endTS); err != nil || !appended {
+	observer := DispatchRun{Stage: run.Stage, Rung: run.Rung, Kind: "restart", Effort: "low"}
+	if appended, err := DispatchEnd(dir, observer, token, "done", endTS); err != nil || !appended {
 		t.Fatalf("DispatchEnd = %t, %v", appended, err)
 	}
 	want["ts"], want["action"], want["state"], want["duration_s"] = endTS.Format(time.RFC3339), "end", "done", float64(1769)
 	if end := parseJSON(t, readLastLine(t, path)); !reflect.DeepEqual(end, want) {
 		t.Fatalf("end = %v, want %v", end, want)
 	}
-	if err := DispatchStart(dir, DispatchRun{Stage: "review", Rung: "native", Kind: "fresh"}); err != nil {
-		t.Fatal(err)
-	}
+	startTestRun(t, dir, DispatchRun{Stage: "review", Rung: "native", Kind: "fresh"})
 	withoutProfile := parseJSON(t, readLastLine(t, path))
 	for _, field := range []string{"cli", "model", "effort"} {
 		if _, ok := withoutProfile[field]; ok {
@@ -279,14 +287,11 @@ func TestDispatchEndCorrelatesAcrossStagesAndObservers(t *testing.T) {
 	now := time.Now()
 	apply := DispatchRun{Stage: "apply", Rung: "pane", Kind: "continuation"}
 	review := DispatchRun{Stage: "review", Rung: "native", Kind: "fresh"}
-	if appended, err := DispatchEnd(dir, review, "done", now); err != nil || appended {
+	if appended, err := DispatchEnd(dir, review, "", "done", now); err != nil || appended {
 		t.Fatalf("end against missing history = %t, %v", appended, err)
 	}
-	for _, run := range []DispatchRun{apply, review} {
-		if err := DispatchStart(dir, run); err != nil {
-			t.Fatal(err)
-		}
-	}
+	applyToken := startTestRun(t, dir, apply)
+	startTestRun(t, dir, review)
 	path := filepath.Join(dir, historyName)
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
@@ -305,7 +310,7 @@ func TestDispatchEndCorrelatesAcrossStagesAndObservers(t *testing.T) {
 			<-ready
 			launch := apply
 			launch.Kind = "fresh"
-			appended, err := DispatchEnd(dir, launch, "done", now.Add(-time.Hour))
+			appended, err := DispatchEnd(dir, launch, applyToken, "done", now.Add(-time.Hour))
 			if err != nil {
 				t.Errorf("DispatchEnd: %v", err)
 			}
@@ -319,10 +324,71 @@ func TestDispatchEndCorrelatesAcrossStagesAndObservers(t *testing.T) {
 	if end := parseJSON(t, readLastLine(t, path)); end["stage"] != "apply" || end["kind"] != "continuation" || end["duration_s"] != float64(0) {
 		t.Errorf("wrong correlated or clamped end: %v", end)
 	}
-	if appended, err := DispatchEnd(dir, review, "failed", now); err != nil || !appended {
+	if appended, err := DispatchEnd(dir, review, "", "failed", now); err != nil || !appended {
 		t.Fatalf("interleaved review end = %t, %v", appended, err)
 	}
-	if appended, err := DispatchEnd(dir, DispatchRun{Stage: "hydrate"}, "done", now); err != nil || appended {
+	if appended, err := DispatchEnd(dir, DispatchRun{Stage: "hydrate", Rung: "native"}, "", "done", now); err != nil || appended {
 		t.Fatalf("end without a start = %t, %v", appended, err)
 	}
+}
+
+func TestDispatchEndKeepsCLIAndNativeRunsSeparate(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, historyName)
+	headless := DispatchRun{Stage: "review", Rung: "headless", Kind: "fresh"}
+	native := DispatchRun{Stage: "review", Rung: "native", Kind: "fresh"}
+	headlessToken := startTestRun(t, dir, headless)
+	if appended, err := DispatchEnd(dir, headless, headlessToken, "done", time.Now()); err != nil || !appended {
+		t.Fatalf("headless end = %t, %v", appended, err)
+	}
+	nativeToken := startTestRun(t, dir, native)
+	for _, token := range []string{"", headlessToken, nativeToken} {
+		if appended, err := DispatchEnd(dir, headless, token, "done", time.Now()); err != nil || appended {
+			t.Fatalf("stale CLI end with %q = %t, %v", token, appended, err)
+		}
+	}
+	newHeadlessToken := startTestRun(t, dir, headless)
+	if appended, err := DispatchEnd(dir, native, "", "done", time.Now()); err != nil || !appended {
+		t.Fatalf("native end = %t, %v", appended, err)
+	}
+	if end := parseJSON(t, readLastLine(t, path)); end["run"] != nativeToken {
+		t.Fatalf("wrong native end: %v", end)
+	}
+	if appended, err := DispatchEnd(dir, headless, newHeadlessToken, "done", time.Now()); err != nil || !appended {
+		t.Fatalf("new headless end = %t, %v", appended, err)
+	}
+}
+
+func TestDispatchEndNativeRetryLeavesEarlierStartOpen(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, historyName)
+	first := DispatchRun{Stage: "apply", Rung: "native", Kind: "fresh", Model: "older-model"}
+	second := DispatchRun{Stage: "apply", Rung: "native", Kind: "continuation", Cli: "claude", Model: "current-model", Effort: "high"}
+	startTestRun(t, dir, first)
+	token := startTestRun(t, dir, second)
+	observer := DispatchRun{Stage: "apply", Rung: "native"}
+	if appended, err := DispatchEnd(dir, observer, "", "done", time.Now()); err != nil || !appended {
+		t.Fatalf("native end = %t, %v", appended, err)
+	}
+	endLine := readLastLine(t, path)
+	end := parseJSON(t, endLine)
+	if end["run"] != token || end["rung"] != second.Rung || end["kind"] != second.Kind ||
+		end["cli"] != second.Cli || end["model"] != second.Model || end["effort"] != second.Effort {
+		t.Fatalf("end did not preserve the latest start's profile: %v", end)
+	}
+	if appended, err := DispatchEnd(dir, observer, "", "done", time.Now()); err != nil || appended {
+		t.Fatalf("retried native end = %t, %v", appended, err)
+	}
+	if got := readLastLine(t, path); got != endLine {
+		t.Errorf("retry appended an event: %s", got)
+	}
+}
+
+func startTestRun(t *testing.T, dir string, run DispatchRun) string {
+	t.Helper()
+	token, err := DispatchStart(dir, run, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
 }

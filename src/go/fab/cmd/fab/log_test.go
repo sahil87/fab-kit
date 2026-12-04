@@ -105,21 +105,27 @@ func TestLogDispatch(t *testing.T) {
 	chdirTestEnv(t, root, nil)
 	path := filepath.Join(changeDir, ".history.jsonl")
 	for _, tc := range []struct {
-		name, change, action, state, warning string
+		name    string
+		args    []string
+		warning string
 	}{
-		{name: "start", change: "ab12", action: "start"},
-		{name: "end", change: "ab12", action: "end", state: "done"},
-		{name: "duplicate", change: "ab12", action: "end", state: "done", warning: "no open dispatch start"},
-		{name: "bad change", change: "zzzz", action: "start", warning: "zzzz"},
-		{name: "bad action", change: "ab12", action: "finish", warning: "invalid action"},
-		{name: "missing state", change: "ab12", action: "end", warning: "--state"},
+		{name: "start defaults to native and fresh", args: []string{"ab12", "review", "start", "--model", "claude-opus-5-5", "--effort", "high"}},
+		{name: "invalid rung on end", args: []string{"ab12", "review", "end", "--state", "done", "--rung", "headless"}, warning: `invalid --rung "headless"`},
+		{name: "end ignores profile flags", args: []string{"ab12", "review", "end", "--state", "done", "--kind", "ignored", "--cli", "ignored", "--effort", "ignored"}},
+		{name: "duplicate", args: []string{"ab12", "review", "end", "--state", "done"}, warning: "no open dispatch start"},
+		{name: "bad change", args: []string{"zzzz", "review", "start"}, warning: "zzzz"},
+		{name: "bad stage", args: []string{"ab12", "reveiw", "start"}, warning: `unknown stage "reveiw"`},
+		{name: "bad action", args: []string{"ab12", "review", "finish"}, warning: "invalid action"},
+		{name: "bad start kind", args: []string{"ab12", "review", "start", "--kind", "restart"}, warning: "invalid --kind"},
+		{name: "invalid rung on start", args: []string{"ab12", "review", "start", "--rung", "pane"}, warning: `invalid --rung "pane"`},
+		{name: "missing state", args: []string{"ab12", "review", "end"}, warning: "--state"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := logCmd()
 			var out, errOut bytes.Buffer
 			cmd.SetOut(&out)
 			cmd.SetErr(&errOut)
-			cmd.SetArgs([]string{"dispatch", tc.change, "review", tc.action, "--rung", "native", "--kind", "fresh", "--model", "claude-opus-5-5", "--effort", "high", "--state", tc.state})
+			cmd.SetArgs(append([]string{"dispatch"}, tc.args...))
 			if err := cmd.Execute(); err != nil || out.Len() != 0 {
 				t.Fatalf("log dispatch = %q, %v", out.String(), err)
 			}

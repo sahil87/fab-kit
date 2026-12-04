@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,37 @@ func TestDispatchKill_AlreadyDeadIsBenign(t *testing.T) {
 	}
 	if !strings.Contains(out, "already dead") {
 		t.Errorf("output = %q, want the already-dead report", out)
+	}
+}
+
+func TestDispatchKill_WaitsForDeliveryStartBeforeTerminating(t *testing.T) {
+	repoRoot, id := setupDispatchRepo(t, "")
+	const stage, server = "apply", "fabtest-kill-during-delivery"
+	_, paneID := newTmuxPane(t, server, readyPaneCommand, 200)
+	dir := seedPaneDispatch(t, repoRoot, id, stage, paneID, server)
+	mustWrite(t, dispatch.PromptPath(dir, stage), "apply the change\n")
+	_, finish := pauseDispatchDelivery(t, dir, id, stage, "")
+	current, err := dispatch.Load(dir, stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	killResult := contendWithDelivery(t, finish, func() error {
+		_, err := runKill(t, id, stage)
+		return err
+	})
+	if err := finish(); err != nil {
+		t.Fatalf("deliver: %v", err)
+	}
+	if err := killResult(); err != nil {
+		t.Fatalf("kill: %v", err)
+	}
+	if state, err := runStatus(t, id, stage); err != nil || state != "orphaned\n" {
+		t.Fatalf("status after kill = %q, %v; want orphaned", state, err)
+	}
+	events := readDispatchEvents(t, dispatchHistoryPath(repoRoot))
+	if len(events) != 2 || events[0]["action"] != "start" || events[0]["run"] != current.Run ||
+		events[1]["action"] != "end" || events[1]["run"] != current.Run || events[1]["state"] != "killed" {
+		t.Fatalf("want delivered start and exactly one killed end, got %v", events)
 	}
 }
 
@@ -183,7 +215,7 @@ func TestDispatchKill_AliasedPaneIsNotKilled(t *testing.T) {
 func TestDispatchKill_RecordsAlreadyTerminalState(t *testing.T) {
 	repoRoot, id := setupDispatchRepo(t, "sh -c 'exit 0'")
 	dir := seedDispatch(t, repoRoot, id, "apply", 999999)
-	seedDispatchHistory(t, repoRoot, "apply", dispatch.ModeHeadless)
+	seedDispatchHistory(t, repoRoot, "apply")
 	exit := dispatch.ExitPath(dir, "apply")
 	mustWrite(t, exit, "124\n")
 	exitTS := time.Now().Add(-40 * time.Second).UTC().Truncate(time.Second)
@@ -196,6 +228,49 @@ func TestDispatchKill_RecordsAlreadyTerminalState(t *testing.T) {
 	events := readDispatchEvents(t, dispatchHistoryPath(repoRoot))
 	if len(events) != 2 || events[1]["action"] != "end" || events[1]["state"] != "failed" || events[1]["ts"] != exitTS.Format(time.RFC3339) {
 		t.Fatalf("want failed end at the exit mtime, got %v", events)
+	}
+}
+
+func TestDispatchKill_RecordsEndBeforePaneTermination(t *testing.T) {
+	repoRoot, id := setupDispatchRepo(t, "")
+	const stage = "apply"
+	seedPaneDispatch(t, repoRoot, id, stage, "%17", "")
+	token := seedDispatchHistory(t, repoRoot, stage)
+	historyPath := dispatchHistoryPath(repoRoot)
+	t.Setenv("FAB_TEST_KILL_HISTORY", historyPath)
+	t.Setenv("FAB_TEST_KILL_GONE", filepath.Join(t.TempDir(), "gone"))
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	const fakeTmux = `#!/bin/sh
+case "$1" in
+  display-message)
+    [ ! -e "$FAB_TEST_KILL_GONE" ] || exit 1
+    case "$5" in
+      '#{pane_id}') printf '%%17\n' ;;
+      '#{pane_pid}') printf '123\n' ;;
+    esac ;;
+  kill-pane)
+    while IFS= read -r line; do
+      case "$line" in
+        *'"state":"killed"'*) : > "$FAB_TEST_KILL_GONE"; exit 0 ;;
+      esac
+    done < "$FAB_TEST_KILL_HISTORY"
+    printf 'killed event missing before termination\n' >&2
+    exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(fakeTmux), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runKill(t, id, stage); err != nil || !strings.HasPrefix(out, "killed ") {
+		t.Fatalf("kill = %q, %v; want successful pane termination", out, err)
+	}
+	if out, err := runStatus(t, id, stage); err != nil || out != "orphaned\n" {
+		t.Fatalf("post-kill status = %q, %v; want orphaned", out, err)
+	}
+	events := readDispatchEvents(t, historyPath)
+	if len(events) != 2 || events[1]["action"] != "end" || events[1]["state"] != "killed" || events[1]["run"] != token {
+		t.Fatalf("want a single killed end, got %v", events)
 	}
 }
 

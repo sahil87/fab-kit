@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
@@ -32,6 +34,14 @@ func runDispatchKill(cmd *cobra.Command, changeArg, stage string) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := lockDispatchRecord(dir, stage)
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("no dispatch for %s/%s", changeArg, stage)
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	rec, err := dispatch.Load(dir, stage)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -40,20 +50,17 @@ func runDispatchKill(cmd *cobra.Command, changeArg, stage string) error {
 		return err
 	}
 
-	// Observe before signaling so killing a completed pane records how the run
-	// actually ended. An unreadable exit signal does not prevent termination.
+	// Close a live run before signaling. Once the worker dies, observers can
+	// report orphaned, and they must find its history end already recorded.
 	observed, observeErr := observeDispatch(dir, id, stage, rec)
-	state := dispatch.State(observed.State)
 	if observeErr == nil {
-		dispatchHistoryEnd(cmd, changeArg, dir, stage, rec, state)
+		if observed.history.state == dispatch.StateRunning {
+			observed.history.state = dispatch.StateKilled
+			observed.history.endTS = time.Now()
+		}
+		dispatchHistoryEnd(cmd, changeArg, dir, stage, observed.history)
 	}
-	if err := killDispatchWorker(cmd, changeArg, stage, rec); err != nil {
-		return err
-	}
-	if state == dispatch.StateRunning {
-		dispatchHistoryEnd(cmd, changeArg, dir, stage, rec, dispatch.StateKilled)
-	}
-	return nil
+	return killDispatchWorker(cmd, changeArg, stage, rec)
 }
 
 func killDispatchWorker(cmd *cobra.Command, changeArg, stage string, rec *dispatch.Dispatch) error {

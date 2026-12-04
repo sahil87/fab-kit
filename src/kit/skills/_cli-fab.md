@@ -234,16 +234,18 @@ fab log command <cmd> [change] [args]
 fab log confidence <change> <score> <delta> <trigger>
 fab log review <change> <result> [rework]
 fab log transition <change> <stage> <action> [from] [reason] [driver]
-fab log dispatch <change> <stage> <start|end> --rung <rung> --kind <kind> [--cli <cli>] [--model <model>] [--effort <effort>] [--state <state>]
+fab log dispatch <change> <stage> <start|end> [--rung native] [--kind <fresh|continuation>] [--cli <cli>] [--model <model>] [--effort <effort>] [--state <state>]
 ```
 
 `command` is pure telemetry and **always exits 0** (given valid usage — cobra arg-count errors are usage errors that exit `2` before RunE) — it owns its best-effort contract. On any internal failure (no fab root, an explicit `[change]` that doesn't resolve, unwritable `.history.jsonl`) it prints a one-line `Warning: fab log command: …` to stderr and still exits 0, so call sites need no `2>/dev/null || true` guard and a telemetry hiccup can never become a pipeline failure mode. When `[change]` is omitted, the active change resolves from `.fab-status.yaml` (silent no-op if absent/dangling). `review`/`confidence`/`transition` keep fail-loud non-zero exits (they are auto-logged by `fab status`/`fab score` — skills never call them directly).
 
 **Common callers** — skills per `_preamble.md` Context Loading §2 (`fab log command "<skill>" "<change>"`); `finish/fail review` auto-log; `score` auto-logs confidence; `change new`/`change rename` auto-log.
 
-`dispatch` is best-effort telemetry and always exits 0 after Cobra parses the flags and three positional arguments. Internal failures, invalid field values, an `end` missing `--state`, and an `end` with no open start print one `Warning: fab log dispatch: …` line to stderr. Skills call it only on the native arm per `_preamble.md` § Native worker history. CLI workers log automatically per `_cli-fab-pane.md` § Worker run history.
+`dispatch` is best-effort telemetry and always exits 0 after Cobra parses the flags and three positional arguments. It accepts the stages `intake`, `apply`, `review`, `hydrate`, `ship`, and `review-pr`. Its sole rung is `native`, which is the default. An unknown stage, invalid field values, an `end` missing `--state`, and internal failures print one `Warning: fab log dispatch: …` line to stderr and append nothing. Skills call it per `_preamble.md` § Native worker history. CLI workers log automatically per `_cli-fab-pane.md` § Worker run history.
 
-Each JSON line carries `event: "dispatch"`, UTC RFC3339 `ts`, `stage`, `action` (`start` or `end`), `rung` (`native`, `pane`, or `headless`), `kind` (`fresh`, `continuation`, `restart`, or `reuse`), and `cli`, `model`, and `effort` when supplied. An `end` also carries `state` (`done`, `failed`, `failed (no-result)`, `orphaned`, or `killed`) and `duration_s`. The duration is the integer number of seconds since the latest open start for that stage, clamped at zero. The first end closes the run.
+Each JSON line carries `event: "dispatch"`, UTC RFC3339 `ts`, `stage`, `action` (`start` or `end`), `rung` (`native`, `pane`, or `headless`), `kind` (`fresh`, `continuation`, `restart`, or `reuse`), an eight-character lowercase hexadecimal `run` token, and `cli`, `model`, and `effort` when supplied. An `end` also carries `state` (`done`, `failed`, `failed (no-result)`, `orphaned`, or `killed`) and `duration_s`, the integer seconds since its matching start, clamped at zero.
+
+For `start`, `--kind` defaults to `fresh`. An `end` requires `--state` and ignores `--kind`, `--cli`, `--model`, and `--effort`. It copies the matched start's rung, kind, profile, and run token. `fab log dispatch … end` targets the stage's latest native start. If that start is absent or already closed, the command warns and appends nothing.
 
 ---
 
