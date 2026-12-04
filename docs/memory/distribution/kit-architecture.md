@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The three-binary architecture (fab router, fab-kit workspace lifecycle, fab-go workflow engine), src/kit/ layout and FAB_KIT_PATH override, sync and skill deployment, version tracking, command inventory including fab resolve branch queries, config, dispatch, help, exit codes, and the setup wizard and doctor."
+description: "The three-binary architecture (fab router, fab-kit workspace lifecycle, fab-go workflow engine), src/kit/ layout and FAB_KIT_PATH override, sync and skill deployment, version tracking, CLI reference ownership, command inventory including fab resolve branch queries, config, dispatch, help, exit codes, and the setup wizard and doctor."
 ---
 # Kit Architecture
 **Domain**: distribution
@@ -26,7 +26,7 @@ src/kit/
 │   ├── _cli-fab-lifecycle.md # Fab CLI reference for workspace lifecycle and config
 │   ├── _cli-fab-pr.md       # Fab CLI reference for impact and PR metadata
 │   ├── _cli-fab-docs.md     # Fab CLI reference for docs-index
-│   ├── _cli-fab-pane.md     # Fab CLI reference — `fab pane` + `fab dispatch` (selective via `helpers:`)
+│   ├── _cli-fab-pane.md     # Fab CLI reference for `fab pane` and `fab dispatch`
 │   ├── _cli-external.md     # Fab-owned external-tool content (escalation rk-notify usage, tmux/fab pane); wt/idea/rk/hop usage delegated to `<tool> skill` (selective via `helpers:`)
 │   ├── _cli-agents.md       # Agent-orchestration reference (selective via `helpers:`)
 │   ├── _generation.md       # Plan Generation Procedure (declared or read at apply entry)
@@ -332,7 +332,7 @@ The `_` (underscore) prefix denotes internal partial files that are loaded by sk
 | `_cli-fab-lifecycle.md` | By section pointer | Workspace lifecycle, configuration, diagnostics, and setup |
 | `_cli-fab-pr.md` | By section pointer | Impact calculation and PR Meta rendering and synchronization |
 | `_cli-fab-docs.md` | By section pointer | Docs-index generation, checks, and fallback |
-| `_cli-fab-pane.md` | Selective (via `helpers: [_cli-fab-pane]`) | Fab CLI reference — `fab pane` and `fab dispatch` families. No skill declares it currently; consumers reach it by pointer |
+| `_cli-fab-pane.md` | By section pointer | `fab pane` and `fab dispatch` command families |
 | `_generation.md` | Declared or read at point of use | Plan Generation Procedure |
 | `_review.md` | Declared or read at point of use | Review procedures and sequencer-side result handling rules |
 | `_srad.md` | Declared or read at point of use | Decision scoring, confidence grades, artifact markers, and the Assumptions Summary block. `/fab-continue` reads it only for intake regeneration and Plan Generation |
@@ -366,11 +366,11 @@ Outputs the tmux pane ID for a change's worktree. Signature: `fab resolve <chang
 **Rejected**: CLI tool, npm package, or Python script — all introduce system dependencies. Also rejected: binary in repo (redundant when the router manages versions). Also rejected: `FAB_BACKEND` override mechanism (Go is the only backend). Also rejected: two-binary shim model (shim was untestable in isolation, blurred workspace and workflow concerns).
 *Introduced by*: doc/fab-spec/README.md, fab/project/constitution.md, 260401-46hw-brew-install-system-shim, 260402-3ac3-three-binary-architecture
 
-### The CLI Reference Is Split by Command Family
-**Decision**: The CLI reference is two partials by command family — `_cli-fab.md` (core: change/status/score/preflight/log/resolve/config/…) and `_cli-fab-pane.md` (`fab pane`, `fab dispatch` — including `fab dispatch resolve`, the one fab-side agent query).
-**Why**: No skill declares a family file as a helper — every consumer of `fab dispatch resolve` reaches it by pointer and loads nothing. `fab pane`/`fab dispatch` are the one family large and self-contained enough to read on its own, and the resolve query is a dispatch decision.
-**Rejected**: Three files (correct only if pipeline skills ever declare a family helper — revisit then); keeping the resolution query in the core partial (it decides how a stage dispatches, so it belongs with `fab dispatch`); section-addressable helpers inside one big `_cli-fab.md` (the helper model is file-based).
-*Introduced by*: 260910-si4k-operator-rk-mandatory-helper-split
+### The CLI Reference Is Split by Consumer
+**Decision**: Five partials cover the CLI. `_cli-fab.md` owns calling conventions, exit codes, and core pipeline commands, with short entries for `batch`, `shell-init`, `skill`, `fab-help`, and `help-dump`. `_cli-fab-lifecycle.md` covers workspace lifecycle, configuration, diagnostics, and setup. `_cli-fab-pr.md` covers impact calculation and PR metadata. `_cli-fab-docs.md` covers docs-index. `_cli-fab-pane.md` covers pane and dispatch commands, including `fab dispatch resolve`.
+**Why**: Skills follow section pointers, which load the entire referenced file. Splitting by consumer lets docs, PR, and workspace callers load only the command reference they need.
+**Rejected**: A two-file layout sends docs and PR consumers to a 99 KB core file that includes 26 KB of config prose. Section-addressable reads inside a single file conflict with the file-based helper model. Declaring family files in `helpers:` loads them unconditionally, including when the caller needs no CLI detail.
+*Introduced by*: 260910-si4k-operator-rk-mandatory-helper-split, 261204-c0z4-split-cli-fab-by-consumer
 
 ### Agent Skill Deployment Strategy
 **Decision**: Agent skills are deployed as **copies** to three project-level target locations. The target table uses an explicit `AlwaysOn` field for the portable `.agents/skills/` row; the brand-specific `.claude/skills/` and `.opencode/commands/` rows are gated on `claude` and `opencode`, respectively. The Claude availability result also gates `.claude/` scaffold destinations and legacy agent cleanup. `FAB_AGENTS` overrides availability only for gated rows. `syncAgentSkills` retains a symlink mode, but no shipped target selects it. Separately, `Sync` writes no machine-level skill and cleans up stale fab-generated user-level `fab-operator` copies — covered by the Design Decision "Retired User-Level Operator Skill Is Cleaned by Marker, Never Rewritten" below.

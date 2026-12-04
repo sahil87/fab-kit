@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-04T10:13:35Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T10:20:25Z"}
     apply: {started_at: "2026-12-04T10:20:25Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T10:29:06Z"}
     review: {started_at: "2026-12-04T10:29:06Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T10:34:46Z"}
-    hydrate: {started_at: "2026-12-04T10:34:46Z", driver: fab-fff, iterations: 1}
+    hydrate: {started_at: "2026-12-04T10:34:46Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T10:37:46Z"}
+    ship: {started_at: "2026-12-04T10:37:46Z", driver: fab-fff, iterations: 1}
 prs: []
 change_type_source: explicit
 base_branch: 261204-1tz5-dispatch-helper-extraction
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 1109
+    deleted: 695
+    net: 414
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 630
+        deleted: 651
+        net: -21
     tests:
         added: 0
         deleted: 0
         net: 0
-    computed_at: "2026-12-04T10:29:06Z"
-    computed_at_stage: apply
+    computed_at: "2026-12-04T10:37:46Z"
+    computed_at_stage: hydrate
+summary: Split the Fab CLI reference by consumer and document command-family ownership.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T10:34:46Z
+last_updated: 2026-12-04T10:37:46Z
