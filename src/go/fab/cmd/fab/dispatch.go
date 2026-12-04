@@ -41,7 +41,7 @@ func dispatchCmd() *cobra.Command {
 			"`resolve` is the pure query that decides HOW a stage dispatches: gig's agent answer\n" +
 			"plus the rung (native, pane or headless) fab chooses for it.\n\n" +
 			"The two launch modes have separate entries. `start` launches a detached\n" +
-			"HEADLESS worker with the prompt on stdin. PANE mode takes three steps —\n" +
+			"HEADLESS worker with the prompt on stdin. A fresh PANE launch takes three steps —\n" +
 			"`open` spawns the pane without a prompt, `ready` probes whether it can accept\n" +
 			"typed input (ready / booting / parked, with a capture snippet), and `deliver`\n" +
 			"types the prompt pointer and verifies it landed. The gate exists because a\n" +
@@ -49,9 +49,9 @@ func dispatchCmd() *cobra.Command {
 			"`restart` relaunches a non-running dispatch from the persisted prompt,\n" +
 			"re-deriving the mode from the current environment. `status` is the one-shot\n" +
 			"probe; `wait` blocks until the state leaves `running` so a poll loop becomes a\n" +
-			"single wake-up. `reap` reclaims a done pane worker's pane (never a live one,\n" +
-			"and no state files). Tracks the worker under .fab-dispatch/{id}/ and exposes a\n" +
-			"byte-stable poll surface. The headless launch is POSIX-only (v1).",
+			"single wake-up. `reap` reclaims the pane named by a done record and preserves\n" +
+			"state files. See `fab dispatch reap --help` for shared panes. Dispatch records\n" +
+			"under .fab-dispatch/{id}/ back the polling output. Headless launch is POSIX-only.",
 	}
 
 	cmd.AddCommand(

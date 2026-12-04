@@ -102,7 +102,7 @@ Consumer reads _generation.md (via helpers: declaration)
 └─ 9 Advance — fab status advance <change> intake
 ```
 
-`_pipeline` — shared pipeline bracket for /fab-ff and /fab-fff (/fab-adopt partially consumes the rework loop + hydrate dispatch), with the inline plan co-gen + one-time light/full lane fork at apply entry (≤ 5 tasks → light) and the PR Boundary Procedure at each stage boundary:
+`_pipeline` — shared pipeline bracket for /fab-ff and /fab-fff, with inline plan co-generation, a light/full lane fork at apply entry (≤ 5 tasks → light), and PR boundaries. `/fab-adopt` shares the auto-rework and hydrate worker procedures.
 
 ```text
 Driver (fab-ff / fab-fff) reads _pipeline.md with {driver}/{terminal} bound
@@ -691,7 +691,7 @@ User invokes /fab-proceed
 2. **Steps 1+2 — one main-session generation pass** (same agent, not dispatched): `fab change new --slug {slug}` + activate (branch exists — `/fab-new` Step 11 row 1/2) + record the Step 0 base via `fab status set-base-branch {name} {base_branch}`; reconstruct `intake.md` via the **Intake-from-Diff Procedure** (`_generation.md`); **human-confirmation checkpoint** (confirm/correct the reconstructed intent — the late deliberation the bypass skipped) → `fab status advance/finish {name} intake`; write a deliberately MINIMAL `plan.md` via the **Plan-from-Diff Procedure**.
 3. **Step 2 (state)**: `fab status skip {name} apply` (cascades downstream → skipped) then `fab status reset {name} review fab-adopt` (skipped → active, downstream → pending) — yields `apply=skipped, review=active`, **no Go change**; record the fact via `fab status set-summary`.
 4. **Step 3 — Review** (dispatched, `mode: diff-only` — the `_review.md` parameter, also used by a replacement reviewer): the sequencer owns the verdict (pass incl. zero-findings best-effort → `finish review`; fail → auto-rework per `_pipeline.md` budget when autonomous, hand findings back when interactive).
-5. **Step 4 — Hydrate**: Use the full-lane branch of `_pipeline.md` Step 3, which can continue an apply worker from rework or dispatch fresh → `finish hydrate`.
+5. **Step 4 — Hydrate**. Use the full-lane worker handoff and fallback from `_pipeline.md` Step 3. The adoption sequencer finishes hydrate and releases the apply worker. Git and PR writes happen at ship.
 6. **Step 5 — Ship**: `/git-pr {name}` syncs `## Meta` on the OPEN PR (its Step 3d, delegated to `fab pr-sync` — marker splice, no-op when current) or creates the PR fresh when `none`, then `finish ship`.
 7. **Step 6 — Land at ship done**: print the honest-state summary and `Next: /git-pr-review`.
 

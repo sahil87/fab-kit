@@ -122,7 +122,7 @@ The adopt-specific delta is **`mode: diff-only`** (`_review.md`): omit plan-conf
 
 ### Step 4 — Hydrate
 
-Use the full branch of `_pipeline.md` Step 3. Adoption has an apply worker only if a rework cycle dispatched one. Otherwise Step 3 takes its fresh-dispatch fallback. Continue to ship after hydrate finishes.
+Use the full-lane worker handoff and fallback from `_pipeline.md` Step 3. Adoption has an apply worker only if a rework cycle dispatched one. On success, run `fab status finish {name} hydrate {driver}`, then follow `_pipeline.md` § Worker release for apply. Continue to Step 5 for git and PR writes.
 
 ### Step 5 — Ship (refresh Meta on the existing PR)
 

@@ -1,6 +1,6 @@
 ---
 name: _pipeline
-description: "Shared ff/fff pipeline bracket covering the intake gate, inline plan co-generation, the light/full lane fork on task count, bounded auto-rework, and PR boundaries. The light lane runs apply and hydrate inline. The full lane continues the apply worker for hydrate when reachable. Review runs in a separate worker in both lanes. Parameterized by driver name and terminal stage. /fab-adopt reuses the auto-rework loop and hydrate step."
+description: "Shared ff/fff pipeline bracket covering the intake gate, inline plan co-generation, the light/full lane fork on task count, bounded auto-rework, and PR boundaries. The light lane runs apply and hydrate inline. The full lane continues the apply worker for hydrate when reachable. Review runs in a separate worker in both lanes. Parameterized by driver name and terminal stage. /fab-adopt shares the auto-rework and hydrate worker procedures."
 user-invocable: false
 disable-model-invocation: true
 metadata:
@@ -192,7 +192,7 @@ The agent triages the sub-agent's prioritized findings and autonomously selects 
 2. **Triage + rework action**: triage the prioritized findings, select exactly one path per the decision heuristics below, and apply its edits (uncheck tasks / edit `plan.md` / edit `## Requirements`).
 3. **Re-dispatch apply (resume-first)** — **FULL lane**: reach the existing apply worker when there is one, by the arm's own mechanism — the native handle `apply-{id}` from **this** sequencer session, or the still-live apply **pane** delivered into with `fab dispatch deliver <change> apply --prompt-file …`. Both are owned by `_preamble.md` § Worker Continuation (naming, the continuation prompt's content rules, block-contract restatement, profile fixity, and the fallback). Otherwise run the Stage Dispatch Procedure for `apply` with the Step 1 target — today's behavior verbatim, and the mandatory fallback in every unreachable case § Worker Continuation enumerates. `/fab-adopt`'s partial consumption of this loop always runs this FULL branch (adoption has no lane fork). **LIGHT lane**: run the rework inline in this sequencer's own context per § Light Lane (no dispatch, no continuation — the sequencer is the apply author). **Either way**, on success run `fab status finish <change> apply {driver}` — this auto-activates review (review → `active`), the **one** counted transition that advances `stage_metrics.review.iterations` for this cycle (`status.go:627`). Re-entering review here via `finish apply` (not `reset review`, not any non-`active` path) is what makes the cycle count truthfully; this `finish apply` MUST run every cycle, even when item 2 was a trivial fix.
 4. **Re-review (resume-first)** — **both lanes**: whatever rework action item 2 chose, attempt to continue the existing review worker. On the native arm, use SendMessage with the `review-{id}` handle from this sequencer session. On the pane arm, use `fab dispatch deliver <change> review --prompt-file .fab-dispatch/{id}/review-continuation.md`. Follow `_preamble.md` § Worker Continuation for the prompt and result handling. In every unreachable case it enumerates, run the Stage Dispatch Procedure for `review` in a fresh worker with the original review target and mode (`diff-only` for `/fab-adopt`).
-5. On a **pass**, follow Step 2's pass sequence (`finish review`, **Worker release**, review-pass PR boundary) and proceed to Step 3. On a **fail**, start the next cycle at item 1 if fewer than `{max_cycles}` cycles have run. After the `{max_cycles}`-th failed cycle, follow **Stop** below.
+5. On a **pass**, run `fab status finish <change> review {driver}` and follow **Worker release**. For `/fab-ff` and `/fab-fff` run the review-pass PR boundary, then proceed to Step 3. For `/fab-adopt`, proceed to its Step 4. On a **fail**, start the next cycle at item 1 if fewer than `{max_cycles}` cycles have run. After the `{max_cycles}`-th failed cycle, follow **Stop** below.
 
 **Worker release.** After `finish review`, release the review worker in both lanes before the review-pass PR boundary. Release the apply worker after `finish hydrate` if one was dispatched. On exhaustion or a final stop, release both before returning. Retire native handles by ceasing to message them. For panes, follow `_preamble.md` § CLI-Adapter Dispatch step 3 for deferred reaps, the shared-pane rule, and the arm gate. On replay, use the record check for any release still due even if the lane changed.
 
@@ -226,10 +226,12 @@ In the **light lane**, run `/fab-continue` Hydrate Behavior for `{id}` inline pe
 In the **full lane**, attempt to hand `/fab-continue` Hydrate Behavior for `{id}` to the apply worker. Follow `_preamble.md` § Worker Continuation for the prompt, profile, and result handling.
 
 - On the **native arm**, SendMessage to `apply-{id}` if the handle exists in this sequencer session.
-- On the **pane arm**, use the hydrate pane handoff. On resume, an existing `.fab-dispatch/{id}/apply.yaml` with `pane:` identifies that arm when the landing is no longer in context.
-- When the apply worker is unreachable or absent, fall back to the Stage Dispatch Procedure for `hydrate` with the same Behavior target. The continuation fallback rules cover a resumed session without a native handle, headless apply, and a failed send, reuse, or delivery.
+- On the **pane arm**, follow the hydrate handoff in `_preamble.md` § Pane-arm continuation, including its Existing-record and stage-progress checks. On resume, an existing `.fab-dispatch/{id}/apply.yaml` with `pane:` identifies that arm when the landing is no longer in context.
+- If continuation is unavailable per `_preamble.md` § Worker Continuation, fall back to the Stage Dispatch Procedure for `hydrate` with the same Behavior target.
 
-`/fab-adopt` uses this FULL branch.
+`/fab-adopt` uses the full-lane worker handoff, its fallback, and the apply-worker release. Its own Step 4 finishes hydrate and Step 5 handles git and PR writes.
+
+#### Sequencer completion for `/fab-ff` and `/fab-fff`
 
 On success, run `fab status finish <change> hydrate {driver}`, follow **Worker release**, then run the **hydrate boundary** of § PR Boundary Procedure.
 

@@ -2,12 +2,14 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 	"github.com/spf13/cobra"
 )
 
@@ -28,11 +30,8 @@ import (
 // Fresh open uses the shared launch path. Both forms of open persist
 // {stage}-prompt.md, which `deliver` later points the worker at.
 //
-// Pane mode here is EXPLICIT, never a ladder result: `open` opens a pane or it
-// errors. A missing prerequisite (unreachable tmux, no start command in the
-// resolved CLI's gig definition) is a hard error with nothing launched and nothing persisted,
-// rather than a silent descent to headless — which is the opposite of what this
-// verb's caller asked for.
+// Fresh open selects pane mode explicitly. Unreachable tmux or a missing gig
+// start command fails a fresh launch before writing dispatch state.
 func dispatchOpenCmd() *cobra.Command {
 	// Declared before the command literal so RunE can close over it; addLaunchFlags
 	// binds it to the registered flags before any RunE can run.
@@ -51,11 +50,19 @@ func dispatchOpenCmd() *cobra.Command {
 			"${SHELL:-/bin/sh} -i -c '...', so rc-exported env such as auth tokens is\n" +
 			"present), so prompt delivery no longer depends on whether a CLI\n" +
 			"accepts a positional prompt.\n\n" +
-			"Pane mode is explicit here: unreachable tmux or a CLI with no\n" +
-			"start command in its gig definition is a hard error, not a descent to headless.\n\n" +
+			"A fresh open selects pane mode explicitly and requires reachable tmux and a\n" +
+			"gig start command. A missing prerequisite fails the fresh launch.\n\n" +
 			"With --reuse-pane, open records the live pane of a completed stage in the same\n" +
-			"change, persists the new prompt, and spawns nothing. It uses the source record's\n" +
-			"socket, so --server is incompatible. If reuse is refused, try a fresh open.",
+			"change and persists the prompt. It spawns nothing and skips gig. The socket\n" +
+			"comes from the source record, so --server is incompatible. On success it prints\n" +
+			"  opened <id>/<stage> (pane %N, reusing <id>/<from-stage>)\n\n" +
+			"Reuse requires a pane with a live process and a readable PID matching the source\n" +
+			"record. It refuses missing, headless, or unfinished sources, a pane occupied by\n" +
+			"another running stage, a running target, or identical or unknown stages. The\n" +
+			"prior target files are restored by rename if publishing fails. A retry with\n" +
+			"--reuse-pane recovers an interrupted publication before checking dispatch state.\n" +
+			"Use plain fab dispatch open <change> <stage> for a fresh worker. After reuse,\n" +
+			"kill or an eligible reap on either stage record reaches the same pane.",
 		Example: `  # Open the worker, gate it, then deliver its prompt
   fab dispatch open b91h apply < prompt.md
   fab dispatch ready b91h apply
@@ -107,30 +114,20 @@ func runDispatchReusePane(cmd *cobra.Command, changeArg, stage, fromStage string
 	if err != nil {
 		return err
 	}
-	source, err := dispatch.Load(dir, fromStage)
-	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("load source %s/%s: %w", id, fromStage, err)
+	if err := recoverReusedPane(dir, stage); err != nil {
+		return err
 	}
-	running, err := loadRunningDispatch(dir, stage)
+	// Drain stdin before observing dispatch state. A slow producer must not
+	// leave a gap between the reuse checks and publication.
+	prompt, _, err := promptFromStdin(cmd, dir, stage)
+	if err != nil {
+		return err
+	}
+	source, err := reusableDispatchPane(cmd.ErrOrStderr(), dir, id, stage, fromStage)
 	if err != nil {
 		return err
 	}
 
-	sourceIsPane := source != nil && source.IsPane()
-	sourcePaneAlive := sourceIsPane && paneWorkerAlive(source)
-	sourceState := dispatch.DerivePaneState(dispatch.ResultPresent(dir, fromStage), sourcePaneAlive)
-	switch verdict := dispatch.DecideReuse(source != nil, sourceIsPane, sourceState, sourcePaneAlive, running != nil); verdict {
-	case dispatch.ReusePane:
-	case dispatch.ReuseTargetRunning:
-		return fmt.Errorf("%s (%s); run `fab dispatch kill %s %s` first",
-			verdict, priorIdentity(running), changeArg, stage)
-	default:
-		return fmt.Errorf("%s/%s: %s", id, fromStage, verdict)
-	}
-
-	if _, err := prepareDispatchFiles(cmd, dir, stage, promptFromStdin); err != nil {
-		return err
-	}
 	reused := &dispatch.Dispatch{
 		Pane:      source.Pane,
 		Window:    source.Window,
@@ -139,9 +136,70 @@ func runDispatchReusePane(cmd *cobra.Command, changeArg, stage, fromStage string
 		SpawnCmd:  source.SpawnCmd,
 		StartedAt: time.Now().UTC().Format(time.RFC3339),
 	}
-	if err := dispatch.Save(dir, stage, reused); err != nil {
+	if err := publishReusedPane(cmd, dir, stage, prompt, reused); err != nil {
 		return err
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "opened %s/%s (pane %s, reusing %s/%s)\n", id, stage, source.Pane, id, fromStage)
 	return nil
+}
+
+func reusableDispatchPane(warnings io.Writer, dir, id, stage, fromStage string) (*dispatch.Dispatch, error) {
+	source, err := dispatch.Load(dir, fromStage)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("load source %s/%s: %w", id, fromStage, err)
+	}
+	running, err := loadRunningDispatch(dir, stage)
+	if err != nil {
+		return nil, err
+	}
+
+	sourceIsPane := source != nil && source.IsPane()
+	sourcePaneAlive := false
+	if sourceIsPane && source.PanePID > 0 {
+		pid, err := pane.LivePanePID(source.Pane, source.Server)
+		sourcePaneAlive = err == nil && pid == source.PanePID
+	}
+	sourceState := dispatch.DerivePaneState(dispatch.ResultPresent(dir, fromStage), sourcePaneAlive)
+	var occupant string
+	if sourcePaneAlive && sourceState == dispatch.StateDone && running == nil {
+		occupant = findPaneOccupant(warnings, dir, fromStage, source)
+	}
+	switch verdict := dispatch.DecideReuse(source != nil, sourceIsPane, sourceState, sourcePaneAlive, running != nil, occupant != ""); verdict {
+	case dispatch.ReusePane:
+		return source, nil
+	case dispatch.ReuseTargetRunning:
+		return nil, fmt.Errorf("%s (%s); run `fab dispatch kill %s %s` first",
+			verdict, priorIdentity(running), id, stage)
+	case dispatch.ReusePaneOccupied:
+		return nil, fmt.Errorf("%s %s/%s", verdict, id, occupant)
+	default:
+		return nil, fmt.Errorf("%s/%s: %s", id, fromStage, verdict)
+	}
+}
+
+// findPaneOccupant checks the other stages of this change for a running record
+// on the same socket and pane. Completed records may share the pane.
+func findPaneOccupant(warnings io.Writer, dir, addressedStage string, source *dispatch.Dispatch) string {
+	for _, stage := range agent.StageNames() {
+		if stage == addressedStage || dispatch.ResultPresent(dir, stage) {
+			continue
+		}
+		record, err := dispatch.Load(dir, stage)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			fmt.Fprintf(warnings, "warning: skipping sibling dispatch %s during pane occupancy check: %v\n", stage, err)
+			continue
+		}
+		if record.Pane != source.Pane || record.Server != source.Server {
+			continue
+		}
+		// A matching pane record uses the pane arm of priorRunning, which
+		// rechecks the result in case it appeared while loading the record.
+		if running, _ := priorRunning(dir, stage, record); running {
+			return stage
+		}
+	}
+	return ""
 }

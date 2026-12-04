@@ -481,18 +481,29 @@ func prepareDispatchFiles(cmd *cobra.Command, dir, stage string, prompt promptSo
 	}
 	promptPath := dispatch.PromptPath(dir, stage)
 	if persistPrompt {
-		if err := os.WriteFile(promptPath, promptBytes, 0o644); err != nil {
-			return "", fmt.Errorf("write prompt: %w", err)
+		if err := writeDispatchPrompt(promptPath, promptBytes); err != nil {
+			return "", err
 		}
 	}
-	for _, p := range []string{
-		dispatch.ExitPath(dir, stage),
-		dispatch.ResultPath(dir, stage),
-		dispatch.LogPath(dir, stage),
-	} {
+	for _, p := range dispatchAttemptFiles(dir, stage) {
 		_ = os.Remove(p)
 	}
 	return promptPath, nil
+}
+
+func writeDispatchPrompt(path string, prompt []byte) error {
+	if err := os.WriteFile(path, prompt, 0o644); err != nil {
+		return fmt.Errorf("write prompt: %w", err)
+	}
+	return nil
+}
+
+func dispatchAttemptFiles(dir, stage string) []string {
+	return []string{
+		dispatch.ExitPath(dir, stage),
+		dispatch.ResultPath(dir, stage),
+		dispatch.LogPath(dir, stage),
+	}
 }
 
 // launchVerb names what a launch of this mode actually accomplished.

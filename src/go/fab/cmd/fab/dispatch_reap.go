@@ -14,17 +14,18 @@ import (
 func dispatchReapCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "reap <change> <stage>",
-		Short: "Reclaim a DONE pane worker's tmux pane; a reported no-op for every other dispatch",
-		Long: "Reclaim the tmux pane of a pane-mode stage worker that has finished.\n\n" +
+		Short: "Reclaim the tmux pane named by a done dispatch record",
+		Long: "Reclaim the tmux pane named by the addressed dispatch record.\n\n" +
 			"A pane worker never exits on completion — it writes {stage}-result.yaml and sits\n" +
 			"at its prompt — so across a pipeline the carved worker column fills with dead\n" +
-			"panes. `reap` kills such a pane, and ONLY such a pane: it fires when the record\n" +
+			"panes. `reap` checks the addressed record. It fires when that record\n" +
 			"is pane-mode AND the derived state is `done` AND dispatch.reap_done is true.\n" +
 			"Every other case is a no-op that reports its reason and exits 0.\n\n" +
-			"Reap is NOT kill. It never terminates a running, orphaned, or failed dispatch,\n" +
-			"and it removes no .fab-dispatch/ state — the record and result file stay, so the\n" +
-			"dispatch still reads `done` afterwards. State cleanup remains archive-time\n" +
-			"deletion plus explicit `fab dispatch clean`.",
+			"After `open --reuse-pane`, two records can name one pane. An eligible reap of the\n" +
+			"completed source ends the stage using that pane. Reap through the receiving record\n" +
+			"after that stage finishes. See the shared-pane rule in the dispatch reference.\n\n" +
+			"Reap preserves .fab-dispatch/ state, so the addressed record still reads `done`\n" +
+			"afterwards. Archive and `fab dispatch clean` handle state cleanup.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runDispatchReap(cmd, args[0], args[1])

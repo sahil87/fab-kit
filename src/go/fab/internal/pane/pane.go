@@ -402,6 +402,29 @@ func GetPanePID(paneID, server string) (int, error) {
 	return pid, nil
 }
 
+// LivePanePID reads the pane's identity, process state, and shell PID together.
+// A pane retained by remain-on-exit has no live process to hand work to.
+func LivePanePID(paneID, server string) (int, error) {
+	out, stderr, err := RunCmd("tmux", WithServer(server, "display-message", "-p", "-t", paneID,
+		"#{pane_id} #{pane_dead} #{pane_pid}")...)
+	if err != nil {
+		return 0, StderrError(fmt.Errorf("read live pane %s: %w", paneID, err), stderr)
+	}
+	return parseLivePanePID(paneID, out)
+}
+
+func parseLivePanePID(paneID, output string) (int, error) {
+	fields := strings.Fields(output)
+	if len(fields) != 3 || fields[0] != paneID || fields[1] != "0" {
+		return 0, fmt.Errorf("tmux did not report a live process and PID for pane %s", paneID)
+	}
+	pid, err := strconv.Atoi(fields[2])
+	if err != nil || pid <= 0 {
+		return 0, fmt.Errorf("invalid PID %q for live pane %s", fields[2], paneID)
+	}
+	return pid, nil
+}
+
 // listPanePIDsTimeout bounds the server-wide pane-pid enumeration (the
 // operator tick's per-tick fingerprint fetch) — the same bounded posture the
 // track probe runner applies to its subprocesses.

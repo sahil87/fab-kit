@@ -51,6 +51,8 @@
 > **Amended by `261204-czgr-hydrate-in-apply-worker` (2026-12-04)**. Full-lane hydrate continues
 > the apply worker when reachable. Pane handoff adds a hydrate record through
 > `fab dispatch open --reuse-pane apply`, and the sequencer keeps the apply pane through hydrate.
+> Adoption shares the handoff, fallback, and apply-worker release. It finishes hydrate in its own
+> sequence and performs git and PR writes at ship.
 
 Fab runs a six-stage pipeline (`intake → apply → review → hydrate → ship → review-pr`). A **dispatched
 worker** starts in a fresh context and returns a structured result. The auto-rework loop can continue
@@ -317,10 +319,10 @@ Mechanics, all fixed by this spec:
   classifications are a successful observation (the `wait`-timeout precedent); non-zero exit is
   reserved for real errors. The gate's budget, escalation classes, and login-wall rule are skill-side
   policy in `_preamble.md` § CLI-Adapter Dispatch, exactly as the recovery policy is.
-- **The pane path has TWO prerequisites — a reachable tmux server and a gig `start` command on the
-  resolved CLI.** `open` selects pane EXPLICITLY, so either missing prerequisite is a hard error
-  with no launch or state write — never a silent descent to headless, which would be the opposite of what
-  that verb's caller asked for. Under `restart`'s automatic selection, a missing prerequisite skips pane
+- **A fresh pane launch requires a reachable tmux server and a gig `start` command on the resolved
+  CLI.** Fresh `open` selects pane explicitly and errors before launch or state writes if either
+  prerequisite is missing. `open --reuse-pane` checks the existing pane and skips gig.
+  Under `restart`'s automatic selection, a missing prerequisite skips pane
   and the fixed ladder continues to native, then headless. Pane command composition is deferred until validation;
   a failed real tmux probe re-runs selection with `pane unavailable: tmux unreachable`. Headless performs
   no tmux probe. Command fields never substitute for one another: each rung composes only its own grammar.
@@ -372,14 +374,14 @@ Mechanics, all fixed by this spec:
   The sequencer advancing past review takes any deferred review reap still due. On manual takeover,
   the sequencer takes any still-due apply reap before launching hydrate fresh, after checking the
   existing hydrate record.
-  Reap MUST act only when the record is pane-mode, the derived state is `done`, and the
+  Reap MUST act only when the addressed record is pane-mode, its derived state is `done`, and the
   `dispatch.reap_done` policy (default *true*) allows it. Other states, headless records, and a disabled
-  policy produce reported no-ops. A missing record is an error. Reap MUST leave non-`done` panes alone,
-  which separates it from `kill`,
-  the recovery verb (§ Recovery is sequencer policy over these states) — and it MUST remove **no**
-  `.fab-dispatch/` state (§ Cleanup). Reap is **shape-blind** like every other pane-ID-keyed operation,
-  and it changes **no state**: result presence still wins over pane liveness, so a reaped dispatch
-  reports `done` for good. **Invoking it is the sequencer's choice, not the adapter's obligation** —
+  policy produce reported no-ops. A missing record is an error. An eligible reap still kills the
+  named pane if another stage is using it. Follow the shared-pane timing rule in
+  `_preamble.md` § CLI-Adapter Dispatch step 3. Reap MUST remove **no**
+  `.fab-dispatch/` files (§ Cleanup). Reap is **shape-blind** like every other pane-ID-keyed operation.
+  The addressed record still reports `done` because its result takes precedence over pane liveness.
+  **Invoking reap is the sequencer's choice** —
   the skill-side wiring is `_preamble.md` § CLI-Adapter Dispatch step 3.
 
 ---
@@ -561,13 +563,11 @@ sequencer MAY and MUST NOT do over the existing states:
   never-answer classes (credential and login walls) are skill-side policy in `_preamble.md`
   § CLI-Adapter Dispatch, and a **resume** delivery is not an exception to the rule — it targets a
   `done` worker sitting at its prompt. A reused pane still holds the worker's stage context, so
-  only verified delivery may send input.
-- **Reap is hygiene, not recovery, and belongs to the success path.** `reap` (§ 3) appears in the verb
-  set above but takes no part in this policy: it fires **only** on `done` and MUST NOT terminate a
-  `running`, `orphaned`, `failed`, or `failed (no-result)` dispatch, so it can never stand in for the
-  `kill` that classification (b) spends, and it can never reach a worker awaiting human input. Recovery
-  and hygiene are deliberately separate verbs so a policy knob can gate the latter without ever
-  modulating the former.
+  only verified delivery may send input. A failed delivery or delivered-but-silent stall on a
+  reused pane follows the fresh-worker fallback in `_preamble.md` § Worker Continuation.
+- **Reap belongs to the success path.** The addressed record must be `done` (§ 3). Follow the
+  shared-pane timing rule in `_preamble.md` § CLI-Adapter Dispatch step 3 when multiple records name
+  one pane. Use `kill` for recovery.
 - **No supervisor, timer, or background sweep.** The sequencer's own observation remains the only clock.
   Recovery happens where it already waits — a `wait` that returns a non-`done` state, or one that returns
   `running` at its bound — which is why it needs no protocol surface of its own.
@@ -682,9 +682,9 @@ ladder select the adapter. What selects it is therefore the **config** a dispatc
 `dispatch.mode` plus what **gig** answers for the stage's role (`gig preset`, a repo `gig.yaml`, a context
 hook) — not command presence or an invocation flag. An invocation-time
 `fab dispatch resolve <stage> -o yaml --cli <name>` override (`260805-j3cm`) binds the **native adapter only**:
-`fab dispatch start`/`open` accept no override flags and re-ask gig for the stage's role themselves, so an
+`fab dispatch start` and fresh `open` accept no CLI override flag and re-ask gig for the stage's role themselves, so an
 overridden profile never reaches either `fab dispatch` mode (the headless mode would compose — or fail on the
-absence of — the *unoverridden* CLI's `run` command, and `open` its `start` command). Dispatch sites still
+absence of — the *unoverridden* CLI's `run` command, and fresh `open` its `start` command). Dispatch sites still
 re-read the resolved `dispatch:` key after an override — the branch rule is unchanged (it keys
 on key presence) — but a `dispatch:` mapping that appears *only* because of an override is **not
 actionable**, and the two remedies are **not interchangeable**: dispatching that stage natively with the
