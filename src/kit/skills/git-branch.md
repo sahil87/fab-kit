@@ -13,7 +13,6 @@ allowed-tools: Bash(git:*), Bash(fab:*), Bash(gh:*)
 - Arguments
 - Behavior
 - Error Handling
-- Key Properties
 
 Create or check out a git branch named `{change-name}` for the active or specified change. When an explicit argument doesn't match any change, falls back to creating a standalone branch with the literal name. Records the change's base branch in `.status.yaml` via `fab status set-base-branch` (Step 4).
 
@@ -27,6 +26,8 @@ Create or check out a git branch named `{change-name}` for the active or specifi
 ---
 
 ## Behavior
+
+Branch selection requires no config or constitution. It leaves the active change pointer and pipeline stage as they are.
 
 ### Step 1: Check Git Repo
 
@@ -94,112 +95,61 @@ branch_name = {resolved_change_name}
 
 ### Step 4: Context-Dependent Action
 
-<!-- Keep these cases in sync with fab-new.md Step 11 — same cases, same commands, same report strings (incl. the rename guard, the remote-only --track case, the dirty-tree note, and the Record the base sub-step). Three deliberate divergences: fab-new derives {dirty_count} excluding fab/changes/{name}/ (its own just-created artifacts) while git-branch counts the full porcelain output; git-branch's rename-guard probe keeps the strict exit-code form `fab change resolve … 2>/dev/null` (this skill is deliberately NOT migrated to `--or-none` — its bare no-argument resolution is a hard stop by design; 260720-dow0) while fab-new's probe is the token-branching `fab resolve --folder … --or-none`; and only git-branch takes `--base <branch>` (fab-new always records the chain-resolved default). -->
+<!-- Twin of fab-new.md Step 11. Sync cases, commands and reports. fab-new excludes fab/changes/{name}/ from {dirty_count} and probes the rename guard with fab resolve --folder … --or-none. git-branch uses fab change resolve … 2>/dev/null and alone supports --base. -->
 
-Get the current branch and the dirty-tree count:
+Read the current branch, dirty count and target refs:
 
 ```bash
 git branch --show-current
-git status --porcelain | wc -l    # {dirty_count} — used for the non-blocking note below
-```
-
-Check if the target branch already exists locally, and whether it exists on the remote:
-
-```bash
+git status --porcelain | wc -l    # {dirty_count}
 git rev-parse --verify "{branch_name}" >/dev/null 2>&1
 git rev-parse --verify "origin/{branch_name}" >/dev/null 2>&1
 ```
 
-> **Dirty-tree note** (non-blocking — never prompt, never stash): when `{dirty_count}` > 0 AND the action below creates or renames a branch (`git checkout -b` / `git branch -m`), the uncommitted work rides onto the new branch. Append to the Step 5 report line: ` — note: {dirty_count} uncommitted change(s) carried over from {old_branch}`.
+If rows 1–4 do not match, check upstream:
 
-**Record the base** (after the matched case's action, before its report/STOP; skipped entirely for the standalone fallback — no `.status.yaml` exists for it): record the change's base branch in `.status.yaml` as a plain branch name.
+```bash
+upstream=$(git config "branch.$(git branch --show-current).remote" 2>/dev/null || true)
+```
 
-- **create / rename / `--track`** (any `git checkout -b`, `git branch -m`, or `git checkout --track` action below): always write.
-- **already-active / checked-out** (the two no-git-op cases below): write only when absent — probe with `fab status get-base-branch` first so a re-run never clobbers a previously recorded or `--base`-set value (idempotent).
+On a local-only branch, run the rename-guard probe:
 
-Keep an explicit `--base <branch>` verbatim so it can name an unpushed dependency branch. Otherwise resolve the repository default per `_cli-fab.md` § fab resolve.
+```bash
+fab change resolve "$(git branch --show-current)" 2>/dev/null
+```
+
+**Evaluate in order, first match wins:**
+
+| # | Condition | Command | Report |
+|---|-----------|---------|--------|
+| 1 | Current branch equals `{branch_name}` | *(none)* | `Branch: {branch_name} (already active)` |
+| 2 | Target exists locally | `git checkout "{branch_name}"` | `Branch: {branch_name} (checked out)` |
+| 3 | Target exists only on the remote | `git checkout --track "origin/{branch_name}"` | `Branch: {branch_name} (checked out, tracking origin/{branch_name})` |
+| 4 | On `main` or `master` | `git checkout -b "{branch_name}"` | `Branch: {branch_name} (created)` |
+| 5 | Local-only branch and rename guard passes: the probe fails or resolves to this same change | `git branch -m "{branch_name}"` | `Branch: {branch_name} (renamed from {old_branch})` |
+| 6 | Local-only branch that resolves to a different change, or a branch with upstream | `git checkout -b "{branch_name}"` | `Branch: {branch_name} (created, leaving {old_branch} intact)` |
+
+Row 4 creates without prompting. In row 6 the new branch inherits the current HEAD, including any unpushed commits from the previous change.
+
+> **Dirty-tree note** (non-blocking, never prompt or stash). If `{dirty_count}` > 0 and the command is `git checkout -b` or `git branch -m`, append ` — note: {dirty_count} uncommitted change(s) carried over from {old_branch}` to the report.
+
+**Record the base** after the matched action and before reporting. Skip this for a standalone branch, which has no change status file. Keep an explicit `--base <branch>` verbatim (it can name an unpushed dependency). Otherwise use the repository default per `_cli-fab.md` § fab resolve:
 
 ```bash
 base_branch="{--base argument if given}"
 [ -n "$base_branch" ] || base_branch=$(fab resolve --default-branch)
 ```
 
-Then write (always-write cases):
+Rows 3–6 (track, create, rename): always write.
 
 ```bash
 fab status set-base-branch "{name}" "$base_branch"
 ```
 
-or, for the write-if-absent cases:
+Rows 1–2 (already active, local checkout): write only when absent, preserving a previously recorded base.
 
 ```bash
 [ -n "$(fab status get-base-branch "{name}" 2>/dev/null)" ] || fab status set-base-branch "{name}" "$base_branch"
-```
-
-**If already on the target branch**: No git operation.
-
-```
-Branch: {branch_name} (already active)
-```
-
-STOP.
-
-**If the target branch exists locally but is not current**: Switch to it.
-
-```bash
-git checkout "{branch_name}"
-```
-
-Report: `Branch: {branch_name} (checked out)`
-
-STOP.
-
-**If the target branch exists only on the remote** (local verify fails, `origin/{branch_name}` verify succeeds): check it out tracking the remote branch — do NOT recreate a divergent local with `checkout -b`.
-
-```bash
-git checkout --track "origin/{branch_name}"
-```
-
-Report: `Branch: {branch_name} (checked out, tracking origin/{branch_name})`
-
-STOP.
-
-**If on `main` or `master`**: Auto-create the branch without prompting.
-
-```bash
-git checkout -b "{branch_name}"
-```
-
-**If on any other branch**: Check upstream tracking to decide action:
-
-```bash
-upstream=$(git config "branch.$(git branch --show-current).remote" 2>/dev/null || true)
-```
-
-- **No upstream** (local-only branch) — **rename guard**: rename only when the current branch does not belong to a *different* change. Check what the current branch name resolves to:
-
-```bash
-fab change resolve "$(git branch --show-current)" 2>/dev/null
-```
-
-  - **Resolution fails** (current branch matches no change — e.g., a disposable `wt create` name) **or resolves to the SAME change being branched** (e.g., a worktree placeholder named with the change's own ID): rename the current branch:
-
-```bash
-git branch -m "{branch_name}"
-```
-
-  - **Resolution succeeds and matches a different change** (the current branch is another change's local-only branch — e.g., after `/fab-switch`): do NOT rename it away. Create a new branch, leaving the current one intact:
-
-```bash
-git checkout -b "{branch_name}"
-```
-
-  > Known caveat: the `checkout -b` fallback inherits the old change's HEAD — unpushed commits from the previous change carry over onto the new branch.
-
-- **Has upstream** (branch has been pushed) — create a new branch, leaving the current one intact:
-
-```bash
-git checkout -b "{branch_name}"
 ```
 
 ### Step 5: Report
@@ -221,16 +171,3 @@ The trailing note appears only on the create/rename actions with a dirty tree (s
 | Resolution ambiguous (explicit argument, stderr `Multiple changes match`) | STOP with the candidate list — no branch created |
 | Change name resolution fails (explicit argument, no match) | Standalone fallback — use literal argument as branch name |
 | `git checkout` fails (e.g., uncommitted conflicts) | Report the git error. No fab state modified. |
-
----
-
-## Key Properties
-
-| Property | Value |
-|----------|-------|
-| Advances stage? | No |
-| Idempotent? | Yes — checking out an already-active branch is a no-op |
-| Modifies `.fab-status.yaml`? | No |
-| Modifies `.status.yaml`? | Yes — writes base_branch via fab status set-base-branch (create/rename/track always; no-op cases only when absent; --base overrides) |
-| Modifies git state? | Yes — may create, checkout, or rename a branch |
-| Requires config/constitution? | No |

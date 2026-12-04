@@ -159,7 +159,7 @@ Command signatures and flags are documented in `_cli-fab.md`, `_cli-fab-lifecycl
 
 ## Next Steps Convention
 
-End with a `Next:` line per § Lookup Procedure unless the skill's own Output or Key Properties defines a different ending.
+End with a `Next:` line per § Lookup Procedure unless the skill's own output instructions define a different ending.
 
 **Format**: `Next: /fab-command` or `Next: /fab-commandA, /fab-commandB, or /fab-commandC`
 

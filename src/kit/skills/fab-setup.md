@@ -6,13 +6,11 @@ description: "Set up a new project, manage config/constitution, or apply version
 # /fab-setup [subcommand]
 
 > Read the `_preamble` skill first (deployed to `.agents/skills/` via `fab sync`). Then follow its instructions before proceeding.
-> **Exception**: `/fab-setup` has subcommand-specific context loading:
-> - **bare / config / constitution**: Skip the "Always Load" context layer if files don't exist (first-run). Load them only if they already exist (re-run scenario).
-> - **migrations**: Load `fab/project/config.yaml` (MUST exist). Skip Change Context loading — migrations operate on project-level files, not a specific change.
 
 ## Contents
 
 - [Arguments](#arguments)
+- [Context Loading](#context-loading)
 - [Pre-flight Check](#pre-flight-check)
 - [Bootstrap Behavior](#bootstrap-behavior)
 - [Config Behavior](#config-behavior)
@@ -21,7 +19,6 @@ description: "Set up a new project, manage config/constitution, or apply version
 - [Applying a Migration](#applying-a-migration)
 - [Migrations Output Format](#migrations-output-format)
 - [Idempotency](#idempotency)
-- [Key Properties](#key-properties)
 - [Next Steps Reference](#next-steps-reference)
 
 ---
@@ -36,6 +33,17 @@ description: "Set up a new project, manage config/constitution, or apply version
 | `migrations` | Optional `[file]` | Proceed to **Migrations Behavior** and pass `[file]` |
 | `validate` | — | Output `Validation is built into /fab-setup config and /fab-setup constitution — each validates after every edit.` and STOP |
 | *(anything else)* | — | Output `Unknown subcommand: {arg}. Valid: config, constitution, migrations. Run /fab-setup with no arguments for full setup.` and STOP |
+
+---
+
+## Context Loading
+
+Setup uses project context only as specified here. It requires no active change and advances no stage.
+
+- **Bare bootstrap**. Load the Always Load layer on re-runs when it exists. Skip it on first run.
+- **Config**. Load only `fab/project/config.yaml` if it exists.
+- **Constitution**. Load `fab/project/config.yaml` and any existing constitution.
+- **Migrations**. Load `fab/project/config.yaml`. If missing, STOP with `fab/project/config.yaml not found. Run /fab-setup to create it.` Skip Change Context and leave version reading and range discovery to Migrations Step 1.
 
 ---
 
@@ -86,25 +94,11 @@ If exists and not a raw template: report "constitution.md already exists — ski
 
 #### 1c. `fab sync` — scaffold, directories, deployment, gitignore
 
-Run `fab sync`. The command owns all non-interactive structural setup in one idempotent pass:
-
-- **Skeleton files** (copy-if-absent from `$(fab kit-path)/scaffold/`): `fab/project/context.md`, `fab/project/code-quality.md`, `fab/project/code-review.md`, `docs/memory/index.md`, `docs/specs/index.md` (creating `docs/memory/` and `docs/specs/` as needed)
-- **Directories**: `fab/changes/`, `fab/changes/archive/`, `fab/changes/.gitkeep`
-- **`fab/.kit-migration-version`** (see 1d)
-- **Skill deployment**: verifies and repairs regular-file copies from the cache kit at `.agents/skills/{name}/SKILL.md` (replacing stale symlinks)
-- **`.gitignore`**: line-ensure merge of the kit's fragment (adds `.fab-*`, which covers `.fab-status.yaml`)
-
-**Sync-failure guard**: if `fab sync` exits non-zero, STOP immediately and surface its output — do not continue the bootstrap. (Sync requires a resolvable pinned version in `fab/.fab-version`, which `fab init` stamps.)
-
-Report how many skills were created, repaired, or already valid, plus the scaffold files and directories sync created.
+Run `fab sync` and display its output. If it exits non-zero, STOP.
 
 #### 1d. `fab/.kit-migration-version`
 
-Handled by `fab sync` (step 1c) — version logic by project state, with the matching bootstrap output line:
-
-- **New project** (no `fab/project/config.yaml`): copies `$(fab kit-path)/VERSION` (engine version) → `Created: fab/.kit-migration-version ({engine_version})`
-- **Existing project** (has `fab/project/config.yaml`, no `fab/.kit-migration-version`): writes `0.1.0` (base; run `/fab-setup migrations` to migrate) → `Created: fab/.kit-migration-version (0.1.0 — existing project, run "/fab-setup migrations" to migrate)`
-- **Already exists**: preserves existing value, no overwrite → reported as part of scaffold output (no modification)
+`fab sync` (1c) owns this file and reports it in its output.
 
 ### Bootstrap Output
 
@@ -113,7 +107,7 @@ Found kit v{VERSION}. Initializing project...
 {config.yaml + constitution.md interactive creation}
 Created: fab/project/config.yaml
 Created: fab/project/constitution.md
-{fab sync report — scaffold files, fab/changes/ (+ archive), fab/.kit-migration-version ({version}), skills to .agents/skills/, retired user-level skill cleanup, .gitignore merge (.fab-*)}
+{fab sync output}
 fab/ initialized successfully.
 
 Next: {per state table — initialized}
@@ -128,8 +122,6 @@ Re-run variant: report config/constitution as OK/repaired instead of `Created`, 
 Create a new `fab/project/config.yaml` interactively or update specific sections. Preserves YAML comments via targeted string replacement. Validates after each edit.
 
 > **Delegation**: `dispatch.mode` and the advanced `dispatch.*` knobs are owned by the `fab setup` interactive wizard — when the user wants to set those, point them at `fab setup` (the binary interviews with detected-capability filtering and writes via the surgical `fab config set` path) instead of hand-editing them here. Agent choice (which CLI, model and effort plays a role) is not a fab setting any more: it belongs to gig, so point the user at `gig preset`; the retired `agent.*` keys are ignored by fab. This skill's config flow covers the identity/structural fields below — a disjoint set.
-
-**Context loading**: Loads `fab/project/config.yaml` only (the file being edited). Does NOT load constitution, memory, or specs.
 
 ### Config Arguments
 
@@ -155,24 +147,19 @@ Before `fab sync`, `fab init` generates the file through `fab config init --proj
 | `project.name` | Repo folder name | Show as the default; accept or replace from the user's answer |
 | `project.description` | No reliable mechanical seed | Ask the user and add it under `project:` |
 | `source_paths` | Existing `src/` directory | Show as the default; accept or replace from the user's answer |
-| `test_paths` | Conservative marker detection below | Confirm/refine non-interactively; do NOT prompt. Use richer inspection, including JS/TS dependencies, and report the result |
+| `test_paths` | Conservative marker detection | Confirm/refine non-interactively with the checks below and report the result |
 
 When the trigger holds:
 
 1. Read the project's README, `package.json`, and other relevant root files.
-2. Ask for project name, description, and source paths using seeded values as defaults. For `test_paths`, apply this same marker table used by `fab init`; union all matches and retain anchored suffix/prefix/infix/source-root patterns. Never substitute a bare substring such as `**/*test*`, which miscounts production files like `attestation.go` or `latest.go`.
+2. Ask for project name, description, and source paths using seeded values as defaults. Confirm `fab init`'s seeded `test_paths` against current root markers. If a seed is missing or incomplete, use `**/*_test.go` for `go.mod`, `**/test_*.py` and `**/*_test.py` for `pytest.ini` / `pyproject.toml` / `setup.cfg`, and `**/src/test/**` for `pom.xml` / `build.gradle`. Union all applicable patterns with the matches below. Keep patterns anchored and never use bare `**/*test*`.
 
      | Detected marker | Ecosystem | `test_paths` |
      |---|---|---|
-     | `go.mod` | Go | `**/*_test.go` |
-     | `pytest.ini` / `pyproject.toml` / `setup.cfg` | Python (pytest) | `**/test_*.py`, `**/*_test.py` |
      | `package.json` with jest/vitest dep, or `*.spec.ts`/`*.test.ts`/`*.spec.js`/`*.test.js` present | JS/TS | `**/*.spec.ts`, `**/*.test.ts`, `**/*.spec.js`, `**/*.test.js` |
-     | `pom.xml` / `build.gradle` | Java/Kotlin (Maven/Gradle) | `**/src/test/**` |
      | `*.csproj` referencing a test SDK | .NET | `**/*Tests.cs`, `**/*Test.cs` |
-     | `Cargo.toml` | Rust | *(none — Rust tests are inline `#[cfg(test)]`; not glob-addressable)* → leave empty, note why |
-     | *(no marker / unrecognized)* | — | leave empty; standing examples remain the reference |
 
-   Record the ecosystem + pattern set, or `no convention detected`, for step 6.
+   Record the ecosystem and patterns, or `no convention detected`, for step 6. For Rust, note that inline `#[cfg(test)]` tests have no matching glob.
 3. Refine the generated file with **targeted string replacement**, never a full rewrite: apply the table decisions while preserving every comment and the managed reference fence. If richer inspection improves a live `test_paths:`, replace its value; if only the fence advertises it, add a live key above the fence when a convention is found, otherwise leave it inherited.
    ```yaml
    test_paths:
@@ -239,8 +226,6 @@ Show `Updated fab/project/config.yaml` (create mode — the registry-generated f
 ## Constitution Behavior
 
 Create a new project constitution or amend an existing one with semantic versioning and structural preservation.
-
-**Context loading**: Loads `fab/project/config.yaml` and `fab/project/constitution.md` (if it exists). Does NOT load memory or specs.
 
 ### Constitution Pre-flight
 
@@ -310,13 +295,9 @@ Show `Created fab/project/constitution.md (version 1.0.0) with {N} principles.` 
 
 ## Migrations Behavior
 
-Bring project files in sync with the installed kit. The binary owns discovery; this skill runs it once, branches on the result, and applies each returned markdown migration as an LLM agent.
+Bring project files in sync with the installed kit. Migrations only write project files and leave the kit cache untouched. The binary owns discovery; this skill runs it once, branches on the result, and applies each returned markdown migration as an LLM agent.
 
 When `[file]` is provided, read and apply that specific migration file directly, bypassing version range discovery.
-
-### Migrations Context Loading
-
-Read `fab/project/config.yaml`; if missing, STOP with `fab/project/config.yaml not found. Run /fab-setup to create it.` Skip Change Context. Do not read versions or discover ranges separately from Step 1.
 
 ### Migrations Step 1: Discover Migrations
 
@@ -404,24 +385,6 @@ All paths are safe to re-run. Structural artifacts are created once (skipped on 
 
 ---
 
-## Key Properties
-
-| Property | Value |
-|----------|-------|
-| Advances stage? | No — project-level tool |
-| Idempotent? | Yes |
-| Modifies `fab/project/config.yaml`? | Yes (bootstrap creates, config subcommand updates, migrations may modify) |
-| Modifies `fab/project/constitution.md`? | Yes (bootstrap creates, constitution subcommand updates, migrations may modify) |
-| Modifies `fab/.kit-migration-version`? | Yes (migrations) |
-| Modifies kit cache? | No — migrations only touch project-level files |
-| Requires active change? | No |
-
----
-
 ## Next Steps Reference
 
-All `Next:` lines are derived from the state table in `_preamble.md`:
-
-- After bootstrap, config create, or constitution create: state = `initialized` → `Next: /fab-new <description>, /fab-proceed, or /docs-hydrate-memory <sources>`
-- After config/constitution update: (no state change, no further action needed — validation is automatic)
-- After migrations: re-derive from the current state — `initialized` (no active change) → `Next: /fab-new <description>, /fab-proceed, or /docs-hydrate-memory <sources>`; with an active change, use that change's stage row instead
+Use `_preamble.md` § Next Steps Convention. Bootstrap and create flows use the initialized row. Migrations use the active change's row, or initialized when no change is active. Config and constitution updates require no further action after validation.

@@ -6,7 +6,7 @@ allowed-tools: Bash(git:*), Bash(fab:*), Bash(gh:*), Bash(command:*)
 
 # /git-pr-review [<change>]
 
-Process GitHub PR review comments on the current branch's PR. Handles feedback from any reviewer — human or bot. Manual triage only — it NEVER requests a review; when no reviews exist it prints `No reviews on PR #{number}.` and exits as a clean no-op. Fully autonomous — no questions, no prompts.
+Triage GitHub review comments from any reviewer on the current branch's PR. Run autonomously without questions, prompts, or options. Never request a review.
 
 **`<change>` argument** *(optional)*: an explicit change to target instead of the active one — resolved transiently in Step 0 (`.fab-status.yaml` untouched). Any positional argument is the change reference.
 
@@ -76,7 +76,7 @@ If comments exist → proceed directly to Step 3.
 
 If reviews exist but no inline comments → print `Reviews exist but no actionable inline comments to process. Check the PR directly for reviewer feedback.` and go to Step 6 with outcome **no-reviews**. A human reviewer may leave only a body-level comment (e.g., a summary in the review dialog) — there is nothing to triage inline.
 
-If no reviews at all → print `No reviews on PR #{number}.` and go to Step 6 with outcome **no-reviews** (a clean, successful no-op). `/git-pr-review` NEVER requests a review — requesting one (or not) is the user's call, made outside fab.
+If no reviews at all → print `No reviews on PR #{number}.` and go to Step 6 with outcome **no-reviews** (a clean, successful no-op).
 
 ### Step 3: Fetch Comments
 
@@ -145,13 +145,13 @@ After all `fix` comments are processed:
 
      When an explicit `<change>` was passed in Step 0, include it in the recovery's re-run command (`… then re-run /git-pr-review <change>.`) — an argless re-run would resolve the active change instead.
 
-     > **Never hand-merge a generated index/log (FKF §5).** If the `git pull --rebase` recovery (or any branch↔main reconciliation while addressing PR feedback) produces a conflict in a generated `docs/memory/**/index.md` or `log.md`, do **NOT** hand-resolve the generated file — hand-merging is how a corrupted row propagates from `main` onto the branch. Resolve the conflict in the **topic files** (and `.status.yaml` / `log.seed.md` seed inputs) only, then re-run `fab docs-index docs/memory` and take its output **wholesale** (the index/log is a pure function of content). See `$(fab kit-path)/reference/fkf.md` §5.
+     > **Never hand-merge a generated index/log** — resolve topic files and any seed inputs, re-run `fab docs-index docs/memory`, and take its output wholesale (`$(fab kit-path)/reference/fkf.md` §5).
 
 Print: `Fixed {N} comment(s) across {M} file(s)`
 
 ### Step 5.5: Post Replies
 
-After Step 5 (whether or not code was pushed), post reply comments for each comment that received a disposition. This step also runs when no code changes were made (all deferred/skipped) — the communication loop must close regardless.
+After Step 5, post replies for each comment with a disposition, including runs with no code changes.
 
 **Deduplication**: Before posting replies, do a fresh fetch of all review comments to capture any existing disposition replies (Step 3 excludes replies, so those results cannot be used here):
 
@@ -190,7 +190,7 @@ All `fab status` calls are best-effort — failures silently ignored to avoid bl
 
 **Result-file summary (dispatched arms).** When run as a dispatched worker (e.g. from `/fab-continue`), the no-reviews exit writes `outcome: no-reviews`; sequencers treat it as a successful no-op.
 
-**Idempotency.** Re-running `/git-pr-review` is a clean no-op on every path: Step 0's `start` fails harmlessly on `done` (swallowed by its `|| true`, no transition line written); a re-run on a review-less PR reports `No reviews on PR #{number}.` again, makes no commit, and leaves state unchanged; a review that landed late is processed normally — the stage is already `done`, so `finish` no-ops and Step 6.5 finds nothing staged.
+**Re-runs.** A review-less PR reports the same result without a new commit or transition. Process late reviews normally even when the stage is already `done`: `finish` is a no-op and Step 6.5 finds nothing staged.
 
 ### Step 6.5: Commit Status Updates
 
@@ -211,10 +211,7 @@ If Step 0 resolved no change, skip Steps 6 and 6.5 silently.
 
 ## Rules
 
-- Fully autonomous — never ask questions, never present options
 - Fail fast — if any step fails, report the error and stop immediately, except where a step explicitly declares best-effort handling (it reports but does not abort)
-- Targeted fixes only — do not modify code beyond what each comment addresses
-- Idempotent — re-running after fixes finds no new modifications and exits cleanly; re-running after a failed push detects the kept commit via the Step 5 unpushed-commit gate and pushes it before replying; re-running after replies skips already-replied comments; re-running after the status commit finds nothing staged (`git diff --cached --quiet`) and is a silent no-op
 
 ---
 

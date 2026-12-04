@@ -25,15 +25,7 @@ None.
 
 ## Context Loading
 
-Load the **always-load layer** per `_preamble.md` §1 (the full 7-file layer — this skill's primary output IS that layer).
-
-Do **not** run preflight. Do **not** load change-specific artifacts.
-
-After loading the always-load layer, check for an active change:
-
-1. Run `fab resolve --folder --or-none` — if it prints `(none)`, note "No active change" (an expected state, not an error; a non-zero exit is a real error — surface it per `_preamble.md`'s failure rule)
-2. If it prints a folder name, use it to read `fab/changes/{name}/.status.yaml` and derive the current stage from its `progress` map — the stage holding `active` or `ready` (or `failed` for a parked review/review-pr); all stages `done`/`skipped` means the change is complete
-3. Do **not** load change artifacts (intake, plan)
+Load the full **always-load layer** per `_preamble.md` §1, skipping missing optional files. Skip preflight and leave change artifacts unopened.
 
 ---
 
@@ -49,13 +41,15 @@ fab log command "fab-discuss"
 
 ## Behavior
 
-1. Load the always-load layer per `_preamble.md` §1 (skip optional files gracefully)
-2. Resolve active change via `fab resolve --folder --or-none` (`(none)` ⇒ no active change)
-3. Output the **Orientation Summary** (see format below)
+1. Load the project context above.
+2. Run `fab resolve --folder --or-none`. If it prints `(none)`, note "No active change". Otherwise run `fab status display-stage <change>` with the returned folder name to get `stage:state`. Surface any non-zero exit per `_preamble.md`'s failure rule.
+3. Log the invocation and show the orientation summary.
 
 ---
 
-## Orientation Summary
+## Output
+
+### Orientation Summary
 
 ```
 Project: {name} — {description}
@@ -79,18 +73,5 @@ The summary:
 - Lists memory domains and file counts from `docs/memory/index.md`
 - Lists specs and descriptions from `docs/specs/index.md`
 - Notes which optional project files were loaded or not found
-- Shows the active change name and stage if one exists (light touch — no deep loading)
+- Shows the active change name and display stage if one exists. Include the state so a parked review or review-pr reads as failed. Report `review-pr:done` or `review-pr:skipped` as complete.
 - Ends with the ready signal, not a `Next:` pipeline command
-
----
-
-## Key Properties
-
-| Property | Value |
-|----------|-------|
-| Requires active change? | No |
-| Runs preflight? | No |
-| Read-only? | Yes — modifies no files |
-| Idempotent? | Yes |
-| Advances stage? | No |
-| Outputs `Next:` line? | No — ends with discussion-mode ready signal |
