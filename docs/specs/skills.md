@@ -21,11 +21,11 @@ As of 1.10.0 the `spec` stage and the separate `spec.md` artifact are removed. R
 
 Every skill MAY declare additional helper files it needs to load via a `helpers:` frontmatter list. The agent reads each declared helper's `.agents/skills/{helper}/SKILL.md` after reading `_preamble` and before executing the skill body — or, when that deployed file does not exist (a skill launched outside any `fab sync`-deployed project, such as the operator from a neutral directory via its user-level pointer skill), the flat kit copy `$(fab kit-path)/skills/{helper}.md`.
 
-**Allowed values** (9): `_generation`, `_review`, `_cli-fab`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`.
+**Allowed values** (10): `_generation`, `_review`, `_cli-fab`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`.
 
 **Default**: omitted (or `[]`) — the skill loads only `_preamble`.
 
-**Stage-conditional loading** (260611-zc9m): a skill MAY instead load a helper at its point of use via an explicit in-body read instruction; such a helper is intentionally absent from the frontmatter list. `/fab-continue` uses this for `_generation` (apply entry / intake regeneration) and `_review` (review stage).
+**Stage-conditional loading** (260611-zc9m): a skill MAY instead load a helper at its point of use via an explicit in-body read instruction; such a helper is intentionally absent from the frontmatter list. `/fab-continue` uses this for `_generation` and `_srad` (plan generation / intake regeneration), `_review` (review behavior), and `_dispatch` (post-intake stage dispatch in the sequencer).
 
 **Example**:
 
@@ -33,11 +33,11 @@ Every skill MAY declare additional helper files it needs to load via a `helpers:
 ---
 name: fab-ff
 description: ...
-helpers: [_generation, _review, _srad, _pipeline]
+helpers: [_generation, _review, _srad, _pipeline, _dispatch]
 ---
 ```
 
-**Not allowed**: `_naming` and `_cli-rk` — their content is inlined into `_preamble.md` (§ Naming Conventions and § HexoKit (rk) Reference respectively).
+**Not allowed**: `_naming` (see `_preamble.md` § Naming Conventions), `_cli-rk` (see the detection rule in `_preamble.md` and the usage references in `_dispatch.md` and `_cli-external.md`).
 
 **Implicit**: `_preamble` itself is loaded universally — never list it.
 
@@ -46,12 +46,12 @@ helpers: [_generation, _review, _srad, _pipeline]
 | Skill | `helpers:` |
 |-------|------------|
 | `fab-new`, `fab-draft` | `[_generation, _srad, _intake]` |
-| `fab-ff`, `fab-fff` | `[_generation, _review, _srad, _pipeline]` (the shared bracket lives in `_pipeline.md`) |
-| `fab-adopt` | `[_srad, _generation, _review, _pipeline]` (sequencing skill — reuses the diff-generation procedures, diff-only review, and the auto-rework budget) |
-| `fab-continue` | `[_srad]` (+ `_generation`/`_review` stage-conditionally, in-body) |
+| `fab-ff`, `fab-fff` | `[_generation, _review, _srad, _pipeline, _dispatch]` (the shared bracket lives in `_pipeline.md`) |
+| `fab-adopt` | `[_srad, _generation, _review, _pipeline, _dispatch]` (sequencing skill — reuses the diff-generation procedures, diff-only review, and the auto-rework budget) |
+| `fab-continue` | none (+ `_generation`/`_review`/`_srad`/`_dispatch` in-body) |
 | `fab-clarify` | `[_srad]` |
 | `code-reorg`, `code-dedupe` | `[_srad]` (SRAD grades proposal/cluster confidence; report-only — no `_intake`/`_generation`) |
-| `fab-incognito` | `[_pipeline, _intake, _srad, _generation, _review]` (the process partials ARE the payload — loaded to be discussed, not to generate; both doc indexes deliberately skipped) |
+| `fab-incognito` | `[_pipeline, _intake, _srad, _generation, _review, _dispatch]` (the process partials ARE the payload — loaded to be discussed, not to generate; both doc indexes deliberately skipped) |
 | All other skills | omitted (load only `_preamble`) |
 
 Validation is **convention-only** — `fab sync` does not reject skills with unknown helper values. Drift surfaces as runtime behavior (agent loads an unexpected file or fails to find a needed one).
@@ -61,21 +61,28 @@ Validation is **convention-only** — `fab sync` does not reject skills with unk
 
 The behavioral partials carry their condensed flow skeletons here; the pure-reference partials (`_cli-fab`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`) carry no flow.
 
-`_preamble` — shared context preamble loaded by every skill (path/context/helper conventions, per-stage profile resolution, cross-adapter dispatch, worker continuation, pane readiness gate, confidence scoring):
+`_preamble` — shared context preamble with path, context, helper and naming conventions, native dispatch essentials, and confidence scoring.
 
 ```text
 Skill reads _preamble.md
 ├─ Context Loading (4 layers): always-load → change context (fab preflight, fab log command) → memory lookup (≤3-hop) → source code
-├─ Conventions: helpers: frontmatter, naming, rk reference, common fab commands, next steps
-├─ Subagent Dispatch
-│  ├─ Dispatch pattern + Standard Subagent Context (terminal hand-off via the Skill tool per `_preamble.md`)
-│  ├─ Per-stage model resolution: fab dispatch resolve <stage> -o yaml → branch on dispatch: key presence (absent ⇒ native Agent / present ⇒ fab dispatch CLI adapter)
-│  ├─ Worker continuation: apply for full-lane rework and hydrate, review for rework in both lanes
-│  ├─ Existing-record check and stage-progress recheck before any fresh stage launch on either branch (_preamble.md § CLI-Adapter Dispatch)
-│  ├─ CLI-adapter dispatch: fab dispatch start → wait; pane open → ready gate → deliver; stage-aware reap
-│  └─ Dispatch-prompt obligations (all adapters): {stage}-result.yaml, context files, terminal fab status refresh, no status TRANSITIONs
+├─ Conventions: helpers: frontmatter, naming, rk detection, common fab commands, next steps
+├─ Subagent Dispatch (core): Agent tool, prompt and context files, model and effort seams
 ├─ SRAD Autonomy Framework (pointer → _srad.md)
 └─ Confidence scoring — fab score <change>
+```
+
+`_dispatch` — stage dispatch for the pipeline drivers and the post-intake `/fab-continue` sequencer.
+
+```text
+Sequencer reads _dispatch.md
+├─ Fresh dispatch: resolve and surface profile → check existing record and stage progress
+├─ Select native Agent or CLI arm using presence of dispatch:
+│  ├─ Native: model and effort seams in _preamble.md
+│  └─ CLI: headless start or pane open → ready gate → deliver; wait, recover, and reap
+├─ Prompt obligations: stage result, context files, terminal refresh
+├─ Continue reachable workers: full-lane apply for rework and hydrate; review for rework in both lanes
+└─ Ship/review-pr: dispatch the git skill with the explicit change folder name; worker manages its stage transitions
 ```
 
 `_generation` — shared artifact generation procedures (Intake Generation, Plan Generation, and the diff-based adoption variants):
@@ -210,7 +217,7 @@ Adding a skill to the kit touches nine integration points. Work through all of t
 
 1. **Frontmatter fields** — `name` (matches the filename) and `description` (the one-liner agents use for model invocation — name the actual behavior, including non-obvious modes like draft PRs or `--none` flags). Internal partials additionally set `user-invocable: false`, `disable-model-invocation: true`, and `metadata.internal: true`.
 2. **Preamble-read line** — the body opens with the standard blockquote: ``> Read the `_preamble` skill first (deployed to `.agents/skills/` via `fab sync`). Then follow its instructions before proceeding.``
-3. **`helpers:` declaration** — list any additional partials the skill needs (`_generation`, `_review`, `_cli-fab`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`) in frontmatter; skills without the list load only `_preamble`. See § Skill Helpers.
+3. **`helpers:` declaration** — list any additional partials the skill needs (`_generation`, `_review`, `_cli-fab`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`) in frontmatter; skills without the list load only `_preamble`. See § Skill Helpers.
 4. **`Next:` line** — the skill's output ends with a state-derived `Next:` line per `_preamble.md` § Next Steps Convention (or documents an explicit opt-out, as `fab-discuss`, `fab-incognito` do).
 5. **Error Handling + Key Properties tables** — the body closes with the two standard tables (skill-specific errors only; idempotency, write surface, stage effects).
 6. **Flow skeleton in skills.md** — add the skill's Flow skeleton to its `skills.md` section: the Flow diagram, plus the Tools and Sub-agents one-liners where they add information beyond the section's prose. Behavioral partials carry theirs in § Skill Helpers (§ Partial Flow Skeletons); pure-reference partials carry none.
@@ -508,14 +515,15 @@ User invokes /fab-continue [change-name] [stage]
 ├─ Read: _preamble.md; Bash: fab preflight
 ├─ [reset arg] Bash: fab status reset <change> <stage>
 ├─ [review-failed] reset apply + rework menu, stop; [review-pr-failed] re-run /git-pr-review
+├─ Before post-intake dispatch: sequencer reads _dispatch.md
 ├─ Dispatch on current stage:
-│  INTAKE (main session): Read templates/memory → Write intake.md (SRAD) → advance; finish intake
-│  APPLY (dispatched): no plan.md → Write plan.md; per unchecked task: Edit/Write sources → Bash: tests → check off plan.md → finish apply
+│  INTAKE (main session): regeneration reads _generation and _srad, then templates/memory → Write intake.md → advance; finish intake
+│  APPLY (dispatched): no plan.md → read _generation and _srad → Write plan.md; per unchecked task: Edit/Write sources → Bash: tests → check off plan.md → finish apply
 │  REVIEW (dispatched; worker reads _review.md, runs review inline): read diff/plan/source/memory → tests → unified findings
 │    pass → finish review + set-acceptance / fail → fail review + reset apply (rework options)
-│  HYDRATE: check existing hydrate record, then take due pane reaps per _preamble.md § CLI-Adapter Dispatch → dispatch hydrate (Write/Edit docs/memory/** → set-summary → fab docs-index docs/memory) → finish hydrate
-│  SHIP: delegate to /git-pr <change>
-│  REVIEW-PR: delegate to /git-pr-review <change> (the manual dispatch path)
+│  HYDRATE: check existing hydrate record, then take due pane reaps per _dispatch.md § CLI-Adapter Dispatch → dispatch hydrate (Write/Edit docs/memory/** → set-summary → fab docs-index docs/memory) → finish hydrate
+│  SHIP: dispatch /git-pr {name} per _dispatch.md § Self-Managed Stage Dispatch
+│  REVIEW-PR: dispatch /git-pr-review {name} per the same procedure (manual review path)
 └─ Output: summary + Next: line
 ```
 
@@ -647,7 +655,7 @@ User invokes /fab-fff [change-name] [--force]
 1. **State detection** — 5-step pipeline: (1) active change check (`fab resolve --folder --or-none` — branch on the output token: a folder name = active change, `(none)` = none; a non-zero exit is a real error, not the no-active-change state), (2) branch check (`git branch --show-current`, runs only if active change found), (3) conversation classification as substantive/empty-thin, (4) unactivated intake scan (`fab/changes/`, retain full candidate list), (5) dispatch decision combining Steps 1–4 via the 7-row dispatch table. Steps 3 and 4 are order-independent and both run whenever no active change was found.
 2. **Relevance assessment** — when substantive conversation AND ≥1 unactivated intake exist, score each candidate by reading its title + Origin + Why + What Changes sections; clearly relevant requires shared topic + overlapping terminology + consistent scope (no partial/vague overlap); asymmetric-bias rule: ambiguous → not clearly relevant → fall through to `/fab-new`; date-descending tiebreak used only among equally-relevant candidates.
 3. **Micro-change backstop** — create-new (`_intake`) rows only, before the dispatch: if the change meets the micro criteria (owned by `fab-new.md` § Step -1 — pointer, not restated) and the conversation carries no explicit go-ahead ("use fab anyway"), STOP with the direct-fix message — zero-prompt, no state created, fix not performed
-4. **Prefix dispatch** — subagent dispatch for prefix steps (fab-new, fab-switch, git-branch) per `_preamble.md` § Subagent Dispatch
+4. **Prefix dispatch** — subagent dispatch for prefix steps (fab-new, fab-switch, git-branch) per `_preamble.md` § Subagent Dispatch (core)
 5. **Terminal delegation** — invoke `/fab-fff` via the Skill tool (not subagent) for full user visibility
 6. **Bypass notes** — when `/fab-new` runs despite ≥1 unactivated intake being present, emit `Note: unactivated draft {name} exists — not relevant to current conversation, left untouched.` for each scanned draft (date-descending order, before any step reports)
 
@@ -681,7 +689,7 @@ User invokes /fab-proceed
 
 ## `/fab-adopt`
 
-**Purpose**: Bring a **completed-but-off-pipeline** change into the Fab pipeline (scenario B — a feature branch authored without fab, with an **OPEN** or **not-yet-created** PR). It is the *real* pipeline entered late, with **apply** marked `skipped` (the only stage that cannot meaningfully re-run when the code already exists); intake/review/hydrate/ship all genuinely run. A **MERGED** PR (scenario A — retroactive backfill) is out of scope and STOPs at Step 0. A thin sequencing skill on the `/fab-proceed`/`/fab-ff` pattern — `helpers: [_srad, _generation, _review, _pipeline]`.
+**Purpose**: Bring a **completed-but-off-pipeline** change into the Fab pipeline (scenario B — a feature branch authored without fab, with an **OPEN** or **not-yet-created** PR). It is the *real* pipeline entered late, with **apply** marked `skipped` (the only stage that cannot meaningfully re-run when the code already exists); intake/review/hydrate/ship all genuinely run. A **MERGED** PR (scenario A — retroactive backfill) is out of scope and STOPs at Step 0. A thin sequencing skill on the `/fab-proceed`/`/fab-ff` pattern — `helpers: [_srad, _generation, _review, _pipeline, _dispatch]`.
 
 **Prerequisite**: An active branch (not detached HEAD, not the default branch) with a non-empty changed-file list against the base-branch merge base (PR `baseRefName` when a PR exists, else the default branch), and no fab change already mapping to that branch.
 
@@ -693,7 +701,7 @@ User invokes /fab-proceed
 3. **Step 2 (state)**: `fab status skip {name} apply` (cascades downstream → skipped) then `fab status reset {name} review fab-adopt` (skipped → active, downstream → pending) — yields `apply=skipped, review=active`, **no Go change**; record the fact via `fab status set-summary`.
 4. **Step 3 — Review** (dispatched, `mode: diff-only` — the `_review.md` parameter, also used by a replacement reviewer): the sequencer owns the verdict (pass incl. zero-findings best-effort → `finish review`; fail → auto-rework per `_pipeline.md` budget when autonomous, hand findings back when interactive).
 5. **Step 4 — Hydrate**. Use the full-lane worker handoff and fallback from `_pipeline.md` Step 3. The adoption sequencer finishes hydrate and releases the apply worker. Git and PR writes happen at ship.
-6. **Step 5 — Ship**: Run `fab dispatch resolve ship -o yaml` and follow `_preamble.md` § CLI-Adapter Dispatch. The dispatched `/git-pr {name}` syncs `## Meta` on the OPEN PR (its Step 3d, delegated to `fab pr-sync` — marker splice, no-op when current) or creates the PR fresh when `none`, then `finish ship`.
+6. **Step 5 — Ship**: Follow `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). The dispatched `/git-pr {name}` syncs `## Meta` on the OPEN PR (its Step 3d, delegated to `fab pr-sync` — marker splice, no-op when current) or creates the PR fresh when `none`, then `finish ship`.
 7. **Step 6 — Land at ship done**: print the honest-state summary and `Next: /git-pr-review`.
 
 **Key properties**:
@@ -1071,7 +1079,7 @@ User invokes /fab-discuss
 
 **Purpose**: Prime the agent with fab *process* knowledge for a redesign discussion. Sibling of `/fab-discuss` with the opposite load profile: it loads the kit's process helper partials and a catalog of every deployed skill, and deliberately leaves `docs/memory/` and `docs/specs/` closed — present-truth memory anchors an agent to defend what exists; incognito anchors the conversation on how the process works. Read-blind, not trace-free: the invocation is logged to the active change's history when one exists, and later skills may still write artifacts. Session entry point, not a pipeline stage.
 
-**Context**: Declares its own `## Context Loading` override (`_preamble.md` §1 — the skill file wins): a reduced 5-file `fab/project/` set — `config.yaml`, `constitution.md` (required), `context.md`, `code-quality.md`, `code-review.md` (optional) — with **both doc indexes skipped**. Payload: the six process helpers (`_preamble` + `helpers: [_pipeline, _intake, _srad, _generation, _review]`) and a frontmatter-only skill catalog (`name`/`description`/`user-invocable` of every `.agents/skills/*/SKILL.md`). Kit version from `$(fab kit-path)/VERSION` (fallback `unknown`). Full skill bodies and CLI references are loaded when the discussion turns to them. Active change via `fab resolve --folder --or-none` (light touch, no artifacts, no preflight).
+**Context**: Declares its own `## Context Loading` override (`_preamble.md` §1 — the skill file wins): a reduced 5-file `fab/project/` set — `config.yaml`, `constitution.md` (required), `context.md`, `code-quality.md`, `code-review.md` (optional) — with **both doc indexes skipped**. Payload: the process helpers (`_preamble` + `helpers: [_pipeline, _intake, _srad, _generation, _review, _dispatch]`) and a frontmatter-only skill catalog (`name`/`description`/`user-invocable` of every `.agents/skills/*/SKILL.md`). Kit version from `$(fab kit-path)/VERSION` (fallback `unknown`). Full skill bodies and CLI references are loaded when the discussion turns to them. Active change via `fab resolve --folder --or-none` (light touch, no artifacts, no preflight).
 
 **Standing Session Rule**: after loading, the agent does not open any file under `docs/memory/` or `docs/specs/` (including both indexes) and does not follow `_preamble.md` § Memory File Lookup for the rest of the discussion; the one exception is a file the user names, opened without walking its domain index. Claims about current behavior cite the implementing skill, not the memory describing it. The rule binds the discussion only — a skill invoked later follows its own Context Loading section.
 
@@ -1088,7 +1096,7 @@ User invokes /fab-discuss
 ```text
 User invokes /fab-incognito
 ├─ Read: fab/project/{config.yaml,constitution.md} (+ context/code-quality/code-review, optional) — NOT the doc indexes
-├─ Read: .agents/skills/{_pipeline,_intake,_srad,_generation,_review}/SKILL.md (via helpers:)
+├─ Read: .agents/skills/{_pipeline,_intake,_srad,_generation,_review,_dispatch}/SKILL.md (via helpers:)
 ├─ Bash: frontmatter scan of .agents/skills/*/SKILL.md → skill catalog (STOP "run fab sync" if missing)
 ├─ Bash: cat "$(fab kit-path)/VERSION" (fallback unknown)
 ├─ Bash: fab resolve --folder --or-none; Read: .status.yaml if a change is active

@@ -140,7 +140,7 @@ Relevance judgment is performed by the invoking agent inline — no external cla
 
 ### Subagent Dispatch (Prefix Steps)
 
-Each prefix step SHALL dispatch a `general-purpose` subagent with the standard context per `_preamble.md` § Subagent Dispatch. Resolve and surface the assigned role immediately before dispatch, then use the YAML `model_alias`/`effort` native seams. A resolved `dispatch:` mapping (selected by the shared `dispatch.mode` capability ladder) is visible but not taken: gig role names are not pipeline stages accepted by `fab dispatch start`, and prefix steps have no `{stage}-result.yaml` contract. The prefix skill never executes `dispatch.command`.
+Each prefix step SHALL dispatch a `general-purpose` subagent with the standard context per `_preamble.md` § Subagent Dispatch (core). Resolve and surface the assigned role immediately before dispatch, then use the YAML `model_alias`/`effort` native seams. A resolved `dispatch:` mapping (selected by the shared `dispatch.mode` capability ladder) is visible but not taken: gig role names are not pipeline stages accepted by `fab dispatch start`, and prefix steps have no `{stage}-result.yaml` contract. The prefix skill never executes `dispatch.command`.
 
 | Prefix step | Resolve command |
 |-------------|-----------------|
@@ -148,7 +148,7 @@ Each prefix step SHALL dispatch a `general-purpose` subagent with the standard c
 | `/fab-switch` | `fab dispatch resolve quick -o yaml` |
 | `/git-branch` | `fab dispatch resolve quick -o yaml` |
 
-The final `/fab-fff` invocation owns pipeline-stage dispatch under `_preamble.md` § CLI-Adapter Dispatch.
+The final `/fab-fff` invocation owns pipeline-stage dispatch under `_dispatch.md` § CLI-Adapter Dispatch.
 
 #### Micro-Change Backstop (create-new rows only)
 

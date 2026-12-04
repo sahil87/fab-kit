@@ -163,7 +163,7 @@ The **dynamic** environment (current server URL, session, pane) stays in `rk con
 ### Pipeline escalation send (fab-owned)
 
 A pipeline's non-blocking escalation uses `rk notify` as its out-of-band
-notification send, relying on HexoKit's fail-silent-by-contract guarantee:
+notification send, relying on HexoKit's fail-silent-by-contract guarantee. See `_dispatch.md` § CLI-Adapter Dispatch for when to send it.
 
 ```sh
 rk notify "{change}: {summary} ({repo})" --title "Fab: strategic question"
