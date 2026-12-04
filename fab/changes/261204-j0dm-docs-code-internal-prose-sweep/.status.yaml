@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-04T16:23:24Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-04T16:26:02Z"}
     review: {started_at: "2026-12-04T16:26:02Z", driver: fab-fff, iterations: 3, completed_at: "2026-12-04T16:27:42Z"}
     hydrate: {started_at: "2026-12-04T16:27:42Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T16:32:53Z"}
-    ship: {started_at: "2026-12-04T16:32:53Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-04T16:32:53Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T16:34:08Z"}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/741
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 877
-    deleted: 481
-    net: 396
+    added: 952
+    deleted: 578
+    net: 374
     excluding:
         added: 155
         deleted: 394
@@ -49,9 +50,9 @@ true_impact:
         added: 0
         deleted: 0
         net: 0
-    computed_at: "2026-12-04T16:32:53Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-04T16:34:08Z"
+    computed_at_stage: ship
 summary: Consolidate memory-writing guidance in a shared helper and template, and trim docs, code, and internal skill prose.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T16:32:53Z
+last_updated: 2026-12-04T16:34:08Z
