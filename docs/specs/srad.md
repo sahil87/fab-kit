@@ -321,7 +321,7 @@ Detailed description specifying the component, location, trigger, and behavior.
 
 ## Skill-Specific Autonomy Levels
 
-SRAD manifests differently depending on which skill is running. Skills closer to the "explore" end ask freely; skills closer to the "autonomous" end minimize interruption (canonical table: `_srad.md` § Skill-Specific Autonomy Levels):
+SRAD manifests differently depending on which skill is running. Skills closer to the "explore" end ask freely; skills closer to the "autonomous" end minimize interruption. See `_srad.md` § Skill-Specific Autonomy Levels for pointers to each skill's rules.
 
 | Aspect | `/fab-new` (adaptive) | `/fab-continue` (deliberate) | `/fab-fff` (full pipeline) | `/fab-ff` (fast-forward) |
 |--------|------------|-----------------|-----------|-----------|

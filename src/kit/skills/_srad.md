@@ -36,7 +36,7 @@ For each decision point, evaluate four dimensions on a **continuous 0–100 scal
 | **A — Agent Competence** | Config, constitution, codebase give clear answer | Partial signals, some inference | Business priorities, user preferences, political context |
 | **D — Disambiguation Type** | One obvious default interpretation | 2–3 options, clear front-runner | Multiple valid interpretations with different tradeoffs |
 
-**Aggregation**: Compute a composite score via weighted mean: `composite = 0.20*S + 0.30*R + 0.30*A + 0.20*D` (R and A up-weighted to 0.30 each — the decisions that produce unusable work are the ones that are hard to undo and the agent cannot reliably answer, so the composite itself carries the risk-weighting). Map to grade using half-open thresholds (composites are continuous — 49.85 and 79.5 must grade deterministically): composite ≥ 80 → Certain, ≥ 50 → Confident, ≥ 20 → Tentative, else Unresolved. **No overrides** — the grade is fully determined by the composite; there is no Critical Rule short-circuit.
+**Aggregation**. Compute `composite = 0.20*S + 0.30*R + 0.30*A + 0.20*D`. Reversibility and Agent Competence carry more weight because hard-to-undo decisions and guesses outside the agent's competence carry more risk. Grade the continuous composite using half-open thresholds: ≥ 80 → Certain, ≥ 50 → Confident, ≥ 20 → Tentative, below 20 → Unresolved.
 
 Record per-dimension scores in the Assumptions table's required `Scores` column (e.g., `S:75 R:80 A:65 D:70`). The Scores column is mandatory for every row. `fab score` parses these, derives the grade from the composite (the grade column is output, not input), and writes aggregate dimension statistics to `.status.yaml`.
 
@@ -53,30 +53,22 @@ Each decision is labelled with an **indicative grade** derived from its composit
 
 ## Critical Rule
 
-**Rule:** A genuine unknown MUST be surfaced, never silently assumed, and asked wherever a user is reachable (including `/fab-new` and `/fab-continue`); it counts against any calling-skill question budget (max ~3 where specified). `/fab-clarify` is for Tentative assumptions, not an excuse to hide Unresolved ones. Score the dimensions honestly: a genuine unknown lands below 20, where its ≥2.0 penalty makes blocking emerge from the curve. There is no hard-fail short-circuit or `R<25 ∧ A<25` override; Reversibility acts through its 0.30 weight.
+**Rule:** Surface every genuine unknown and ask wherever a user is reachable, including `/fab-new` and `/fab-continue`. Count it against any calling-skill question budget (max ~3 where specified). Keep Unresolved items visible even when `/fab-clarify` is available for Tentative assumptions. Score the dimensions honestly. A genuine unknown lands below 20 and incurs a penalty of at least 2.0. The composite determines the grade without overrides or hard-fail shortcuts, including for low Reversibility and Agent Competence.
 
 **Promptless-dispatch carve-out:** Under `/fab-proceed`'s defer-and-surface contract, record every would-be question as an Unresolved row with Rationale `Deferred — promptless dispatch`, return it to the dispatcher, and surface it to the user. A deferred row blocks by itself only below 20; at 20 or above it still adds penalty and can help fail the gate with other weak rows. There is no special deferred-decision gate. Score genuine unknowns with honestly low dimensions (low A, usually low R/S) so the automated bracket blocks until `/fab-clarify` resolves them.
 
 ## Skill-Specific Autonomy Levels
 
-| Aspect | fab-new (adaptive) | fab-continue (deliberate) | fab-fff (full pipeline) | fab-ff (fast-forward) |
-|--------|-------------------|---------------------------|-------------------------|--------------------------|
-| **Posture** | SRAD-driven: 0 questions for clear inputs, conversational for vague; gap analysis before folder creation | SRAD at intake only (the one asking stage); apply decides-and-records | Gated on confidence; extends through ship | Gated on confidence; stops at hydrate |
-| **Interruption budget** | SRAD-driven (no fixed cap); conversational mode for vague inputs | 1-2 at intake; 0 at apply and later | 0 (autonomous rework, then stop) | 0 (autonomous rework, then stop) |
-| **Output** | Assumptions summary + "Run /fab-clarify to review" | Key Decisions block + Assumptions summary | Cumulative Assumptions summary + apply/review/hydrate/ship output | Tasks + apply/review/hydrate output |
-| **Escape valve** | `/fab-clarify` | `/fab-clarify` | `/fab-clarify`, `/fab-continue` (after rework cap) | `/fab-clarify`, `/fab-continue` (after rework cap) |
-| **Recomputes confidence?** | Yes (intake, via `fab score --stage intake`) | No (no scoring at apply — intake is authoritative) | No | No |
-
-| Remaining skill | Follows | Skill-specific delta |
-|-----------------|---------|----------------------|
-| `fab-draft` | `fab-new` posture and budget | Runs Steps 0–9, then skips activation/branch |
-| `fab-clarify` | Escape valve | SRAD-prioritized suggest questions (max 5/invocation), re-grades resolved rows, then recomputes `fab score --stage intake` |
+- For `/fab-new` and `/fab-draft`, follow the interactive path in `_intake.md` Steps 7–8.
+- For `/fab-continue`, follow Step 3 (SRAD + Generation) and include the Key Decisions block with the Assumptions summary.
+- For `/fab-ff` and `/fab-fff`, follow each driver's Output and the shared gate and rework rules in `_pipeline.md`, including § Stop for recovery after the rework cap.
+- For `/fab-clarify`, follow its Suggest Mode for question ordering, regrading, and rescoring.
 
 ## Worked Examples
 
 ### Example 1: Auth provider selection
 
-> "Add auth." Which provider — OAuth2, SAML, API keys? → S/R/A/D all Low (one word, no mechanism detail; auth architecture cascades into DB schema, middleware, API contracts; provider relationships are a user preference; multiple valid options with different tradeoffs). E.g. `S:10 R:15 A:10 D:15` → composite 12.5 → **Unresolved** (< 20). MUST be asked. Its penalty (≥ 2.0 at composite < 20) blocks the gate on its own — no hard-fail rule, just the curve.
+> "Add auth." Which provider — OAuth2, SAML, API keys? The short request leaves multiple valid options and the choice affects the schema, middleware, and API contracts. `S:10 R:15 A:10 D:15` → composite 12.5 → **Unresolved**. Ask. The penalty blocks the gate on its own.
 
 ### Example 2: Error response format
 

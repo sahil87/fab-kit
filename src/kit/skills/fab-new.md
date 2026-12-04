@@ -13,7 +13,6 @@ helpers: [_srad, _intake]
 - Behavior
 - Output
 - Error Handling
-- Key Properties
 
 ---
 
@@ -48,7 +47,7 @@ Two cases the criteria deliberately separate: a **follow-up tweak to a change st
 
 Read `.agents/skills/_intake/SKILL.md` and execute the **Create-Intake Procedure** (Steps 0–9 — parse input, slug, gap analysis, create change, conversation context mining, generate `intake.md`, verify change type, confidence, SRAD question selection, advance to ready) with:
 
-- **`{questioning-mode} = interactive`** — Step 8 asks the user via SRAD (no fixed cap; conversational mode when 5+ Unresolved). This is `/fab-new`'s existing intake-creation behavior.
+- **`{questioning-mode} = interactive`** (see `_intake.md` Step 8).
 - Pass `--skill fab-new` in Step 3.
 
 The procedure advances intake to `ready` at its Step 9 and stops. `/fab-new`'s own tail (Steps 10–11 below) then activates the change and creates the git branch — these are `/fab-new`-specific and stay here; they are NOT part of the shared procedure.
@@ -88,9 +87,9 @@ upstream=$(git config "branch.$(git branch --show-current).remote" 2>/dev/null |
 fab resolve --folder "$(git branch --show-current)" --or-none                              # which change (if any) does the current branch belong to? "(none)" = none
 ```
 
-> **fab-new-specific `{dirty_count}` derivation**: the porcelain count excludes `fab/changes/{name}/` — this change's own just-created artifacts (`intake.md`, `.status.yaml`, `.history.jsonl`) always exist uncommitted by Step 11, so counting them would fire the dirty-tree note on every run. Only *pre-existing* uncommitted work should trigger the note.
+Exclude `fab/changes/{name}/` from `{dirty_count}` so only pre-existing work triggers the note.
 
-<!-- Keep this table in sync with git-branch.md Step 4 — same cases, same commands, same report strings (incl. the rename guard, the remote-only --track case, the dirty-tree note, and the Record the base sub-step). Three deliberate divergences: fab-new derives {dirty_count} excluding fab/changes/{name}/ (see the derivation note above) while git-branch counts the full porcelain output; fab-new's rename-guard probe is the token-branching `fab resolve --folder … --or-none` (`(none)` vs a folder name — 260720-dow0) while git-branch keeps the strict exit-code form `fab change resolve … 2>/dev/null` (not migrated — its bare no-argument resolution is a hard stop by design); and only git-branch takes `--base <branch>` (fab-new always records the chain-resolved default). -->
+<!-- Twin of git-branch.md Step 4. Sync cases, commands and reports. fab-new excludes fab/changes/{name}/ from {dirty_count} and probes the rename guard with fab resolve --folder … --or-none. git-branch uses fab change resolve … 2>/dev/null and alone supports --base. -->
 
 **Evaluate in order, first match wins:**
 
@@ -105,24 +104,19 @@ fab resolve --folder "$(git branch --show-current)" --or-none                   
 
 > **Dirty-tree note** (non-blocking — never prompt, never stash): when `{dirty_count}` > 0 AND the matched row runs `git checkout -b` or `git branch -m`, the uncommitted work rides onto the new branch. Append to the report line: ` — note: {dirty_count} uncommitted change(s) carried over from {old_branch}`.
 
-**Record the base** (after the matched row's action): record the change's base branch in `.status.yaml` as a plain branch name.
-
-- **create / rename / `--track`** (rows 3–6 — any `git checkout -b`, `git branch -m`, or `git checkout --track` action): always write.
-- **already-active / checked-out** (rows 1–2): write only when absent — probe with `fab status get-base-branch` first so a re-run never clobbers a previously recorded value (idempotent).
-
-Resolve the repository default per `_cli-fab.md` § fab resolve.
+**Record the base** after the matched action. Use the plain repository default branch name (`_cli-fab.md` § fab resolve):
 
 ```bash
 base_branch=$(fab resolve --default-branch)
 ```
 
-Then write (always-write rows):
+Rows 3–6 (track, create, rename): always write.
 
 ```bash
 fab status set-base-branch "{name}" "$base_branch"
 ```
 
-or, for the write-if-absent rows:
+Rows 1–2 (already active, local checkout): write only when absent so re-runs preserve the recorded base.
 
 ```bash
 [ -n "$(fab status get-base-branch "{name}" 2>/dev/null)" ] || fab status set-base-branch "{name}" "$base_branch"
@@ -155,15 +149,3 @@ Use the shared rows in `_intake.md` § Error Handling and the following activati
 | `fab change switch` failure (Step 10) | Surface stderr output to user; intake is already at `ready` — user can manually run `/fab-switch {name}` to activate |
 | Not in a git repo (Step 11) | Warn and skip branch creation — change is still activated |
 | `git checkout` / `git branch` failure (Step 11) | Report the git error; change remains activated — user can run `/git-branch` manually |
-
----
-
-## Key Properties
-
-| Property | Value |
-|----------|-------|
-| Idempotent? | Partially — re-running with the same backlog/Linear ID routes to resume (`/fab-switch {name}` + `/fab-continue`) instead of creating a duplicate; a natural-language re-run intentionally creates a new change each run |
-| Micro-change backstop? | Yes — Step -1 confirms inline before creating anything when all three micro criteria hold (this file owns the criteria text) |
-| Advances stage? | Yes — intake to `ready` |
-| Modifies `.fab-status.yaml`? | Yes — activates the new change (Step 10) |
-| Modifies git state? | Yes — creates/checks out the change branch (Step 11, non-fatal) |

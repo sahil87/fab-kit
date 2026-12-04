@@ -25,19 +25,19 @@ If no argument is provided, the skill displays status for the active change reso
 
 ## Context Loading
 
-This skill overrides the Always Load layer under `_preamble.md` § Context Loading. It uses only the context listed below and skips reading `fab/project/config.yaml` and `fab/project/constitution.md`.
+This skill overrides the Always Load layer under `_preamble.md` § Context Loading. It uses only the context listed below. Preflight requires `fab/project/config.yaml` and `fab/project/constitution.md` to exist. Skip reading their contents.
 
 ---
 
 ## Behavior
 
-Run the preflight script to resolve the change, then render the status display:
+Use preflight to resolve the change and validate its state:
 
 ```bash
 fab preflight [change-name]
 ```
 
-Use `fab preflight` and `fab status` for validation/data. Read kit VERSION via `fab kit-path`, optional `fab/.kit-migration-version`, `.fab-status.yaml`, and `fab/changes/{name}/.status.yaml`; query the live branch with `git branch --show-current` rather than a static status field.
+Use the preflight data and `fab status` queries. Read kit VERSION via `fab kit-path`, optional `fab/.kit-migration-version`, `.fab-status.yaml`, and `fab/changes/{name}/.status.yaml`. Query the live branch with `git branch --show-current`.
 
 Render in this order:
 
@@ -73,16 +73,3 @@ The active, ready, failed, and skipped glyphs match `fab status progress-line`. 
 | Missing plan | `plan not yet generated` |
 
 Never use ANSI SGR escapes such as `\e[33m`; emoji + bold are the surviving assistant-message channels. Handle no active change, missing `.status.yaml`, and missing fields as errors.
-
----
-
-## Key Properties
-
-| Property | Value |
-|----------|-------|
-| Advances stage? | **No** — purely informational, read-only |
-| Idempotent? | **Yes** — no side effects, safe to call any number of times |
-| Modifies `.fab-status.yaml`? | **No** |
-| Modifies `.status.yaml`? | **No** |
-| Modifies source code? | **No** |
-| Requires config/constitution? | **Exists-only** — `fab preflight` validates both files exist (it exits non-zero without them); their *content* is never loaded |

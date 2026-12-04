@@ -17,13 +17,12 @@ helpers: [_srad]
 - [Pre-flight & Stage Guard](#pre-flight--stage-guard)
 - [Suggest Mode (User Invocation)](#suggest-mode-user-invocation)
 - [Error Handling](#error-handling)
-- [Key Properties](#key-properties)
 
 ---
 
 ## Purpose
 
-Deepen and refine the **intake** artifact (`intake.md`) without advancing. Clarification is an intake-only activity gated by the single intake confidence gate. Inside apply, the agent resolves ambiguity inline as graded SRAD assumptions in `plan.md`, not via this skill. The skill is interactive and safe to call multiple times.
+Refine `intake.md` interactively without advancing the stage. The skill is safe to repeat. During apply, resolve ambiguity inline as graded SRAD assumptions in `plan.md`.
 
 ---
 
@@ -31,7 +30,7 @@ Deepen and refine the **intake** artifact (`intake.md`) without advancing. Clari
 
 - **`<change-name>`** *(optional)* — target a specific change (see `_preamble.md` > Change-name override). `.fab-status.yaml` unchanged.
 
-`/fab-clarify` operates only on `intake.md`; under-specified requirements at apply become inline SRAD assumptions. Any positional argument is treated as a change name.
+Treat any positional argument as a change name.
 
 ---
 
@@ -39,8 +38,8 @@ Deepen and refine the **intake** artifact (`intake.md`) without advancing. Clari
 
 Run preflight per `_preamble.md` §2.
 
-- **Intake** is the only stage `/fab-clarify` operates at. With `intake` state `active` or `ready`, scan `intake.md` (scope boundaries, affected areas, blocking questions, impact, memory coverage).
-- **Post-intake stages** (`apply`, `review`, `hydrate`, `ship`, `review-pr`): `/fab-clarify` does not apply — STOP (see Error Handling for the message). If `intake.md` is missing entirely, STOP with the missing-intake message (Error Handling).
+- Continue in `intake` state `active` or `ready`.
+- At a post-intake stage (`apply`, `review`, `hydrate`, `ship`, `review-pr`), STOP with the stage message in Error Handling. If `intake.md` is missing entirely, STOP with the missing-intake message.
 
 ---
 
@@ -151,7 +150,7 @@ Allow the user to accept the recommendation, pick an alternative, provide a free
 ### Step 4: Process Answer and Update
 
 1. Update artifact in place: replace markers with resolved content, add `<!-- clarified: ... -->` for significant changes
-2. Re-grade the resolved entry's row in the `## Assumptions` table **by recomputed composite, not by fiat** — the same rule as Step 2's Artifact Update (set S → 95, R/A/D unchanged; recompute per `_srad.md` § SRAD Scoring; grade by the half-open thresholds). A direct answer typically lands the row in Certain, but a row whose recomputed composite stays below the Certain band keeps its banded grade.
+2. Re-grade the resolved row in `## Assumptions` using the score and grade rules in Step 2's Artifact Update.
 3. Present next question or proceed to Step 5 after queue exhaustion / 5th answer / early termination
 
 ### Step 5: Audit Trail
@@ -189,14 +188,3 @@ Only update `confidence` and `last_updated` in `.status.yaml`.
 |-----------|--------|
 | Stage is post-intake (apply/review/hydrate/ship/review-pr) | "Clarification is intake-only. Run /fab-continue for rework, or edit plan.md `## Requirements`. Reset via /fab-continue intake to re-clarify the intake." |
 | `intake.md` missing | "No intake.md found. Run /fab-new to create the intake first." |
-
----
-
-## Key Properties
-
-| Property | Value |
-|----------|-------|
-| Advances stage? | No |
-| Idempotent? | Yes |
-| Modifies artifact? | Yes — edits in place |
-| `.status.yaml` updates | `confidence` + `last_updated` only |

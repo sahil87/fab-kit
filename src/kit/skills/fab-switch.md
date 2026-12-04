@@ -16,7 +16,6 @@ description: "Switch the active change to a different one. Lists available chang
 - Behavior
 - Output
 - Error Handling
-- Key Properties
 
 ---
 
@@ -31,7 +30,7 @@ If no argument (and no `--none`): list all active changes and ask user to pick.
 
 ## Context Loading
 
-Loads matched change's `.status.yaml`. Name resolution and switch logic are delegated to `fab change`. Does NOT load constitution, memory, or specs.
+Reads the matched change's `.status.yaml`. Switching is safe to repeat and updates only the active pointer. Name resolution and switch logic are delegated to `fab change`. Requires no project config or constitution and loads no memory or specs.
 
 ---
 
@@ -39,10 +38,10 @@ Loads matched change's `.status.yaml`. Name resolution and switch logic are dele
 
 ### No Argument Flow
 
-1. Scan `fab/changes/` (exclude `archive/`)
-2. If no folders: `No active changes found. Run /fab-new <description> to start one, or /fab-draft <description> to create without activating.`
-3. If folders exist: list with stages as numbered options, wait for selection
-4. After selection, run `fab change switch "<selected>"` and display its stdout output (same handling as the Argument Flow)
+1. Run `fab change list`. Read rows as `name:display_stage:display_state:score`, with the score absent when status could not be loaded.
+2. If the list is empty, show `No active changes found. Run /fab-new <description> to start one, or /fab-draft <description> to create without activating.`
+3. Otherwise show numbered options with each change's stage and confidence, then wait for selection.
+4. After selection, run `fab change switch "<selected>"` and follow the Argument Flow's response handling.
 
 ### Argument Flow
 
@@ -52,17 +51,13 @@ Delegate to `fab change switch` via a single Bash call:
 fab change switch "<change-name>"
 ```
 
-If the command exits 0: display the stdout output (contains name, stage, next command).
-
 If the command exits 1 and stderr contains "Multiple changes match": parse the comma-separated folder names from stderr, list them with stages as numbered options, ask user to pick. After selection, run `fab change switch "<selected>"`.
 
-If the command exits 1 and stderr contains "No change matches": list all available changes, inform user.
-
-`fab change switch` handles the full flow internally (resolves the name, creates the `.fab-status.yaml` symlink, outputs a structured summary with stage and next command); the skill displays its stdout directly.
+If the command exits 1 and stderr contains "No change matches": inform the user and list available changes using the No Argument Flow's listing step.
 
 ### Deactivation Flow (`--none`)
 
-Run `fab change switch --none`. Display the command's stdout output.
+Run `fab change switch --none`.
 
 ### Command Logging
 
@@ -72,42 +67,15 @@ After a successful switch (not `--none`), log the command invocation:
 fab log command "fab-switch"
 ```
 
-### Hint Line
-
-After displaying the command's output, append (unless the operation was `--none`):
-
-```
-Tip: run /git-branch to create or switch to the matching branch
-```
-
 ---
 
 ## Output
 
-Canonical format (from `fab change switch` + skill hint):
+On success, display `fab change switch` stdout verbatim. Append the hint unless the operation was `--none`.
 
 ```
-.fab-status.yaml → {name}
-
-Stage:       {display_stage} ({N}/6) — {state}
-Confidence:  {score} of 5.0
-Next:        {routing_stage} (via {default_command})
 Tip: run /git-branch to create or switch to the matching branch
 ```
-
-| Field | Meaning |
-|-------|---------|
-| `{display_stage}` | Where you are: last active/done stage |
-| `{routing_stage}` | What is next: first active/ready stage, driven by `{default_command}` |
-| `{default_command}` | intake/apply/review/hydrate → `/fab-continue`; ship → `/git-pr`; review-pr → `/git-pr-review` |
-| `{state}` | `active`, `failed`, `ready`, `done`, `skipped`, or `pending`; ready = fresh draft, failed = parked review/review-pr, skipped = skipped trailing stage |
-| Confidence | No qualifier; `0.0` with no assumptions renders `not yet scored` |
-
-| Condition | Output behavior |
-|-----------|-----------------|
-| All automatic stages done or trailing stages skipped (an `active`/`failed` review-pr run surfaces as routing instead) | review-pr still `pending` → `Next:` shows only `/git-pr-review`; review-pr `done`/`skipped` → `Pipeline complete.` with no `Next:` line |
-| No argument | Read `fab change list` (`name:display_stage:display_state:score`) and show confidence beside stage in the numbered list |
-| `--none` | Omit Tip; show `No active change.` or, if already deactivated, `No active change (already deactivated).` |
 
 ---
 
@@ -115,19 +83,6 @@ Tip: run /git-branch to create or switch to the matching branch
 
 | Condition | Action |
 |-----------|--------|
-| No changes exist | "No active changes found. Run /fab-new or /fab-draft." |
+| No changes exist | Use the empty-list message in § No Argument Flow. |
 | Matched folder missing `.status.yaml` | Switch anyway, warn: "Warning: .status.yaml not found — change may be corrupted." |
 | `fab/changes/` doesn't exist | "fab/changes/ not found. Run /fab-setup." |
-
----
-
-## Key Properties
-
-| Property | Value |
-|----------|-------|
-| Advances stage? | No — changes only the active pointer |
-| Idempotent? | Yes |
-| Modifies `.fab-status.yaml`? | Yes (creates symlink, or removes with `--none`) |
-| Modifies `.status.yaml`? | No |
-| Modifies git state? | No |
-| Requires config/constitution? | No |

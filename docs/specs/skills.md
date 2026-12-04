@@ -190,7 +190,7 @@ Each skill section below lists its specific context requirements under a **Conte
 
 ## Next Steps Convention
 
-Skills MUST end their output with a `Next:` line suggesting the available follow-up commands, unless the skill's own Output or Key Properties section defines a different ending (e.g., `/fab-discuss`'s and `/fab-incognito`'s ready signals, the `/git-*` skills' own completion output) — the skill file wins, mirroring the context-loading contract. This keeps the user oriented in the workflow without needing to memorize the stage graph.
+Skills MUST end their output with a `Next:` line suggesting the available follow-up commands, unless the skill's own output instructions define a different ending (e.g., `/fab-discuss`'s and `/fab-incognito`'s ready signals, the `/git-*` skills' own completion output) — the skill file wins, mirroring the context-loading contract. This keeps the user oriented in the workflow without needing to memorize the stage graph.
 
 **Format**: `Next: /fab-command` or `Next: /fab-commandA or /fab-commandB (description)`
 
@@ -220,7 +220,7 @@ Adding a skill to the kit touches nine integration points. Work through all of t
 2. **Preamble-read line** — the body opens with the standard blockquote: ``> Read the `_preamble` skill first (deployed to `.agents/skills/` via `fab sync`). Then follow its instructions before proceeding.``
 3. **`helpers:` declaration** — list any additional partials the skill needs (`_generation`, `_review`, `_cli-fab`, `_cli-fab-lifecycle`, `_cli-fab-pr`, `_cli-fab-docs`, `_cli-fab-pane`, `_cli-external`, `_cli-agents`, `_srad`, `_pipeline`, `_intake`, `_dispatch`) in frontmatter; skills without the list load only `_preamble` before the body. See § Skill Helpers for point-of-use reads.
 4. **`Next:` line** — the skill's output ends with a state-derived `Next:` line per `_preamble.md` § Next Steps Convention (or documents an explicit opt-out, as `fab-discuss`, `fab-incognito` do).
-5. **Error Handling + Key Properties tables** — the body closes with the two standard tables (skill-specific errors only; idempotency, write surface, stage effects).
+5. **Error Handling** — document skill-specific errors. Put rules about idempotency, writes, and stage effects where they apply in the body.
 6. **Flow skeleton in skills.md** — add the skill's Flow skeleton to its `skills.md` section: the Flow diagram, plus the Tools and Sub-agents one-liners where they add information beyond the section's prose. Behavioral partials carry theirs in § Skill Helpers (§ Partial Flow Skeletons); pure-reference partials carry none.
 7. **skills.md row** — add the skill's section to this file (and its `helpers:` row to § Skill Helpers when it declares any).
 8. **Help grouping** — add the skill to `skillToGroupMap` in `src/go/fab/cmd/fab/fab_help.go` so `/fab-help` lists it under the right group (unmapped skills fall into the "Other" bucket).
@@ -1048,7 +1048,7 @@ User invokes /fab-status [change-name]
 
 **Purpose**: Prime the agent with project context for a discussion session. Loads the standard always-load layer and presents an orientation summary of the project landscape — memory domains, specs, active change (if any). Session entry point for exploratory conversations, not a pipeline stage.
 
-**Context**: Same as always-load (`_preamble.md` §1) — `config.yaml`, `constitution.md`, `context.md` (optional), `code-quality.md` (optional), `code-review.md` (optional), `docs/memory/index.md`, `docs/specs/index.md`. Also reads `.fab-status.yaml` symlink for active change awareness (light touch).
+**Context**: Same as always-load (`_preamble.md` §1) — `config.yaml`, `constitution.md`, `context.md` (optional), `code-quality.md` (optional), `code-review.md` (optional), `docs/memory/index.md`, `docs/specs/index.md`. Uses Fab queries for the active change and display stage.
 
 **Key properties**:
 - No active change required — works without `.fab-status.yaml`, without `fab/changes/`
@@ -1065,12 +1065,12 @@ User invokes /fab-status [change-name]
 ```text
 User invokes /fab-discuss
 ├─ Read: always-load layer (per _preamble.md §1)
-├─ Bash: fab resolve --folder --or-none; Read: .status.yaml if a change is active
+├─ Bash: fab resolve --folder --or-none; fab status display-stage <change> if active, then fab status progress-map <change> if review-pr is done/skipped
 ├─ Bash: fab log command "fab-discuss"
 └─ Output: orientation summary
 ```
 
-**Tools**: Read (always-load files, `.status.yaml`), Bash (`fab resolve --folder --or-none`, `fab log command`).
+**Tools**: Read (always-load files), Bash (`fab resolve --folder --or-none`, `fab status display-stage`, `fab status progress-map`, `fab log command`).
 
 **Sub-agents**: None.
 
@@ -1100,12 +1100,12 @@ User invokes /fab-incognito
 ├─ Read: .agents/skills/{_pipeline,_intake,_srad,_generation,_review,_dispatch}/SKILL.md (via helpers:, including intake generation in _intake and plan generation in _generation)
 ├─ Bash: frontmatter scan of .agents/skills/*/SKILL.md → skill catalog (STOP "run fab sync" if missing)
 ├─ Bash: cat "$(fab kit-path)/VERSION" (fallback unknown)
-├─ Bash: fab resolve --folder --or-none; Read: .status.yaml if a change is active
+├─ Bash: fab resolve --folder --or-none; fab status display-stage <change> if active, then fab status progress-map <change> if review-pr is done/skipped
 ├─ Bash: fab log command "fab-incognito"
 └─ Output: orientation summary; then hold the Standing Session Rule
 ```
 
-**Tools**: Read (`fab/project/*`, helper partials, `.status.yaml`), Bash (frontmatter scan, `fab kit-path`, `fab resolve --folder --or-none`, `fab log command`).
+**Tools**: Read (`fab/project/*`, helper partials), Bash (frontmatter scan, `fab kit-path`, `fab resolve --folder --or-none`, `fab status display-stage`, `fab status progress-map`, `fab log command`).
 
 **Sub-agents**: None.
 

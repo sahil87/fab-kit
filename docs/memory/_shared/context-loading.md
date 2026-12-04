@@ -178,7 +178,7 @@ The companion confidence-scoring internals — the `.status.yaml` `confidence:` 
 
 ### Next Steps Convention (State Table, Scoped MUST)
 
-The `_preamble.md` preamble defines a **state-keyed Next Steps Convention** that skills use to derive their `Next:` output lines. The MUST is **scoped** (260611-zc9m): it applies **unless the skill's own Output or Key Properties section defines a different ending** — the skill file wins, mirroring the §1 context-loading contract. The exemption basis is a skill-file-declared ending, not a "pipeline-state skill" classification (`/git-pr` advances ship and `/git-pr-review` runs review-pr transitions, yet both declare their own completion output; `/fab-discuss`'s ready signal is the other current exemption). The convention includes:
+The `_preamble.md` preamble defines the **state-keyed Next Steps Convention**. Skills derive their `Next:` line from the State Table unless the skill's own **output instructions** define a different ending (its Output section or its report step — `/code-reorg` and `/code-dedupe` opt out in their report step). The discussion skills define their ready signals in Output, and `/git-pr` and `/git-pr-review` define their own completion output (y6k7). The convention includes:
 
 1. **State Table** — 10 states (none, initialized, intake, apply, review pass, review fail, hydrate, ship, review-pr pass, review-pr fail) each mapping to available commands and a default. The `hydrate` row routes to `/git-pr`; the `ship` row routes to `/git-pr-review` — ship is the automatic pipeline's terminal stage, and `/git-pr-review` is the manual-triage command for the still-`pending` review-pr stage; the `review-pr (pass)` row carries **no commands** (`—`), while `review-pr (fail)` routes to `/git-pr-review`. `/fab-archive` appears in no row — it is post-merge housekeeping, never a routed next command (see *Archive Is Never a Routed Next Command* below)
 2. **State derivation rules** — how to determine the current state from `config.yaml` existence, `.fab-status.yaml`, and `.status.yaml` progress map
@@ -192,7 +192,7 @@ No skill duplicates or maintains its own suggestion logic — skills on the defa
 
 The exception set is **declared by the skill files themselves** (the preamble never enumerates it) (d9rs). The shipped override set (d9rs), per each skill's own `## Context Loading` section (or header context note):
 
-- `/fab-setup` — bootstraps structure, doesn't need project memory
+- `/fab-setup` — declares mode-specific loading in Context Loading. Bootstrap skips the always-load layer on first run and loads it on re-runs when available. Config, constitution, and migrations use their respective project files.
 - `/fab-switch` — navigation only (requires no always-load files) (zc9m)
 - `/fab-status` — declares minimal context for read-only status display. `fab preflight` checks that config and constitution exist.
 - `/docs-hydrate-memory` — ingests/generates memory content, doesn't pre-load the landscape (carries an explicit `## Context Loading` override section) (d9rs)
@@ -203,7 +203,7 @@ The exception set is **declared by the skill files themselves** (the preamble ne
 - `/fab-incognito` — loads a reduced 5-file `fab/project/` set (`config.yaml`, `constitution.md`, plus the three optional files) and skips **both doc indexes**; its payload is the process helpers (`_preamble` + `helpers: [_pipeline, _intake, _srad, _generation, _review, _dispatch]`) and a frontmatter-only catalog of every deployed skill, with skill bodies and the `_cli-*` partials lazy-loaded on demand. It then holds a **Standing Session Rule** for the rest of the discussion: no file under `docs/memory/` or `docs/specs/` is opened and Memory File Lookup is suspended, except a file the user names (opened without its index walk); the rule binds the discussion only — a later user-invoked skill follows its own Context Loading section. Read-blind, not trace-free: the invocation is logged via `fab log command` to the active change's history when one exists (nothing is written with no active change). Sibling of `/fab-discuss` with the opposite load profile (znw8)
 
 
-**Special case — the two discussion primers**: `/fab-discuss` is *not* an exception — it loads the full 7-file always-load layer, and it is the only skill whose entire purpose is to surface that layer as its primary output (an orientation summary for exploratory discussion sessions). Its sibling `/fab-incognito` *is* an exception with the opposite load profile: it surfaces the kit's **helper layer** (the process partials and skill catalog) and deliberately leaves both doc indexes closed, so a redesign discussion is anchored on how the process works rather than on the documented present truth. Neither runs preflight, requires an active change, or advances a stage; both end with a ready signal instead of a `Next:` line. `fab-discuss` points at `_preamble.md` §1 rather than restating the 7-file list (zc9m); `fab-incognito` restates its own reduced set because it owns the override (znw8).
+**Discussion orientation**. `/fab-discuss` loads the full seven-file always-load layer. `/fab-incognito` loads the helper and catalog context defined by its override. Both use `fab resolve --folder --or-none` and show “No active change” on `(none)`. When a change resolves, `fab status display-stage <change>` supplies the stage and state, including a parked review failure. On `review-pr:done` or `review-pr:skipped`, the skill checks `fab status progress-map <change>` and reports completion only when every stage is `done` or `skipped`. Both skills skip preflight, leave change artifacts unopened, and end with their Output section's ready signal (y6k7).
 
 ## Design Decisions
 
@@ -218,6 +218,12 @@ The exception set is **declared by the skill files themselves** (the preamble ne
 **Why**: present-truth memory anchors an agent to defend what exists, so redesign proposals get pattern-matched onto the current structure; the fab *process* lives in the deployed skills, not in memory, and the load-time difference alone is small (fab-discuss loads only the two indexes) — the durable lever is a skill-owned rule that suspends Memory File Lookup for the session. The constitution stays loaded because its MUST rules are the guardrails a redesign must still respect. "Clean context" is a misnomer: ~120 KB of helpers is a different anchor, not less context, which is why the ~834 KB of skill bodies stay lazy.
 **Rejected**: a `--incognito` flag on `/fab-discuss` (hides the affordance and makes the very Context Loading section the preamble points readers at conditional); loading every deployed skill body up front (size); enforcing the rule mechanically (hooks or file-access denial — Constitution I keeps it a prompt-level obligation).
 *Introduced by*: 260915-znw8-fab-incognito-skill
+
+### Discussion Orientation Uses Status Queries
+**Decision**: Use `display-stage` for orientation and `progress-map` to confirm completion when the display stage is `review-pr:done` or `review-pr:skipped`.
+**Why**: The display query surfaces parked failures. Its last resolved stage can be `review-pr` while an earlier stage is pending, so completion requires the full progress map.
+**Rejected**: `current-stage` for orientation because it routes work and can omit a parked failure. Deriving the display stage from the manifest because that duplicates the CLI's ordering rules.
+*Introduced by*: 261204-y6k7-prose-sweep-intake-git-skills
 
 ### Pipeline Skills Load the Dispatch Procedure and Follow CLI Reference Pointers
 **Decision**: Pipeline sequencers load `_dispatch` and follow its pointers to `_cli-fab-pane.md` for command details.

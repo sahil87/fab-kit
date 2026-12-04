@@ -8,14 +8,7 @@ metadata:
 ---
 # Shared Create-Intake Procedure
 
-> This shared pre-boundary procedure receives one consumer-bound parameter:
->
-> | `{questioning-mode}` | Consumers | Step 8 behavior |
-> |----------------------|-----------|-----------------|
-> | `interactive` | `/fab-new`, `/fab-draft` | Ask via SRAD; no fixed cap, conversational mode at 5+ Unresolved |
-> | `promptless-defer` | `/fab-proceed` create-new dispatch | Record would-be questions as deferred Unresolved rows per `_srad.md` |
->
-> Step 8 is the only fork in the procedure. **Call sites retain** the decision whether to create an intake and their own post-procedure actions, including `/fab-new` activation and branch Steps 10–11.
+> The caller supplies `{questioning-mode}` for Step 8 and owns the decision to create an intake and any follow-up actions.
 >
 > Pre-flight, Arguments, Output, and Error Handling below apply to the interactive consumers, `/fab-new` and `/fab-draft`. A `promptless-defer` dispatch receives a synthesized description, skips these interactive sections (including the description prompt and output block), and follows its caller's output and error handling.
 >
@@ -108,7 +101,7 @@ Load context per `_preamble.md` Layer 1 and follow the [Intake Generation Proced
 
 ### Step 6: Verify Change Type
 
-`change_type` is recomputed by `fab status refresh` (self-healed at the transition seams — `fab status advance`/`finish`, `fab preflight`), using word-boundary keyword regexes evaluated in order — `fix` → `refactor` (incl. "redesign") → `docs` → `test` → `ci` → `chore` — defaulting to `feat`. Do NOT run a manual keyword inference: refresh only re-infers when `change_type_source` is absent or `inferred`, so an explicit override sticks.
+`fab status refresh` owns inference, including self-healing at `fab status advance`/`finish` and `fab preflight`. Skip manual keyword inference.
 
 1. **Verify** the result by reading `change_type` from the change's `.status.yaml` (e.g., `grep '^change_type:' fab/changes/{name}/.status.yaml`) — `fab preflight` does not emit this field
 2. **Override only if wrong**: `fab status set-change-type {name} <type>` — this marks `change_type_source: explicit`, which `fab status refresh` never overwrites
@@ -123,7 +116,7 @@ Load context per `_preamble.md` Layer 1 and follow the [Intake Generation Proced
 
 This is the sole step that varies by `{questioning-mode}`.
 
-- **`{questioning-mode} = interactive`** (used by `/fab-new`, `/fab-draft`): Apply SRAD (`_srad.md`). No fixed question cap — SRAD scoring determines count. Zero questions for clear inputs. **Conversational mode**: when 5+ Unresolved, ask one at a time until resolved or user signals done.
+- **`{questioning-mode} = interactive`** (used by `/fab-new`, `/fab-draft`): Apply SRAD (`_srad.md`). SRAD scoring determines the number of questions without a fixed cap, with zero for clear inputs. With 5+ Unresolved, ask one at a time until resolved or the user signals done.
 
 - **`{questioning-mode} = promptless-defer`** (used by `/fab-proceed`'s dispatch): apply `_srad.md` § Critical Rule's promptless-dispatch carve-out instead of asking. Return every deferred Unresolved row in the subagent result so `/fab-proceed` can surface it.
 

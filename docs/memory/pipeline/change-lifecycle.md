@@ -201,12 +201,13 @@ Fab works without git. Change folders are the unit of identity, not branches —
 | **Target exists only on the remote** | `git checkout --track "origin/{branch}"` (never recreate a divergent local with `checkout -b`) | `(checked out, tracking origin/{branch})` |
 | **On `main`/`master`** | `git checkout -b` (auto-create) | `(created)` |
 | **On other branch, no upstream, resolves to no change or to the SAME change being branched** | `git branch -m` (rename) | `(renamed from {old})` |
-| **On other branch, no upstream, matches a different change** | `git checkout -b` (create new — never rename another change's branch away) | `(created, leaving {old} intact)` |
-| **On other branch, has upstream** | `git checkout -b` (create new) | `(created, leaving {old} intact)` |
+| **On other branch, matches a different change or has upstream** | `git checkout -b` (create new) | `(created, leaving {old} intact)` |
 
-The local-only rename is **guarded**: before renaming, the skill checks `fab change resolve "$(git branch --show-current)"`. If the current branch resolves to a *different* change's folder (e.g., sitting on change B's unpushed branch after `/fab-switch` to change A), that branch is left intact and a new branch is created instead — known caveat: the `checkout -b` fallback inherits the old change's HEAD, so unpushed commits carry over onto the new branch. Disposable branches that resolve to no change (e.g., `wt create` random names) take the rename path, and so does a branch resolving to the **same** change being branched (e.g., a worktree placeholder named with the change's own 4-char ID) (g8st). `/fab-new` Step 11's twin table carries the same rows and guard — the two twins are kept in sync via in-file comments, with one **deliberate probe-form divergence** (dow0): `/fab-new`'s rename-guard probe is the token-branching `fab resolve --folder "$(git branch --show-current)" --or-none` (`(none)` vs a folder name), while `/git-branch` uses the strict exit-code form `fab change resolve … 2>/dev/null` — its bare no-argument resolution is a hard stop by design, so it is deliberately NOT among the five sanctioned resolve-as-probe sites.
+The six cases run in order and stop at the first match. The local-only rename guard permits a rename when the current branch resolves to the same change or to no change, such as a disposable `wt create` branch. If it resolves to a different change, the new branch inherits the current HEAD and keeps the other branch intact. `/git-branch` checks the exit code of `fab change resolve "$(git branch --show-current)" 2>/dev/null` for the guard. `/fab-new` compares the output of `fab resolve --folder "$(git branch --show-current)" --or-none` with `(none)` or the current change's folder name (g8st) (dow0).
 
-**Dirty-tree carried-over note (g8st)**: both twins read `git status --porcelain` before the branch operation; when the tree is dirty and the matched case creates or renames a branch (`git checkout -b` / `git branch -m`), the uncommitted work rides onto the new branch and the report line gets a non-blocking trailing note: ` — note: {dirty_count} uncommitted change(s) carried over from {old_branch}`. Warn, never stash-prompt — these paths run inside no-questions/orchestrated flows (ff/fff) where a blocking prompt would violate the autonomy posture. The twins' **single deliberate divergence** lives outside the shared cases: fab-new derives `{dirty_count}` excluding `fab/changes/{name}/` (the change's own just-created artifacts always exist uncommitted by Step 11), while git-branch counts the full porcelain output.
+**Dirty-tree report**. Both skills count `git status --porcelain` before the branch operation. `/fab-new` excludes `fab/changes/{name}/` from `{dirty_count}`, while `/git-branch` counts all entries. With a positive count, `git checkout -b` and `git branch -m` carry the uncommitted work over and append ` — note: {dirty_count} uncommitted change(s) carried over from {old_branch}`. This warning never blocks or prompts to stash (g8st).
+
+`/fab-new` Step 11 and `/git-branch` Step 4 use ID-free sync comments to keep the case order, actions, and reports aligned. The comments identify the differences in dirty counts, rename-guard probes, and support for `--base <branch>`, which is specific to `/git-branch` (y6k7).
 
 **Default-branch resolution convention.** The read-only `fab resolve --default-branch` query supplies the current Git worktree’s default branch for `/fab-new`, `/git-branch`, `/fab-adopt`, and `/git-pr`’s ship guard. `fab resolve --base-branch [<change>]` supplies the effective base for review and `/git-pr`. It uses the recorded `base_branch` if the exact remote-tracking ref exists, then falls back to the default-branch chain in the change’s project. Both modes return plain names. Use `refs/remotes/origin/<name>` for local Git operations. The command contract lives in `_cli-fab.md` § fab resolve. For the local-only Impact resolver, see [schemas.md](/pipeline/schemas.md).
 
@@ -261,18 +262,11 @@ The skill declares a minimal-context override and uses `fab preflight` to valida
 
 `/fab-switch` changes the active change pointer. It does not perform git operations — branch management is handled by the separate `/git-branch` command.
 
-**Switching to a change:**
-1. Match `change-name` against `fab/changes/` (supports partial/slug match)
-2. **Ambiguous match** — if multiple changes match, list them and ask the user to pick. Never guess
-3. **No match** — list available changes and ask
-4. Create `.fab-status.yaml` symlink via `fab change switch` (symlink points to `fab/changes/{name}/.status.yaml`)
-5. Display the switched change's status summary (three-line format: `Stage: {display_stage} ({N}/6) — {state}` + `Confidence: {score} of 5.0` + `Next: {routing_stage} (via {default_command})`). The `{state}` qualifier spans all six states the `display_state` derivation can emit — `active`, `failed`, `ready`, `done`, `skipped`, `pending` (`ready` is the standard state of a freshly switched draft, `failed` surfaces a parked review/review-pr failure, `skipped` a skipped trailing stage) (w7dp)
-6. Append a hint: `Tip: run /git-branch to create or switch to the matching branch`
+With no argument, the skill uses `fab change list` to show numbered changes with stage and confidence. An empty list reports `No active changes found. Run /fab-new <description> to start one, or /fab-draft <description> to create without activating.` With an explicit name, `fab change switch` resolves it and updates `.fab-status.yaml`. If multiple changes match, the skill asks the user to pick. If none matches, it reports that and lists the available changes. On success it displays stdout verbatim and appends `Tip: run /git-branch to create or switch to the matching branch` (y6k7).
 
 **Next-line derivation (k4ge)**: switch's `Next:` line mirrors `/fab-status` — `{routing_stage}` is the routing stage from the three-tier derivation above, and `{default_command}` is the command that drives *that* stage (`intake`/`apply`/`review`/`hydrate` → `/fab-continue`, `ship` → `/git-pr`, `review-pr` → `/git-pr-review`). When every stage is `done` or `skipped`, the terminal rendering splits in two (or8g): while review-pr is still `pending` (the automatic pipeline complete, manual triage not started) the line renders the bare manual-triage command `Next: /git-pr-review`; once review-pr is `done` or `skipped` there is no next command, so the block ends with `Pipeline complete.` and no `Next:` line.
 
-**Deactivating (`--none`):**
-1. Remove `.fab-status.yaml` symlink — deactivates the current change. Idempotent (no error if already deactivated)
+With `--none`, `fab change switch --none` removes the pointer if present, and the skill displays stdout without the branch hint.
 
 ### `/git-branch [change-name] [--base <branch>]`
 
@@ -345,10 +339,16 @@ Skills will tolerate old-format files — the preflight script infers `intake: d
 *Introduced by*: doc/fab-spec/TEMPLATES.md; *Updated by*: 260226-i9av-add-ready-state-to-stages (added `ready`, removed then-unused `skipped`; the `skip` event later reinstated `skipped`)
 
 ### Branch Management in `/git-branch`, Not `/fab-switch`
-**Decision**: Git branch operations are handled by the standalone `/git-branch` command, not `/fab-switch`. `/fab-switch` only updates `.fab-status.yaml` — it performs zero git operations. `/fab-new` never activates changes. The `branch:` field was removed from `.status.yaml`; `/fab-status` uses `git branch --show-current` for live display.
-**Why**: Change activation (updating `.fab-status.yaml`) and git branch management are independent concerns. Coupling them in `/fab-switch` required `--no-branch-change` as an escape hatch (used by `dispatch.sh` for worktree-based pipelines), added interactive friction for users who just wanted to switch the active pointer, and forced every feature touching change activation to consider git side effects. Separating them lets each command do one thing well.
-**Rejected**: Keeping branch in `/fab-switch` — couples two concerns, requires negative flags. Shell script instead of command — loses conversational invocability in Claude sessions. Silent ignore of old flags — defers cleanup, adds dead-flag debt.
+**Decision**: `/fab-switch` updates the active pointer. Git operations live in standalone `/git-branch` and the branch-creation step of `/fab-new`, which activates the change before branching. `/fab-status` queries the live branch with `git branch --show-current`.
+**Why**: A user can switch change context without checkout side effects. The live query stays accurate when the branch name changes or the same change is open in multiple worktrees.
+**Rejected**: Coupling Git operations to `/fab-switch`, which forces pointer-only callers to opt out of branch changes. A shell-only branch entry point, which loses conversational invocation.
 *Introduced by*: 260208-q8v3-branch-to-switch; *Updated*: 260216-7ltw-DEV-1038 (removed `--switch` flag); *Updated*: 260224-vx4k-decouple-git-from-fab-switch (extracted to standalone `/git-branch`)
+
+### Branch Skills Keep the Six Cases Inline
+**Decision**: Keep the six first-match cases in both `/fab-new` Step 11 and `/git-branch` Step 4. The sync notes name the differences between callers.
+**Why**: Re-created backlog changes and pre-made worktree branches can already have the target branch. Keeping the cases inline avoids loading the standalone branch skill on every `/fab-new`. The dirty-count exclusion keeps freshly created change artifacts out of the carry-over warning.
+**Rejected**: Dropping the already-active, local, or remote-only cases from `/fab-new`, or reading `/git-branch` at runtime for each invocation.
+*Introduced by*: 261204-y6k7-prose-sweep-intake-git-skills
 
 ### Single Source of Truth: Progress Map with `active`/`ready` Markers
 **Decision**: Remove the `stage:` field from `.status.yaml`. The current stage is determined by a three-tier fallback: (1) first `active` or `ready` entry, (2) first `pending` after last `done`, (3) the post-pipeline fallback if all done (`review-pr` in the current 6-stage code — see "Deriving current stage" above; this decision originally named `hydrate`, then the terminal stage). State vocabulary: `pending`, `active`, `ready`, `done`, `failed`, `skipped`. The `active`/`ready` distinction disambiguates "work in progress" from "artifact exists, awaiting advancement."

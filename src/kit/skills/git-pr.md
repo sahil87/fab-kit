@@ -8,7 +8,7 @@ allowed-tools: Bash(git:*), Bash(fab:*), Bash(gh:*)
 
 > Branch naming conventions are defined in `_preamble.md` § Naming Conventions.
 
-Autonomously ship local changes to a GitHub PR. No questions, no prompts — just execute.
+Autonomously ship local changes to a GitHub PR without prompting, asking questions, or presenting options.
 
 **Arguments** (both optional, in any order — classified by value): an argument matching one of the 7 valid PR types (case-insensitive) is the `<type>` argument (Step 0b); any other argument is the `<change>` argument — an explicit change to target instead of the active one (Step 0). Callers SHOULD pass the change **folder name** (or a distinctive substring), not a bare 4-char id: an id that happens to spell a type word (`feat`, `docs`, `test`) would be classified as a type.
 
@@ -19,7 +19,6 @@ Autonomously ship local changes to a GitHub PR. No questions, no prompts — jus
 - Behavior
 - Rules
 - PR Type Reference
-- Key Properties
 
 ---
 
@@ -27,14 +26,14 @@ Autonomously ship local changes to a GitHub PR. No questions, no prompts — jus
 
 ### Step 0: Resolve Change Context
 
-Resolve the change **once** and derive four variables used throughout this skill. Later steps reference these variables and MUST NOT re-run `fab change resolve` — reuse this single resolution to avoid inconsistency.
+Resolve the change **once**. Reuse these four variables throughout the skill.
 
 1. Resolve the change (`fab change resolve` accepts a 4-char ID, folder substring, or full folder name — see `_cli-fab.md` § fab change):
-   - **Explicit `<change>` argument provided** (per the Arguments classification above — any argument that is NOT one of the 7 valid PR types) → run `fab change resolve <change> 2>/dev/null` (transient override — `.fab-status.yaml` is untouched). **Succeeds** → `{has_fab} = true`, `{name}` = resolved change name. **Fails** → STOP with `Cannot resolve change '<change>'.` — a named target that doesn't resolve is a caller error; do NOT fall back to the active change.
+   - **Explicit `<change>`** (see Arguments) → run `fab change resolve <change> 2>/dev/null` (transient override). **Succeeds** → `{has_fab} = true`, `{name}` = resolved change name. **Fails** → STOP with `Cannot resolve change '<change>'.`.
    - **No `<change>` argument** → run `fab change resolve 2>/dev/null` (the active change). **Succeeds** → `{has_fab} = true`, `{name}` = resolved change name. **Fails** → `{has_fab} = false`; every step gated on `{has_fab}` is skipped silently.
 2. `{has_intake}` — whether `fab/changes/{name}/intake.md` exists *(only when `{has_fab}`)*.
 3. `{change_type}` — the `change_type` value from `fab/changes/{name}/.status.yaml` *(only when `{has_fab}`; may be null)*.
-4. **Branch-matches-change guard** *(only when `{has_fab}`)* — run `git branch --show-current`. If the output is **empty** (detached HEAD), STOP immediately with Step 2's detached-HEAD message (`Cannot ship from a detached HEAD — check out a branch first (run /git-branch).`) — before Step 0a's status mutation (verify-before-mutate; Step 2's own guard still covers the `{has_fab} = false` path, where this guard never runs). Otherwise the current branch MUST match `{name}`: exact string equality, or `{name}` appearing as a substring of the branch. On mismatch, STOP **before any status mutation, commit, or push** (Step 0a has not run yet) — do NOT check out another branch autonomously:
+4. **Branch-matches-change guard** *(only when `{has_fab}`)* — run `git branch --show-current` and apply Step 2's detached-HEAD guard to that result before Step 0a. The current branch MUST equal or contain `{name}`. On mismatch, STOP before making any changes and leave the current branch checked out:
 
    ```
    Branch '{current_branch}' does not match change '{name}'.
@@ -69,7 +68,7 @@ Evaluate this ladder in order; first match wins:
 
 Store the resolved `type` (always lowercase) and the resolution source (`explicit`, `status`, `intake`, `diff`) for use in Step 3c.
 
-This step MUST NOT ask questions or present options. If resolution is ambiguous, default to `chore`.
+If resolution is ambiguous, default to `chore`.
 
 ### Step 1: Gather State
 
@@ -94,8 +93,8 @@ Determine:
 - **branch** — current branch name; **empty** = detached HEAD (handled by the Step 2 guard before any commit or push)
 - **has_uncommitted** — `git status --porcelain` has output
 - **has_unpushed** — commits ahead of upstream, or no upstream at all
-- **pr_state** — `state` from `gh pr view` (`OPEN`, `CLOSED`, `MERGED`), or `none` when no PR exists. Step 3 branches on this explicitly — a CLOSED or MERGED PR is NOT treated as "the branch already has a PR"
-- **number** / **url** — from `gh pr view` (unset when no PR exists); interpolated by Step 3's MERGED STOP and the "already shipped" output
+- **pr_state** — `state` from `gh pr view` (`OPEN`, `CLOSED`, `MERGED`), or `none` when no PR exists
+- **number** / **url** — from `gh pr view` (unset when no PR exists)
 - **default_branch** — the current Git worktree's default branch used by the Step 2 guard (always non-empty)
 - **base_branch** — the PR target used for rebase and PR creation (always non-empty)
 - **issues** — issue IDs from `fab status get-issues` (space-joined), or empty
@@ -136,7 +135,7 @@ PR #{number} for this branch is already merged — {url}
 New work needs a new change/branch. Run /fab-new to start one (or /git-branch <name> for a standalone branch).
 ```
 
-**If the branch's PR is CLOSED** (`pr_state` = `CLOSED`): proceed — a closed PR does not block creation. Step 3c creates a fresh PR (`gh pr create` works after a closed PR; shipping intent is explicit — `/git-pr` was just invoked).
+**If the branch's PR is CLOSED** (`pr_state` = `CLOSED`): proceed. Step 3c creates a fresh PR.
 
 If the MERGED STOP did not fire, run each step in order, skipping steps that aren't needed.
 
@@ -148,7 +147,7 @@ If the MERGED STOP did not fire, run each step in order, skipping steps that are
 
 Nothing to do.
 ```
-Before stopping, run **Step 3d** (Meta sync — the body may still carry a stale or unmarked `## Meta` even when the code is already shipped), then attempt to record the existing PR URL per Steps 4a–4c (silently, no errors). Then STOP. (Step 3d is itself idempotent — `fab pr-sync` is a no-op when the body's Meta region is already current — so the "already shipped" path stays a clean re-run.)
+Before stopping, run **Step 3d**, then attempt to record the existing PR URL per Steps 4a–4c (silently, no errors). Then STOP.
 
 **Otherwise**, print the header and execute:
 
@@ -179,12 +178,7 @@ Print: `  ✓ commit — "<commit subject>"`
 
 #### 3a-bis. Refresh Memory Indexes (if {has_fab} AND 3a just committed)
 
-Gated on BOTH conditions — skip the entire sub-step otherwise:
-
-- `{has_fab}` (Step 0) is true, AND
-- step 3a **just committed this invocation** — i.e. the `has_uncommitted` path in 3a ran and produced a commit. It is NOT reached on the "already shipped" / no-changes re-run paths (where 3a did not commit).
-
-When both hold, regenerate the memory indexes and conditionally commit them in a **separate** follow-up commit:
+The hydrate boundary (`_pipeline.md` § PR Boundary Procedure) is the primary refresh site. If `{has_fab}` and 3a committed on this invocation, run this byte-stable ship backstop and commit any index/log drift separately (never `--amend`):
 
 ```bash
 fab docs-index docs/memory
@@ -194,23 +188,18 @@ if ! git diff --quiet -- docs/memory; then
 fi
 ```
 
-1. Run `fab docs-index docs/memory` (byte-stable; writes only `docs/memory/` index + log files; a no-op when nothing drifted).
-2. If `docs/memory/` changed (`git diff --quiet -- docs/memory` exits non-zero): `git add docs/memory`, then a **SEPARATE** follow-up commit `git commit -m "docs: refresh memory indexes"`. Do **NOT** use `--amend` — keep 3a's authored content commit intact; squash collapses the pair on merge anyway.
-3. If `git diff --quiet -- docs/memory` exits 0 (nothing drifted): make **no** commit — the guard suppresses an empty follow-up commit (Constitution III idempotency).
-4. If the regen OR the commit fails → report the error and STOP. The 3a content commit is already made and intact; a failed refresh leaves a benign stale `log.md`, recoverable by re-running `fab docs-index docs/memory` — never a torn state.
+If regeneration or the follow-up commit fails, report the error and STOP. The 3a commit stays intact. Recover a stale log by re-running `fab docs-index docs/memory`.
 
-> **Never hand-merge a generated index/log (FKF §5).** If a rebase/merge during ship produces a conflict in a generated `docs/memory/**/index.md` or `log.md`, do **NOT** hand-resolve the generated file. Resolve the conflict in the **topic files** (and any `.status.yaml` / `log.seed.md` seed inputs) only, then re-run `fab docs-index docs/memory` and take its output **wholesale** — the index/log is a pure function of content, so the regenerated bytes are authoritative. See `$(fab kit-path)/reference/fkf.md` §5.
+> **Never hand-merge generated `docs/memory/**/index.md` or `docs/memory/**/log.md` files**. Resolve topic files and any seed inputs, re-run `fab docs-index docs/memory`, and take its output wholesale (`$(fab kit-path)/reference/fkf.md` §5).
 
 Print (ONLY when a follow-up commit was actually made): `  ✓ commit — "docs: refresh memory indexes"`
 
-> **Why here, why gated.** The hydrate boundary (`_pipeline.md` § PR Boundary Procedure) is the primary memory-index refresh site — hydrate is the stage that writes `docs/memory/`. This ship-time run is retained as the idempotent **backstop** (byte-stable; a no-op when nothing drifted) for ships that did not pass through a bracket hydrate boundary — standalone `/git-pr`, `/fab-adopt`, pre-bracket changes. This sub-step makes no push (3b pushes both commits) and is a silent no-op when `{has_fab}` is false.
-
 #### 3a-ter. Rebase onto Base (if has_unpushed or just committed)
 
-Runs on every path that reaches 3b, including a standalone ship. Use `$base_branch` from Step 1. The branch's base was fixed when it was cut (`/fab-new`, `/git-branch`, or a worktree spawn) and may be hours or days behind `origin/$base_branch`; rebasing here — the last moment the change's author context is present — puts the PR diff on the current base and surfaces any conflict to the agent that wrote the code, instead of at merge time when the person merging the PR may lack that context.
+Run on every path that reaches 3b, including a standalone ship. Use `$base_branch` from Step 1.
 
 ```bash
-lease_oid=$(git rev-parse -q --verify '@{u}' 2>/dev/null || true)   # the upstream tip as THIS checkout last saw it — captured BEFORE the fetch
+lease_oid=$(git rev-parse -q --verify '@{u}' 2>/dev/null || true)
 git fetch origin
 if [ -n "$lease_oid" ] && [ "$(git rev-parse '@{u}')" != "$lease_oid" ]; then
   : # the PR branch moved on the remote since this checkout last fetched → STOP (see step 2)
@@ -222,8 +211,8 @@ else
 fi
 ```
 
-1. Capture `{lease_oid}` — the upstream tip as this checkout last saw it — **before** fetching (empty when there is no upstream), then `git fetch origin`. If the fetch fails → report the git error output and STOP. The pre-fetch capture is load-bearing: the fetch also updates `origin/<branch>`, so a bare `--force-with-lease` in 3b would take the *just-fetched* tip as its lease and happily overwrite commits another actor pushed to the PR branch — the exact case the lease exists to refuse.
-2. **Remote-branch divergence guard** — if `{lease_oid}` is non-empty and `git rev-parse '@{u}'` now differs from it, the PR branch gained commits from elsewhere (a reviewer's push, another session) that this rebase would replay over. STOP before rebasing, nothing rewritten:
+1. Capture the upstream tip `{lease_oid}` **before** `git fetch origin` (empty when there is no upstream). If fetch fails, report the git error and STOP.
+2. **Remote-branch divergence guard** — if `{lease_oid}` is non-empty and `git rev-parse '@{u}'` now differs, STOP before rebasing:
 
    ```
    origin/{branch} moved since this checkout last fetched ({lease_oid}…→ {new tip}…).
@@ -233,7 +222,7 @@ fi
 3. If `refs/remotes/origin/$base_branch` does not resolve → print the one-line warning above and continue to 3b without rebasing.
 4. Otherwise `git rebase "refs/remotes/origin/$base_branch"` to rebase onto the PR target from Step 1.
 5. **On conflict**, classify each conflicting file:
-   - **Generated `docs/memory/**/index.md` or `log.md`** → the 3a-bis never-hand-merge rule applies: resolve topic files only, re-run `fab docs-index docs/memory`, take its output wholesale, `git add` it, `git rebase --continue`.
+   - **Generated `docs/memory/**/index.md` or `log.md`** → apply 3a-bis's never-hand-merge rule, then `git add` the regenerated files and run `git rebase --continue`.
    - **Any other file whose resolution is clear from this change's own intent** (the plan and the diff you just shipped) → resolve it, `git add`, `git rebase --continue`.
    - **Any other file whose resolution is not clear** → `git rebase --abort`, then STOP with the ship stage left `active` and nothing pushed:
 
@@ -251,7 +240,7 @@ Print (only when a rebase ran and moved HEAD): `  ✓ rebase — onto origin/<ba
 
 1. Check if upstream exists: `git rev-parse --abbrev-ref @{u} 2>/dev/null`
 2. If no upstream: `git push -u origin $(git branch --show-current)`
-3. If upstream exists and 3a-ter rebased (`{rebased}`): `git push --force-with-lease="$(git branch --show-current):$lease_oid"` — the rebase rewrote history, so a plain push would be rejected. The lease is the **explicit pre-fetch OID** from 3a-ter step 1, never the bare flag: after 3a-ter's fetch the remote-tracking ref already holds whatever the remote has now, so a bare `--force-with-lease` would accept a stranger's push as the lease and overwrite it. With the explicit OID, git refuses if the remote tip is anything other than what this checkout rebased from
+3. If upstream exists and 3a-ter rebased (`{rebased}`): `git push --force-with-lease="$(git branch --show-current):$lease_oid"`. Use the explicit `--force-with-lease=<branch>:<oid>` form with 3a-ter's saved OID. The bare flag is forbidden because fetch updates the remote-tracking ref used by the implicit lease.
 4. If upstream exists and no rebase ran: `git push`
 5. If push fails → report the git error output and STOP
 
@@ -269,11 +258,7 @@ Print: `  ✓ push   — origin/<branch>`
    If `issues` (from Step 1) is non-empty: `{pr_title}` = `{type}: {issues} {title}` (e.g., `feat: DEV-123 DEV-456 Add OAuth support`), where `{issues}` is space-joined.
    If `issues` is empty: `{pr_title}` = `{type}: {title}`.
 
-   The `{pr_title}` variable (already prefixed) is used as-is in step 4's `gh pr create --title`.
-
 3. **Generate PR body**: the `## Meta` block is rendered mechanically by `fab pr-meta`; `## Summary` and `## Changes` stay agent-generated (they require prose synthesis from the intake).
-
-   **Fab context** comes from Step 0: `{has_fab}`, `{name}`, `{has_intake}` (controls Summary/Changes sourcing below). Do NOT re-run `fab change resolve` — reuse the Step 0 resolution.
 
    **Render the `## Meta` block** only when `{has_fab}`. `fab pr-meta` owns the complete ordered block and its impact/provenance semantics (see `_cli-fab-pr.md` § fab pr-meta); pass Step 0 `{name}`, Step 0b `{type}`, and Step 1 `{issues}`:
 
@@ -281,10 +266,8 @@ Print: `  ✓ push   — origin/<branch>`
    META=$(fab pr-meta "{name}" --type {type} --issues "{issues}" 2>/dev/null) || META=""
    ```
 
-   - If exit 0 and `META` is non-empty: the `## Meta` block is `$META` **verbatim** — do not reformat, re-wrap, or re-derive any of it. The block is wrapped in `<!-- fab pr-meta:start -->` / `<!-- fab pr-meta:end -->` markers; they are what a later `fab pr-sync` refresh splices between (Step 3d, `_pipeline.md` § PR Boundary Procedure), so they MUST survive into the PR body untouched.
-   - If exit non-zero or `META` is empty (no fab context, change unresolved, or `.status.yaml` absent): omit the `## Meta` block entirely, exactly as the legacy `{has_fab} = false` path did.
-
-   `fab pr-meta` degrades gracefully on its own: an unreachable `gh` falls back to plain-text Pipeline labels, and a missing/failed merge-base or a `+0/−0` `true` diff drops only the Impact block — none of these break the block or the PR.
+   - If exit 0 and `META` is non-empty: use `$META` verbatim, including its `<!-- fab pr-meta:start -->` / `<!-- fab pr-meta:end -->` markers.
+   - If exit non-zero or `META` is empty: omit the `## Meta` block.
 
    **Assemble the body** in this exact order:
 
@@ -300,9 +283,7 @@ Print: `  ✓ push   — origin/<branch>`
    {changes_bullets}
    ```
 
-   When `{has_fab}` is false (or `$META` is empty), the body becomes just `## Summary` + `## Changes` (or just `## Summary` if no intake exists).
-
-   `## Summary` and `## Changes` are authored **once**, here at create — `fab pr-sync` refreshes only the marker-delimited Meta region and never re-authors them.
+   Author `## Summary` and `## Changes` only at creation.
 
    **Summary text**: 1–3 sentences. Source:
    - If `{has_fab}` AND `{has_intake}`: derive from intake's `## Why` section.
@@ -325,23 +306,13 @@ Print: `  ✓ pr     — <PR URL>`
 
 #### 3d. Sync `## Meta` on an existing OPEN PR (if `{has_fab}` AND an OPEN PR already existed)
 
-`/git-pr` injects `## Meta` only on PR **create** (Step 3c). An OPEN PR — authored off-pipeline, opened early by the pipeline's apply-exit open (`_pipeline.md` § PR Boundary Procedure), or created before this branch carried markers — can carry a **stale or unmarked** Meta block. This sub-step refreshes it via `fab pr-sync`; it is the ship-stage Meta sync `/fab-adopt` relies on, but it is general: any OPEN-PR ship benefits.
-
-Gated on BOTH — skip the entire sub-step otherwise:
-
-- `{has_fab}` (Step 0) is true, AND
-- the PR was **already OPEN** at Step 1 (`pr_state` = `OPEN`) — i.e. Step 3c did NOT just create it (a freshly created PR already carries the current `## Meta` from 3c, so syncing would be redundant).
-
-When both hold, delegate the whole render → splice → compare → apply dance to `fab pr-sync` (`_cli-fab-pr.md` § fab pr-sync) — same `{name}`, resolved `{type}`, space-joined `{issues}`:
+If `{has_fab}` and the PR was already OPEN at Step 1, run `fab pr-sync` with the resolved inputs (`_cli-fab-pr.md` § fab pr-sync):
 
 ```bash
 fab pr-sync "{name}" --type {type} --issues "{issues}"
 ```
 
-`fab pr-sync` renders the marker-delimited block, reads the current body, splices between the `<!-- fab pr-meta:start/end -->` markers (adopting a pre-marker bare `## Meta` section in place — replaced, never duplicated), and applies via `gh pr edit` **only when the body changed** — a current body is a no-op (Constitution III). `## Summary`, `## Changes`, and any human edit survive byte-identical.
-
-- If it exits non-zero → report the error and STOP (the gate above means fab context and an open PR both exist, so a non-zero here is operational — fail fast per Rules).
-- If it reports a no-op → print nothing and continue.
+If it exits non-zero, report the error and STOP. On a no-op, continue silently.
 
 Print (ONLY when an edit was actually made): `  ✓ meta   — synced ## Meta on existing PR`
 
@@ -389,9 +360,7 @@ Shipped.
 
 ## Rules
 
-- Fully autonomous — never ask questions, never present options
 - Fail fast — if any step fails, report the error and stop immediately
-- Skip steps that are already done (no uncommitted → skip commit, nothing to push → skip rebase + push, OPEN PR exists → skip create)
 - Always operate on CWD — no repo detection
 - No merge support — stop at PR creation
 
@@ -410,14 +379,3 @@ Shipped.
 | `chore` | Maintenance, cleanup, housekeeping |
 
 Derived from [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), consolidated: `style` → `refactor`, `perf` → `feat`/`refactor`, `build` → `ci`.
-
----
-
-## Key Properties
-
-| Property | Value |
-|----------|-------|
-| Idempotent? | Yes — guarded no-op paths; see Steps 3a-bis (byte-stable memory), 3d (Meta sync — `fab pr-sync` no-ops on a current body), and 4a/4c (idempotent status + staged-diff guard) |
-| Advances stage? | Yes — ship (start/finish, best-effort) |
-| Modifies `.fab-status.yaml`? | No |
-| Modifies git state? | Yes — commit, rebase onto `origin/<base_branch>` (3a-ter), push (`--force-with-lease` after a rebase), PR creation |

@@ -20,13 +20,14 @@ description: "Link the active change to Linear — find-or-create: search issues
 - Autonomous Carve-Out
 - Output
 - Error Handling
-- Key Properties
 
 ---
 
 ## Purpose
 
 Link a change to Linear **after** intake, when a clean description and change type exist and matching quality is best. This is the push/search direction of Linear linking: search the user's Linear issues and projects for a semantic match against the change's intake, then link (find) or create-and-link (create). The pull direction — an explicit Linear ID handed to `/fab-new`/`/fab-draft` — is unchanged and owned by `_intake.md` Step 0.
+
+Only linking via `fab status add-issue` and creating a Linear issue write state. The active pointer and pipeline stages stay as they are.
 
 Linking before ship matters: `/git-pr` renders the PR title as `{type}: {issues} {title}` from `fab status get-issues`, which drives Linear's PR-lifecycle auto-transitions. Linking after ship is still valid, but a late link does not update an already-created PR title.
 
@@ -61,7 +62,7 @@ Evaluate these gates **in order** immediately after pre-flight. Each failed gate
 
 ### Step 1: Load the Intake
 
-Read `fab/changes/{name}/intake.md`. Extract:
+Read `fab/changes/{name}/intake.md`. If missing, STOP with `No intake.md found. Run /fab-continue intake to regenerate the intake first.` Extract:
 
 - **Change human name** — the intake's first `# ` heading (strip any `Intake: ` prefix). This is the issue title source, NOT the folder slug.
 - **Match query material** — the human name plus the `## Why` section and the `## What Changes` section (headings and summaries).
@@ -81,13 +82,13 @@ Using the match query material from Step 1, search Linear via the MCP: issue sea
 
 ### Step 4: Three-Branch Outcome
 
-Take exactly one branch:
+Take exactly one branch. In promptless runs, apply § Autonomous Carve-Out before taking a branch.
 
 - **(a) Issue match** → link it: `fab status add-issue {name} {ID}`. Report `Linked: {ID} — {title}`.
 - **(b) Project match, no issue match** → create an issue in that project via the MCP (content per § Created-Issue Content), then `fab status add-issue {name} {ID}`. Report `Created + linked: {ID} in project {project}`. No user confirmation — this branch proceeds unprompted.
-- **(c) No match** → present the proposed issue (title / description / team) and **ask the user to confirm** before creating an issue with no project, assigned to the current user, then `add-issue`. In a promptless context this branch defers instead — see § Autonomous Carve-Out.
+- **(c) No match** → present the proposed issue (title / description / team) and **ask the user to confirm** before creating an issue with no project, assigned to the current user, then `add-issue`.
 
-**Multiple plausible candidates** (several issues could match): present the candidates and let the user pick one or decline. Declining all candidates falls to branch (c). In a promptless context, multiple-candidate ambiguity resolves like branch (c) — defer per § Autonomous Carve-Out.
+**Multiple plausible candidates** (several issues could match): present the candidates and let the user pick one or decline. Declining all candidates falls to branch (c).
 
 ---
 
@@ -124,27 +125,5 @@ Report the outcome line from the branch taken (`Already linked: …`, the gate s
 
 | Condition | Action |
 |-----------|--------|
-| Preflight fails | STOP, surface stderr (no change resolved, or project not initialized) |
-| `issues` array non-empty | Gate 1 — report `Already linked: {ids}`, stop |
-| `linear_workspace` unset/null | Gate 2 — report `Linear not configured (project.linear_workspace) — skipping`, stop |
-| Linear MCP unavailable | Gate 3 — report `Linear MCP unavailable — skipping`, stop |
-| Explicit-ID fetch fails | Report `Linear issue {ID} not found — not linked`, stop (no search fallback, no link) |
-| No match, promptless context | Report `No Linear match — issue creation deferred (run /fab-issue to create one)`, exit cleanly |
 | User declines creation (branch c) | Report no link made; no state touched |
 | `fab status add-issue` fails | STOP, surface stderr per `_preamble.md` § failure rule |
-| `intake.md` missing | STOP: `No intake.md found. Run /fab-continue intake to regenerate the intake first.` |
-
----
-
-## Key Properties
-
-| Property | Value |
-|----------|-------|
-| Requires active change? | Yes (or a `[change]` override) |
-| Runs preflight? | Yes — `_preamble.md` §2 |
-| Read-only? | No — `fab status add-issue` plus the Linear-side issue create are the only writes |
-| Idempotent? | Yes — the Gate 1 `get-issues` guard makes re-runs report-and-stop |
-| Advances stage? | No — runs no `fab status` transition command |
-| Modifies `.fab-status.yaml`? | No |
-| Run before ship? | Recommended — `/git-pr` renders linked IDs into the PR title; late links are valid but skip title-based automation |
-| Prompts? | Interactive: branch (c) and multiple-candidate selection only. Promptless: never — defers instead |
