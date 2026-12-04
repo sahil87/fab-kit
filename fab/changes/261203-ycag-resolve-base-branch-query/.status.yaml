@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-04T03:51:01Z", driver: fab-fff, iterations: 5, completed_at: "2026-12-04T03:51:47Z"}
     review: {started_at: "2026-12-04T03:51:47Z", driver: fab-fff, iterations: 5, completed_at: "2026-12-04T03:56:01Z"}
     hydrate: {started_at: "2026-12-04T03:56:01Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T04:02:54Z"}
-    ship: {started_at: "2026-12-04T04:02:54Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-04T04:02:54Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T04:06:23Z"}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/723
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 1228
-    deleted: 134
-    net: 1094
+    added: 1302
+    deleted: 184
+    net: 1118
     excluding:
         added: 478
         deleted: 112
@@ -49,9 +50,9 @@ true_impact:
         added: 300
         deleted: 24
         net: 276
-    computed_at: "2026-12-04T04:02:54Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-04T04:06:23Z"
+    computed_at_stage: ship
 summary: Centralized base and default branch resolution in fab resolve, pinned diff bases to verified remote commits, and kept review active for retry when the worker cannot run the review.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T04:02:54Z
+last_updated: 2026-12-04T04:06:23Z
