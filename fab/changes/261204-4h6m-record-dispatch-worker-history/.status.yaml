@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-04T07:32:20Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T07:36:53Z"}
     apply: {started_at: "2026-12-04T09:21:11Z", driver: fab-continue, iterations: 5, completed_at: "2026-12-04T09:32:29Z"}
     review: {started_at: "2026-12-04T09:32:29Z", driver: fab-continue, iterations: 5, completed_at: "2026-12-04T10:13:21Z"}
-    hydrate: {started_at: "2026-12-04T10:13:21Z", driver: fab-continue, iterations: 1}
+    hydrate: {started_at: "2026-12-04T10:13:21Z", driver: fab-continue, iterations: 1, completed_at: "2026-12-04T10:14:58Z"}
+    ship: {started_at: "2026-12-04T10:14:58Z", driver: fab-continue, iterations: 1}
 prs: []
 base_branch: main
 change_type_source: explicit
 true_impact:
-    added: 1184
-    deleted: 55
-    net: 1129
+    added: 2399
+    deleted: 147
+    net: 2252
     excluding:
-        added: 777
-        deleted: 55
-        net: 722
+        added: 1883
+        deleted: 147
+        net: 1736
     tests:
-        added: 356
-        deleted: 9
-        net: 347
-    computed_at: "2026-12-04T09:32:30Z"
-    computed_at_stage: apply
+        added: 1035
+        deleted: 10
+        net: 1025
+    computed_at: "2026-12-04T10:14:58Z"
+    computed_at_stage: hydrate
+summary: Record each dispatched stage worker's CLI, model, effort and run time as dispatch start/end events in .history.jsonl — written by fab dispatch for pane/headless workers and by the new fab log dispatch for native ones; dispatch records carry the worker profile and run token, and a per-stage record lock serializes deliver with relaunch, kill and ready
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-04T10:13:21Z
+last_updated: 2026-12-04T10:14:58Z
