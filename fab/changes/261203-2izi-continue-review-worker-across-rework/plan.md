@@ -334,11 +334,11 @@ uses a fresh sub-agent. Statements that remain true (review is dispatched in bot
 
 - [x] A-039 R5: the existing-record check never kills a pane on `delivered: false` alone, and does not launch a replacement for a self-managed stage that finished while it waited
 - [x] A-040 R3: a deferred reap still due is taken by any sequencer that advances the change past review, including manual `/fab-continue` before hydrate
-- [ ] A-041 R4: review opens untracked files only inside the expected write areas and reports the others by path. **Review finding.** Opening an untracked symlink under `docs/` can read a file outside the expected areas. Git records the link text. Review and adoption should inspect that text without following the link (`src/kit/skills/_review.md:78`, `src/kit/skills/fab-adopt.md:80`).
+- [x] A-041 R4: review opens untracked files only inside the expected write areas and reports the others by path. **Review finding.** Opening an untracked symlink under `docs/` can read a file outside the expected areas. Git records the link text. Review and adoption should inspect that text without following the link (`src/kit/skills/_review.md:78`, `src/kit/skills/fab-adopt.md:80`). **Verified by the sequencer at override** (diff read; not seen by a review worker).
 
-- [ ] A-042 R4: review and adoption never open the target of an untracked symlink
-- [ ] A-043 R5: stage progress is re-read before every launch the existing-record check permits
-- [ ] A-044 R8: `_cli-fab-pane.md` describes `delivered` as the last recorded verification
+- [x] A-042 R4: review and adoption never open the target of an untracked symlink **Verified by the sequencer at override** (diff read; not seen by a review worker).
+- [x] A-043 R5: stage progress is re-read before every launch the existing-record check permits **Verified by the sequencer at override** (diff read; not seen by a review worker).
+- [x] A-044 R8: `_cli-fab-pane.md` describes `delivered` as the last recorded verification **Verified by the sequencer at override** (diff read; not seen by a review worker).
 
 ### Code Quality
 
@@ -350,6 +350,8 @@ uses a fresh sub-agent. Statements that remain true (review is dispatched in bot
 - [x] A-024 Go guards pass: `go test ./...` passes in `src/go/fab-kit` and `src/go/fab` with no Go source change
 
 ## Notes
+
+- **Review passed by manual override (2026-12-04, user decision).** Seven review rounds ran: an initial review, three auto-rework cycles, and three manual rework passes. Each round's findings were fixed and accepted by the next; every later round found a new, narrower resume or untracked-file edge case. The closing fixes (T042–T045) and the conflict resolution against `fab resolve --base-branch` (rebased onto main) were verified by the sequencer — both Go suites, both `fab docs-index --check` runs, and a read of the diff — not by a review worker.
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)

@@ -27,3 +27,5 @@
 {"event":"review","result":"failed","ts":"2026-12-04T04:55:02Z"}
 {"action":"re-entry","driver":"fab-continue","event":"stage-transition","stage":"apply","ts":"2026-12-04T04:55:02Z"}
 {"action":"re-entry","driver":"fab-continue","event":"stage-transition","stage":"review","ts":"2026-12-04T05:01:27Z"}
+{"action":"enter","driver":"fab-continue","event":"stage-transition","stage":"hydrate","ts":"2026-12-04T05:05:38Z"}
+{"event":"review","result":"passed","ts":"2026-12-04T05:05:38Z"}
