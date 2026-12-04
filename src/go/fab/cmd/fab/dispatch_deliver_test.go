@@ -51,11 +51,17 @@ func pauseDispatchDelivery(t *testing.T, dir, id, stage, resultOnSubmit string, 
 	t.Setenv("FAB_TEST_DELIVER_RECORD", dispatch.YAMLPath(dir, stage))
 	t.Setenv("FAB_TEST_DELIVER_RESULT", dispatch.ResultPath(dir, stage))
 	t.Setenv("FAB_TEST_DELIVER_RESULT_CONTENT", resultOnSubmit)
+	// The wrapper runs tmux under the ORIGINAL PATH. The resolved tmux may be a
+	// shim (e.g. run-kit's) that looks tmux up on PATH again; with the control
+	// dir first it would find this wrapper and recurse forever.
+	t.Setenv("FAB_TEST_TMUX_PATH", os.Getenv("PATH"))
 	t.Setenv("PATH", control+string(os.PathListSeparator)+os.Getenv("PATH"))
 	const tmuxWrapper = `#!/bin/sh
 set -e
 control="$FAB_TEST_DELIVER_CONTROL"
 tmux="$FAB_TEST_DELIVER_TMUX"
+PATH="$FAB_TEST_TMUX_PATH"
+export PATH
 case "$*" in
   *'send-keys -t '*)
     if [ ! -e "$control/first-key.yaml" ]; then

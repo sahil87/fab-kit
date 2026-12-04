@@ -66,8 +66,13 @@ func TestDispatchWait_ArmedBeforeDeliveryClosesPaneRun(t *testing.T) {
 	probed := filepath.Join(bin, "probed")
 	t.Setenv("FAB_TEST_WAIT_TMUX", tmuxBinary)
 	t.Setenv("FAB_TEST_WAIT_PROBE", probed)
+	// The wrapper runs tmux under the ORIGINAL PATH, so a tmux shim that looks
+	// tmux up on PATH again cannot find this wrapper and recurse.
+	t.Setenv("FAB_TEST_TMUX_PATH", os.Getenv("PATH"))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	const tmuxWrapper = `#!/bin/sh
+PATH="$FAB_TEST_TMUX_PATH"
+export PATH
 case "$*" in
   *'display-message -t '*' -p #{pane_id}') : > "$FAB_TEST_WAIT_PROBE" ;;
 esac
@@ -135,8 +140,13 @@ func TestDispatchWait_DelayedObservationDoesNotCloseContinuation(t *testing.T) {
 	control := t.TempDir()
 	t.Setenv("FAB_TEST_WAIT_TMUX", tmuxBinary)
 	t.Setenv("FAB_TEST_WAIT_CONTROL", control)
+	// The wrapper runs tmux under the ORIGINAL PATH, so a tmux shim that looks
+	// tmux up on PATH again cannot find this wrapper and recurse.
+	t.Setenv("FAB_TEST_TMUX_PATH", os.Getenv("PATH"))
 	t.Setenv("PATH", control+string(os.PathListSeparator)+os.Getenv("PATH"))
 	const tmuxWrapper = `#!/bin/sh
+PATH="$FAB_TEST_TMUX_PATH"
+export PATH
 control="$FAB_TEST_WAIT_CONTROL"
 case "$*" in
   *'display-message -t '*' -p #{pane_id}')
