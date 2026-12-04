@@ -160,7 +160,7 @@ Confidence: {score} / 5.0 ({N} decisions)
 Next: {per state table — intake state, with the consumer’s activation convention}
 ```
 
-> The Assumptions summary is the **final content block immediately before `Next:`** (per `_srad.md` § Assumptions Summary Block); omit it from the output only when 0 assumptions were made (the artifact's `## Assumptions` section is always present regardless).
+> Follow `_srad.md` § Assumptions Summary Block for how to render and persist the summary.
 
 ---
 

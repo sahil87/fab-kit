@@ -87,7 +87,11 @@ Add this to `{spec_file}`? (yes / no / done)
 
 The handler accepts exactly the tokens Step 5 offers (plus one alias):
 
-- **yes** → insert at the specified location (preserve existing content); for a no-target gap, create the proposed new spec file. For a configured specs root, regenerate navigation with `fab docs-index docs/specs` per `_cli-fab` § fab docs-index. For an unconfigured root, add the row by hand to `docs/specs/index.md`
+- **yes** → use the branch shown in the preview.
+  - **Existing spec** → insert at the specified location, preserve existing content, and move to the next gap with the index untouched.
+  - **New spec (no-target gap)** → create the proposed file, then update navigation.
+    - **Configured specs root** → run `fab docs-index docs/specs --check` and follow the exit table in `_cli-fab` § fab docs-index. On exit 2, report the losses and leave the index untouched. With a clean or benign-drift check, regenerate with `fab docs-index docs/specs`.
+    - **Unconfigured specs root** → add the new file's row by hand to `docs/specs/index.md`.
 - **no** → skip, show next
 - **done** (alias: **skip rest**) → proceed to summary
 

@@ -1151,7 +1151,7 @@ User invokes /fab-help
 4. Rank by impact (core behaviors > supporting concepts > implementation detail)
 5. Present top 3 with exact markdown previews
 6. Per-gap interactive confirm: yes (write), no (skip), done (stop)
-7. For an approved new spec file, regenerate a configured specs index with `fab docs-index docs/specs`. For an unconfigured root, add its row by hand.
+7. Update navigation only after creating an approved new spec file. For a configured root, consult `fab docs-index docs/specs --check` and follow `_cli-fab` § fab docs-index. Report exit-2 losses and leave the index untouched. For an unconfigured root, add the row by hand.
 
 **Key properties**: No active change required. No git operations. Idempotent. Specs modified only with user confirmation.
 
@@ -1162,10 +1162,19 @@ User invokes /fab-help
 User invokes /docs-hydrate-specs [domain]
 ├─ Read: _preamble.md; pre-flight: memory + specs indexes exist
 ├─ Read: all memory + spec files and optional config → identify gaps, rank top 3
-└─ Per gap: preview → yes/no/done → edit existing spec or create new file → configured index: regenerate / unconfigured index: add row → summary
+├─ Per gap: preview → yes/no/done
+│  ├─ yes, existing spec → edit spec → next gap
+│  ├─ yes, new spec → create file
+│  │  ├─ Configured root → fab docs-index docs/specs --check
+│  │  │  ├─ Clean or benign drift → fab docs-index docs/specs
+│  │  │  └─ Exit 2 → report losses and leave index untouched
+│  │  └─ Unconfigured root → add index row by hand
+│  ├─ no → next gap
+│  └─ done → summary
+└─ Report total applied
 ```
 
-**Tools**: Read (memory, specs, indexes, optional config), Edit/Write (approved spec edits and unconfigured index rows), Bash (`fab docs-index docs/specs` for a configured root).
+**Tools**: Read (memory, specs, indexes, optional config), Edit/Write (approved spec edits and unconfigured index rows), Bash (`fab docs-index docs/specs --check` and regeneration for new files in a configured root).
 
 **Sub-agents**: None.
 

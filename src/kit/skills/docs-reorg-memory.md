@@ -67,7 +67,7 @@ Loads `docs/memory/index.md`, all domain (and sub-domain) `index.md` files, and 
 
 Read `docs/memory/index.md` and every domain directory (recursing into sub-domain folders). For each memory file: extract `##`/`###` headings, brief section summaries, and approximate line count. For each folder, record its **topic-file count** (excluding `index.md`) and its **depth** in folder levels relative to `docs/memory/` (a domain is depth 1, a sub-domain depth 2). Exclude `_shared/` and `_unsorted/` from shape measurement.
 
-**Loss detection.** Run the check below to identify navigation an already-generated index would lose on regeneration.
+**Loss detection.** Run the check below for navigation that regeneration would lose, including on a first run over a hand-written index.
 
 ```sh
 fab docs-index docs/memory --check --json

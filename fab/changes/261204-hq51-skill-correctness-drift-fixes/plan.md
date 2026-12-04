@@ -158,13 +158,20 @@ statement that deferred Unresolved rows penalize the gate.
 - **THEN** the target states how a deferred row affects the gate
 
 #### R15: First-run adoption is described in `_cli-fab` § fab docs-index
-One sentence SHALL be added there saying that a first run over a hand-written index seed-imports
-its rows, descriptions, custom sections and prose into the manual block and reports benign drift
-(exit 1), and that exit 2 arises only for later losses. The six pointing skills stay unchanged.
+<!-- revised in rework cycle 1: the first-run guarantee is qualified; exit 2 is possible on any run -->
+One sentence (or two) SHALL be added there saying that a first run over a hand-written index imports
+its rows, descriptions, custom sections and prose into the manual block as the seed, so a
+hand-written index is not by itself a loss and such a run normally reports benign drift (exit 1). The
+text MUST NOT say that exit 2 cannot occur on a first run or that it arises "only" later: a loss is
+reported on any run, the first included (for example a hand-written row whose target is missing and
+matches a `superseded` glob is dropped, not imported), so consumers honor exit 2 every time. The six
+pointing skills stay unchanged.
 
 - **GIVEN** any of the six pointers listed in intake #15
 - **WHEN** a reader follows it
-- **THEN** `_cli-fab` § fab docs-index states the first-run behaviour
+- **THEN** `_cli-fab` § fab docs-index states the first-run import behaviour
+- **AND** nothing in it, or in `docs-reorg-memory.md` / `docs-hydrate-memory.md`, tells a consumer
+  it may skip the exit-2 guard on a first run or on a tree that has never been generated
 
 #### R22: `_srad` consumers are not enumerated by hand
 `_srad.md` (header and Artifact Markers table) and `_preamble.md` § SRAD Autonomy Framework SHALL
@@ -241,7 +248,9 @@ fallback" blockquote MUST be left in place.
 
 - **GIVEN** a hand-written `docs/memory` tree on its first `fab docs-index` run (tier 1)
 - **WHEN** `/docs-reorg-memory` Step 1 is read
-- **THEN** it does not claim that tree trips exit 2
+- **THEN** it does not claim that a hand-written tree as such trips exit 2
+- **AND** it does not limit exit 2 to already-generated indexes (R15) — the remediation applies to
+  whatever losses the check reports, on any run
 - **AND** on exit 2 the same three-step remediation runs, only on approval
 
 #### R24: `fab-discuss.md` lists real artifacts
@@ -262,15 +271,25 @@ fallback" blockquote MUST be left in place.
 ### Ownership and tool grants
 
 #### R13: `/docs-hydrate-specs` does not hand-edit a generated index
-For a no-target gap the skill SHALL regenerate navigation with `fab docs-index docs/specs` when
-`docs/specs` is a configured `docs_index.roots` entry, and add the row by hand only for an
-unconfigured root. Context Loading SHALL read `fab/project/config.yaml` when present; the skill MUST
-still run without it.
+<!-- revised in rework cycle 1: index maintenance is confined to the new-file branch, and regeneration is guarded by the check -->
+Index maintenance SHALL happen only for a **no-target gap** (a new spec file was created); an approved
+insertion into an existing spec file MUST NOT touch any index. In that new-file branch: when
+`docs/specs` is a configured `docs_index.roots` entry, the skill SHALL first consult
+`fab docs-index docs/specs --check` and follow the exit table in `_cli-fab` § fab docs-index (by
+pointer) — on exit 2 it MUST refuse to regenerate and surface the reported losses instead of writing —
+and otherwise regenerate with `fab docs-index docs/specs`; for an unconfigured root it SHALL add the
+row by hand as before. Context Loading SHALL read `fab/project/config.yaml` when present; the skill
+MUST still run without it. `docs/specs/skills.md`'s `/docs-hydrate-specs` flow MUST show the same
+shape.
 
-- **GIVEN** a repo whose `docs_index.roots` includes `docs/specs`
+- **GIVEN** a repo whose `docs_index.roots` includes `docs/specs` and a clean or benign-drift check
 - **WHEN** the user approves a new-spec-file gap
 - **THEN** the skill creates the file and runs `fab docs-index docs/specs`, editing no index row
-- **AND GIVEN** no config or no specs root **THEN** the row is added by hand as before
+- **AND GIVEN** the check exits 2 (an unrelated row would be lost) **THEN** the skill does not
+  regenerate and reports the loss
+- **AND GIVEN** an approved insertion into an existing spec **THEN** no index step runs on either
+  kind of root
+- **AND GIVEN** no config or no specs root and a new file **THEN** the row is added by hand as before
 
 #### R17: `_intake.md` owns what `/fab-new` and `/fab-draft` share
 Pre-flight, Arguments, the shared Output block and the shared Error Handling rows SHALL live in
@@ -441,8 +460,19 @@ Docs, code and internal skills:
 
 ### Phase 3: Integration & Edge Cases
 
-- [x] T034 Sweep `docs/specs/` (excluding `srad-v1.md`, `findings/`, generated index blocks) for every old claim changed above and update each passage: `skills.md`, `glossary.md`, `srad.md`, `hooks.md`, `templates.md`, `change-types.md`, plus `architecture.md` / `harness-adapters.md` / `stage-models.md` if a grep hits <!-- R33 -->
+- [x] T034 Sweep `docs/specs/` (excluding `srad-v1.md`, `findings/`, generated index blocks) for every old claim changed above and update each passage: `skills.md`, `glossary.md`, `srad.md`, `hooks.md`, `templates.md`, `change-types.md`, plus `architecture.md` / `harness-adapters.md` / `stage-models.md` if a grep hits <!-- R33 --> <!-- rework: cycle 2 — docs/specs/config.md ~719–724 still says hand-managed navigation "does not trip tier 2" and that only "subsequent" loss is guarded; qualify to match the revised R15 / `_cli-fab` § fab docs-index (seed import normally gives benign drift; a reported loss takes precedence on any run, first included; a manual-block row whose target disappears is also a loss) -->
 - [x] T035 Run the zero-match greps from intake § Verification over `src/kit/skills/`; run `go test ./...` in `src/go/fab` and `src/go/fab-kit`; confirm `git diff --name-only` touches only `src/kit/skills/`, `docs/specs/` and this change folder; list in `plan.md` `## Notes` any sentence kept because its load-bearing status was unclear (for the PR body) <!-- R34 -->
+
+### Rework cycle 1 (review findings — requirements R13, R14, R15 revised above)
+
+- [x] T036 `docs-hydrate-specs.md` Step 6 **yes** handler (and any Output/Key Properties text that restates it): confine every index action to the no-target (new file) branch; in the configured-root case consult `fab docs-index docs/specs --check` first and follow `_cli-fab` § fab docs-index's exit table by pointer (exit 2 → refuse to regenerate, surface the losses), then regenerate; unconfigured root → hand-add the row. Mirror the same shape in `docs/specs/skills.md` `/docs-hydrate-specs` flow (~lines 1154–1165) so an edit to an existing spec reaches no index step <!-- R13 -->
+- [x] T037 `_cli-fab.md` § fab docs-index first-run sentence (~line 708): qualify per the revised R15 — keep the seed-import statement and "normally benign drift (exit 1)"; remove any "only later"/"reserved for later runs" claim; say a loss is reported on any run including the first, with the missing-target-under-a-`superseded`-glob example; keep it to one or two sentences and cite no Go path <!-- R15 -->
+- [x] T038 `docs-reorg-memory.md` Step 1 (~line 70) and any other passage in it or in `docs-hydrate-memory.md` that ties exit 2 to "an already-generated index" or to runs "after adoption": reword so the remediation applies to whatever losses the check reports on any run <!-- R14 -->
+- [x] T039 `docs/specs/srad.md` ~line 242: `/fab-clarify` recomputes confidence after its (interactive) session — no "both modes"; ~line 334: describe planning-consumer membership by the `_srad` frontmatter declaration instead of an exhaustive list that omits `/fab-adopt`, keeping the skill-specific examples. Re-grep `docs/specs` (excluding `srad-v1.md`, `findings/`) for `both modes`, `auto mode`, `two modes` <!-- R33 -->
+- [x] T040 `docs/specs/stage-models.md` ~line 233: distinguish gig's `result.command.run` argv + `prompt:` mode from the shell command fab composes for the headless rung (`dispatch.command`, e.g. `kimi -p "$(cat)"`), agreeing with `_cli-agents.md` and R8. Re-grep `docs/specs` for other statements that the headless `dispatch.command` is gig's own run line <!-- R33 -->
+- [x] T041 `_intake.md` Output section (~line 163): replace the blockquote that restates summary placement / omit-when-zero / artifact persistence with a pointer to `_srad.md` § Assumptions Summary Block; keep the output template itself <!-- R17 -->
+- [x] T042 `_cli-fab.md` workspace table (~lines 65–68): the `sync` row must not say skills are "always" deployed now that `--project` (project sync scripts only) is documented — qualify it; the `--skip-brew-update` note must match the binary (an up-to-date install returns after `brew info`, before `brew upgrade`). Check both against `fab sync --help` / `fab update --help` and the behaviour, citing no Go path <!-- R6 --> <!-- rework: cycle 2 — grammar at `_cli-fab.md` ~65: "full sync and `--shim` check … and removes" → "and remove" (plural subject) -->
+- [x] T043 Re-run the zero-match greps and `go test ./...` in both Go modules after T036–T042 <!-- R34 -->
 
 ## Execution Order
 
@@ -456,85 +486,94 @@ Docs, code and internal skills:
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `git-pr-review.md` contains no `yq`, `stage_metrics`, phase-tracking section or phase step
-- [ ] A-002 R2: `_pipeline.md` keeps the five cycle-count facts and names no Go file, line, package or test
-- [ ] A-003 R3: `_cli-fab.md` has no `tool-default` text; the empty-value refusal names only `fab config unset`
-- [ ] A-004 R4: the three `clis:`-era phrases are gone from `_cli-fab.md`
-- [ ] A-005 R5: "Full schema coverage" lists `consolidate.detectors` and `docs_index.roots`
-- [ ] A-006 R6: `--shim`, `--project` (sync), `--skip-brew-update` and `--tail 0` are documented with the meanings `--help` gives
-- [ ] A-007 R7: `_cli-agents.md` names `gig clis`, not `gig clis ls`
-- [ ] A-008 R8: the agy and kimi rows match `gig clis show` and fab's composed command, and keep the `-p`-takes-an-argument quirk
-- [ ] A-009 R9: the seven type names are listed under `_cli-fab.md` § fab status `set-change-type` and the preamble points there
-- [ ] A-010 R10: `fab-proceed.md` cites `_srad.md` § Critical Rule for the deferred-row gate effect
-- [ ] A-011 R11: `_preamble.md` § Subagent Dispatch carries the terminal hand-off exception
-- [ ] A-012 R12: `fab-adopt.md` Step 5 resolves ship before dispatching
-- [ ] A-013 R13: `docs-hydrate-specs.md` regenerates a configured specs index and hand-adds a row only for an unconfigured root; config is read when present and not required
-- [ ] A-014 R14: neither docs skill describes the path as a pre-fab-kit compatibility migration
-- [ ] A-015 R15: `_cli-fab` § fab docs-index describes first-run seed import and when exit 2 arises
-- [ ] A-016 R16: no `cover: {cover}` anywhere in `src/kit/skills/`
-- [ ] A-017 R17: `_intake.md` holds Pre-flight, Arguments, shared Output and shared error rows; `fab-draft.md` does not point at `fab-new.md`
-- [ ] A-018 R18: Step 0b rung 3 runs `fab status refresh` then rung 2
-- [ ] A-019 R19: both frontmatters include `Bash(fab:*)`
-- [ ] A-020 R20: `_generation.md` has no `spec.md` ingestion bullet or `CHK-` clause
-- [ ] A-021 R21: no clarify second mode or `[AUTO-MODE]` text remains in `src/kit/skills/`
-- [ ] A-022 R22: no hand-written `_srad` consumer list remains in `_srad.md` or `_preamble.md`
-- [ ] A-023 R23: `fab-status.md` shows `⏳` for active and declares its own context override
-- [ ] A-024 R24: `fab-discuss.md` reads "(intake, plan)"
-- [ ] A-025 R25: `fab-incognito.md` has no byte figures
-- [ ] A-026 R26: no "operator" wording in `fab-new.md`, `git-branch.md`, `git-pr.md`
-- [ ] A-027 R27: no "Constitution III" in `docs-distill-memory.md`
-- [ ] A-028 R28: `internal-consistency-check.md` names the Agent tool and no `thoroughness:` parameter
-- [ ] A-029 R29: neither `code-dedupe.md` nor `code-reorg.md` calls `fab log command`
-- [ ] A-030 R30: a single "Intake not found" string in `_pipeline.md`
-- [ ] A-031 R31: `fab-adopt.md`'s two empty-diff messages are identical
-- [ ] A-032 R32: the logs hint in `_cli-fab-pane.md` uses backticks as the binary does
-- [ ] A-033 R33: no `docs/specs` passage (outside `srad-v1.md`, `findings/`) still states a behaviour this change removed or corrected
-- [ ] A-034 R34: the diff touches only `src/kit/skills/`, `docs/specs/` and the change folder; no `.go` file, deployed copy or migration
+- [x] A-001 R1: `git-pr-review.md` contains no `yq`, `stage_metrics`, phase-tracking section or phase step
+- [x] A-002 R2: `_pipeline.md` keeps the five cycle-count facts and names no Go file, line, package or test
+- [x] A-003 R3: `_cli-fab.md` has no `tool-default` text; the empty-value refusal names only `fab config unset`
+- [x] A-004 R4: the three `clis:`-era phrases are gone from `_cli-fab.md`
+- [x] A-005 R5: "Full schema coverage" lists `consolidate.detectors` and `docs_index.roots`
+- [x] A-006 R6: `--shim`, `--project` (sync), `--skip-brew-update` and `--tail 0` are documented with the meanings `--help` gives
+- [x] A-007 R7: `_cli-agents.md` names `gig clis`, not `gig clis ls`
+- [x] A-008 R8: the agy and kimi rows match `gig clis show` and fab's composed command, and keep the `-p`-takes-an-argument quirk
+- [x] A-009 R9: the seven type names are listed under `_cli-fab.md` § fab status `set-change-type` and the preamble points there
+- [x] A-010 R10: `fab-proceed.md` cites `_srad.md` § Critical Rule for the deferred-row gate effect
+- [x] A-011 R11: `_preamble.md` § Subagent Dispatch carries the terminal hand-off exception
+- [x] A-012 R12: `fab-adopt.md` Step 5 resolves ship before dispatching
+- [x] A-013 R13: `docs-hydrate-specs.md` regenerates a configured specs index and hand-adds a row only for an unconfigured root; config is read when present and not required
+- [x] A-014 R14: neither docs skill describes the path as a pre-fab-kit compatibility migration
+- [x] A-015 R15: `_cli-fab` § fab docs-index describes first-run seed import and when exit 2 arises
+- [x] A-016 R16: no `cover: {cover}` anywhere in `src/kit/skills/`
+- [x] A-017 R17: `_intake.md` holds Pre-flight, Arguments, shared Output and shared error rows; `fab-draft.md` does not point at `fab-new.md`
+- [x] A-018 R18: Step 0b rung 3 runs `fab status refresh` then rung 2
+- [x] A-019 R19: both frontmatters include `Bash(fab:*)`
+- [x] A-020 R20: `_generation.md` has no `spec.md` ingestion bullet or `CHK-` clause
+- [x] A-021 R21: no clarify second mode or `[AUTO-MODE]` text remains in `src/kit/skills/`
+- [x] A-022 R22: no hand-written `_srad` consumer list remains in `_srad.md` or `_preamble.md`
+- [x] A-023 R23: `fab-status.md` shows `⏳` for active and declares its own context override
+- [x] A-024 R24: `fab-discuss.md` reads "(intake, plan)"
+- [x] A-025 R25: `fab-incognito.md` has no byte figures
+- [x] A-026 R26: no "operator" wording in `fab-new.md`, `git-branch.md`, `git-pr.md`
+- [x] A-027 R27: no "Constitution III" in `docs-distill-memory.md`
+- [x] A-028 R28: `internal-consistency-check.md` names the Agent tool and no `thoroughness:` parameter
+- [x] A-029 R29: neither `code-dedupe.md` nor `code-reorg.md` calls `fab log command`
+- [x] A-030 R30: a single "Intake not found" string in `_pipeline.md`
+- [x] A-031 R31: `fab-adopt.md`'s two empty-diff messages are identical
+- [x] A-032 R32: the logs hint in `_cli-fab-pane.md` uses backticks as the binary does
+- [x] A-033 R33: no `docs/specs` passage (outside `srad-v1.md`, `findings/`) still states a behaviour this change removed or corrected
+- [x] A-034 R34: the diff touches only `src/kit/skills/`, `docs/specs/` and the change folder; no `.go` file, deployed copy or migration
 
 ### Behavioral Correctness
 
-- [ ] A-035 R14: the detection call, `losses[]` categories, approval gate, strict remediation order, defer-regen backfill dispatch and decline-means-no-mutation rule in `docs-reorg-memory.md` are unchanged in substance
-- [ ] A-036 R17: `/fab-new` and `/fab-draft` produce the same checks, prompts, output and error handling as before, reachable from files each skill loads
-- [ ] A-037 R18: the resolution-source value Step 3c consumes is still produced for a rung-3 resolution
-- [ ] A-038 R23: the glyph table's done (`✓`) and pending (`○`) rows remain; only the active glyph and the "matches" note changed
+- [x] A-035 R14: the detection call, `losses[]` categories, approval gate, strict remediation order, defer-regen backfill dispatch and decline-means-no-mutation rule in `docs-reorg-memory.md` are unchanged in substance
+- [x] A-036 R17: `/fab-new` and `/fab-draft` produce the same checks, prompts, output and error handling as before, reachable from files each skill loads
+- [x] A-037 R18: the resolution-source value Step 3c consumes is still produced for a rung-3 resolution
+- [x] A-038 R23: the glyph table's done (`✓`) and pending (`○`) rows remain; only the active glyph and the "matches" note changed
 
 ### Removal Verification
 
-- [ ] A-039 R21: `fab-clarify.md` Contents has no entry for a deleted section, and no other skill points at § Skill Invocation Protocol or § Auto Mode
-- [ ] A-040 R1: no other skill or CLI reference describes `review-pr` `phase`/`reviewer` sub-state
-- [ ] A-041 R29: `code-dedupe.md` Contents has no Command Logging entry
-- [ ] A-042 R20: no other skill refers to legacy `spec.md` ingestion at plan generation
+- [x] A-039 R21: `fab-clarify.md` Contents has no entry for a deleted section, and no other skill points at § Skill Invocation Protocol or § Auto Mode
+- [x] A-040 R1: no other skill or CLI reference describes `review-pr` `phase`/`reviewer` sub-state
+- [x] A-041 R29: `code-dedupe.md` Contents has no Command Logging entry
+- [x] A-042 R20: no other skill refers to legacy `spec.md` ingestion at plan generation
 
 ### Scenario Coverage
 
-- [ ] A-043 R6: `go test` for the tests that parse `_cli-fab.md` (`clifab_doc_test.go`, `lifecycle_collision_test.go`, `config_retired_test.go`) passes
-- [ ] A-044 R34: `go test ./...` passes in `src/go/fab` and `src/go/fab-kit` (including `kit_portability_test.go`)
-- [ ] A-045 R15: each of the six pointers in intake #15 resolves to text that states the claimed behaviour
+- [x] A-043 R6: `go test` for the tests that parse `_cli-fab.md` (`clifab_doc_test.go`, `lifecycle_collision_test.go`, `config_retired_test.go`) passes
+- [x] A-044 R34: `go test ./...` passes in `src/go/fab` and `src/go/fab-kit` (including `kit_portability_test.go`)
+- [x] A-045 R15: each of the six pointers in intake #15 resolves to text that states the claimed behaviour
 
 ### Edge Cases & Error Handling
 
-- [ ] A-046 R17: `_intake.md` tells a `promptless-defer` consumer to skip the description prompt and the interactive output block, so `/fab-proceed`'s create-intake dispatch is unchanged
-- [ ] A-047 R18: `git-pr.md` step and rung numbers are unchanged, and `_pipeline.md` § PR Boundary Procedure's references into `git-pr.md` still resolve
-- [ ] A-048 R6: the "router dispatching workspace commands (…)" sentence in `_cli-fab.md` is byte-identical to before
-- [ ] A-049 R21: `_preamble.md` § Bulk Confirm's pointer to `fab-clarify.md` (Step 2, Suggest Mode) still resolves
-- [ ] A-050 R14: the "Older-binary fallback" blockquote in `docs-reorg-memory.md` is still present
+- [x] A-046 R17: `_intake.md` tells a `promptless-defer` consumer to skip the description prompt and the interactive output block, so `/fab-proceed`'s create-intake dispatch is unchanged
+- [x] A-047 R18: `git-pr.md` step and rung numbers are unchanged, and `_pipeline.md` § PR Boundary Procedure's references into `git-pr.md` still resolve
+- [x] A-048 R6: the "router dispatching workspace commands (…)" sentence in `_cli-fab.md` is byte-identical to before
+- [x] A-049 R21: `_preamble.md` § Bulk Confirm's pointer to `fab-clarify.md` (Step 2, Suggest Mode) still resolves
+- [x] A-050 R14: the "Older-binary fallback" blockquote in `docs-reorg-memory.md` is still present
+
+- [x] A-058 R13: an approved insertion into an existing spec reaches no index step in `docs-hydrate-specs.md` or in `docs/specs/skills.md`'s flow
+- [x] A-059 R13: in the configured-root new-file branch the skill consults `fab docs-index docs/specs --check` and refuses to regenerate on exit 2
+- [x] A-060 R15: no skill text says exit 2 cannot occur on a first run or is limited to already-generated indexes
 
 ### Code Quality
 
-- [ ] A-051 Pattern consistency: edited passages follow the wording, table and heading style of the surrounding skill text
-- [ ] A-052 No unnecessary duplication: no rule is restated where a pointer to its owner would do
-- [ ] A-053 Owner-or-pointer: every rule moved or trimmed has exactly one owner; no passage both states an owned rule and points at its owner
-- [ ] A-054 No fab-kit-only paths: no `src/kit/**` file cites `src/go/*`, `docs/specs/*`, `docs/memory/*` (outside host convention paths) or `docs/site/*` as an authority
-- [ ] A-055 Canonical source only: nothing under `.claude/skills/` or `.agents/skills/` is edited
-- [ ] A-056 Sibling sweep: twin classes were updated together (`fab-new.md` Step 11 ↔ `git-branch.md` Step 4; `code-dedupe.md` ↔ `code-reorg.md`; `fab-ff.md` ↔ `fab-fff.md` checked for stale strings)
-- [ ] A-057 CommonMark: edited markdown renders (tables intact, nested backticks use a longer fence, every `## Contents` list matches the file's headings)
+- [x] A-051 Pattern consistency: edited passages follow the wording, table and heading style of the surrounding skill text
+- [x] A-052 No unnecessary duplication: no rule is restated where a pointer to its owner would do
+- [x] A-053 Owner-or-pointer: every rule moved or trimmed has exactly one owner; no passage both states an owned rule and points at its owner
+- [x] A-054 No fab-kit-only paths: no `src/kit/**` file cites `src/go/*`, `docs/specs/*`, `docs/memory/*` (outside host convention paths) or `docs/site/*` as an authority
+- [x] A-055 Canonical source only: nothing under `.claude/skills/` or `.agents/skills/` is edited
+- [x] A-056 Sibling sweep: twin classes were updated together (`fab-new.md` Step 11 ↔ `git-branch.md` Step 4; `code-dedupe.md` ↔ `code-reorg.md`; `fab-ff.md` ↔ `fab-fff.md` checked for stale strings)
+- [x] A-057 CommonMark: edited markdown renders (tables intact, nested backticks use a longer fence, every `## Contents` list matches the file's headings)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+- Rework cycle 1 revised R13, R14 and R15. Where `intake.md` #15 says exit 2 "arises only afterwards", the revised R15 supersedes it — hydrate must record the qualified statement (a loss is reported on any run, the first included).
 - Memory (`docs/memory/**`) is written at hydrate, not apply. Hydrate targets and what each must say are in `intake.md` § Affected Memory; add `memory-docs/hydrate-specs` and `memory-docs/specs-index` to that sweep for R13.
+
+## Deletion Candidates
+
+- `src/kit/skills/fab-new.md:140` — The shared template in `src/kit/skills/_intake.md:143` gives the insertion point for caller-specific lines. The repeated placement phrase could be dropped while retaining the activation, branch, and next-step instructions.
 
 ## Assumptions
 

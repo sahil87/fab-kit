@@ -239,7 +239,7 @@ When the user runs `/fab-ff` or `/fab-fff`:
 | Event | Trigger | Action |
 |-------|---------|--------|
 | Computation | `/fab-new`, `/fab-draft` (after intake generation — both via the shared `_intake` Step 7) | `fab score --stage intake` scans `intake.md`, writes to `.status.yaml` |
-| Recomputation | `/fab-clarify` (intake-only, both modes) | `fab score --stage intake` re-scans after resolved assumptions |
+| Recomputation | `/fab-clarify` (after the interactive intake session) | `fab score --stage intake` re-scans after resolved assumptions |
 | Gate check | `/fab-ff`, `/fab-fff` | `fab score --check-gate --stage intake` reads/compares against the flat 3.0 gate |
 
 `/fab-continue` does NOT score at apply entry — intake is authoritative, and there is no scoring at any post-intake stage.
@@ -331,4 +331,4 @@ SRAD manifests differently depending on which skill is running. Skills closer to
 | **Escape valve** | `/fab-clarify` | `/fab-clarify` | `/fab-clarify`, `/fab-continue` (after rework cap) | `/fab-clarify`, `/fab-continue` (after rework cap) |
 | **Recomputes confidence?** | Yes (intake, via `fab score --stage intake`) | No (no scoring at apply — intake is authoritative) | No | No |
 
-The remaining two planning skills that declare `_srad` are covered by these columns: **`/fab-draft`** follows the `/fab-new` column exactly (a thin delta over fab-new Steps 0–9 — same SRAD posture and budget, minus activation/branch). **`/fab-clarify`** is the escape valve itself: suggest-mode questions are SRAD-prioritized (max 5 per invocation), resolved assumptions are re-graded in the artifact's table, and the intake score is always recomputed. (The report-only analysis skills `/code-reorg` and `/code-dedupe` also declare `_srad`, but only to grade the confidence of report items — no intake posture applies.)
+A skill loads SRAD when its frontmatter declares `_srad` in `helpers:`. For example, **`/fab-draft`** follows the `/fab-new` column for the shared intake procedure and stops before activation and branching. **`/fab-clarify`** asks SRAD-prioritized questions (max 5 per invocation), re-grades resolved assumptions in the artifact table, and recomputes the intake score. The report-only skills **`/code-reorg`** and **`/code-dedupe`** use SRAD to grade findings.
