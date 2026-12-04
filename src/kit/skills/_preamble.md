@@ -330,7 +330,7 @@ The native arm reaches the worker by its named handle in the current sequencer s
 - **Naming.** On a native dispatch from an auto-rework-capable driver (`/fab-ff`, `/fab-fff`, and `/fab-adopt` when it consumes the loop), pass `name: "apply-{id}"` for apply in the full lane and `name: "review-{id}"` for review in both lanes. `{id}` is the 4-char change ID (e.g. `apply-tv3g`, `review-tv3g`).
 - **Continuation.** On the native arm, use SendMessage to send the new instructions to the named worker. Build the prompt for the receiving stage.
   - **Apply.** Carry the **triaged findings** and the chosen **rework action**. Instruct the worker to re-read from disk every artifact the sequencer edited at that item, including `plan.md` each time, since its in-context copies predate the edits.
-  - **Review.** Re-compute the current worktree diff per `_review.md` § Review Agent Dispatch. Re-read `plan.md` and every other file the sequencer edited at item 2 from disk. Review the **current state in full** by running every applicable `_review.md` check in the worker's review mode. Use earlier findings as context for the full review. Return the **complete** findings set and verdict for the current state.
+  - **Review.** Use the `pass: re-review` prompt inputs from `_pipeline.md` § Auto-Rework Loop item 4 and direct the worker to `_review.md` § Re-Review Pass.
   - **Hydrate (in the apply worker).** Target `apply-{id}` on the native arm. Instruct the worker to run `/fab-continue` Hydrate Behavior for this change and re-read `plan.md` and every memory file it will edit from disk.
   - **Every continuation prompt** carries § Dispatch-Prompt Obligations 1 and 3 (the native return value or the new stage's result file, `.fab-dispatch/{id}/hydrate-result.yaml` for a hydrate pane, and terminal `fab status refresh <change>`). Restate the block contract (return results only and run no `fab status` transition command). For native continuations and same-stage pane rework, omit the standard context files already held by the worker. A hydrate pane handoff carries all three obligations so the persisted prompt also works for a fresh worker on restart.
 - **Fallback rule (load-bearing).** Continuation is an **optimization, never a correctness dependency**. On the native arm, attempt the send directly. A failed send is the unreachable signal. Dispatch fresh per the ordinary Stage Dispatch Procedure, including the full § Dispatch-Prompt Obligations, whenever the stage's worker is unreachable:
@@ -342,7 +342,7 @@ The native arm reaches the worker by its named handle in the current sequencer s
   | The send errors | Fresh dispatch |
   | The worker was never named (e.g. the stage went through the CLI adapter) | Fresh dispatch |
 
-  For a fresh apply or review dispatch, re-establish the name wherever the native branch and naming capability exist so subsequent work can continue it.
+  For a fresh apply or review dispatch, re-establish the name wherever the native branch and naming capability exist so subsequent work can continue it. For a fresh re-review, include the same item-4 prompt inputs, including the previous findings and both tree OIDs, so the worker can run the same pass without prior context.
 - **Profile fixity.** A continued worker keeps its original model and effort. Run and surface `fab dispatch resolve <stage> -o yaml` only on fresh dispatches, including fresh hydrate. Continued hydrate inherits the apply profile. Both stages map to the gig role `worker`.
 - **Scope guard.** Apply continuation covers full-lane rework and hydrate. Review continuation covers rework in both lanes. Manual `/fab-continue` names and continues no worker. Dispatched ship and review-pr start fresh, and headless workers are non-resumable.
 
@@ -355,7 +355,7 @@ A pane worker writes its result and sits at its prompt after completion. Use ver
    - For a terminal shared record, proceed to the stage-progress check without reaping it. The handoff replaces that record.
    - For a running shared record, hold the replacement and continue observing hydrate. If the record is undelivered and read-only capture clearly shows its prompt was never submitted, use the persisted prompt to finish the existing handoff. Skip kill and reap during this check.
    - Run the stage-progress check for `hydrate` before replacing the record or delivering the unsubmitted prompt. If hydrate is already `done`, return its completion. For a new handoff, pipe the complete prompt into `fab dispatch open <change> hydrate --reuse-pane apply`. On successful open or when finishing an unsubmitted handoff, run `fab dispatch deliver <change> hydrate` directly against the persisted `hydrate-prompt.md`. Skip the sequencer's `ready` loop and judgment rounds.
-3. After verified delivery, wait for and handle the result under the receiving stage per § CLI-Adapter Dispatch steps 2 and 3, including its restart policy.
+3. After verified delivery, wait for and handle the result under the receiving stage per § CLI-Adapter Dispatch steps 2 and 3, including its restart budget. If a continued review qualifies for an automatic restart, use the fresh re-review fallback from § Worker Continuation within that budget. `fab dispatch restart` replays the launch prompt, which may describe an earlier pass.
 4. **Fallback.** A reuse refusal or failed delivery is an unreachable signal and overrides the standing Failure rule. When falling back after reuse created the hydrate record, first run `fab dispatch kill <change> hydrate` to end the abandoned worker and unblock a fresh launch. Then follow the existing-record check and dispatch fresh with the full obligations, including the normal readiness gate on a pane landing.
 
 ### CLI-Adapter Dispatch
@@ -417,7 +417,7 @@ When `dispatch:` is present:
 | `failed (no-result)` | Clean exit without the required result; contract violation | Never treat as done and never restart; surface logs and escalate |
 | `orphaned` | Worker died without a recorded exit | Spend the one automatic restart if available, then re-arm `wait`; otherwise escalate |
 
-**Recovery policy — bounded, and the sequencer's alone.** A restarted stage resumes from artifact checkpoints and the persisted `{stage}-prompt.md`; `fab dispatch restart` re-derives mode from the current environment.
+**Recovery policy — bounded, and the sequencer's alone.** A restarted stage resumes from artifact checkpoints and the persisted `{stage}-prompt.md`. For continued review, see § Pane-arm continuation step 3. `fab dispatch restart` re-derives mode from the current environment.
 
 | State/event | Automatic restart? | Budget |
 |-------------|--------------------|--------|
@@ -495,13 +495,14 @@ The gate **amortizes**: first-run walls are mostly workspace-scoped (trust is pe
    # review (mirrors "merged prioritized findings + pass/fail verdict")
    stage: review
    status: success            # the review RAN to completion (infra outcome)
-   verdict: pass              # pass | fail  — the REVIEW outcome (distinct from status)
+   verdict: fail              # pass | fail  — the REVIEW outcome (distinct from status)
    findings:
-     must_fix: []             # each finding a self-contained string (file/line refs inline)
+     must_fix:
+       - "basis: failing test — go test ./src fails TestSave at src/save_test.go:41"
      should_fix:
        - "src/x.md:41 — stale claim Y"
      nice_to_have: []
-   summary: "2 should-fix, verdict pass"
+   summary: "1 must-fix, 1 should-fix, verdict fail"
    ```
 
    ```yaml

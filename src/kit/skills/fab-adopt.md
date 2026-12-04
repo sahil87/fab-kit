@@ -112,13 +112,12 @@ fab status set-summary {name} "adopted off-pipeline change; apply skipped"
 
 ### Step 3 — Review (dispatched, `mode: diff-only`)
 
-Run the Dispatch Contract for `review` per `_preamble.md` § CLI-Adapter Dispatch: resolve once, surface the profile, dispatch `/fab-continue` Review Behavior with the standard prompt obligations, read the result, and retain verdict-transition ownership here.
+Capture the baseline per `_pipeline.md` § Review Snapshots. Run the Stage Dispatch Procedure for `review`, targeting `/fab-continue` Review Behavior with `mode: diff-only` and `pass: initial`. Name the worker per `_preamble.md` § Worker Continuation on the native arm. Apply `_pipeline.md` § Review Result Handling before taking the verdict here.
 
-The adopt-specific delta is **`mode: diff-only`** (`_review.md`): omit plan-conformance steps and the all-tasks-checked precondition. The single review worker follows `_review.md` § Review Agent Dispatch to read the diff directly.
+**Verdict**
 
-**Verdict** (owned here; a result with `status: failure` is not a verdict — `_preamble.md` § Dispatch-Prompt Obligations, obligation 1):
-- **Pass** (no must-fix, including zero findings — a `diff-only` review with no available external reviewer passes best-effort): `fab status finish {name} review {driver}`.
-- **Fail**: auto-rework per `_pipeline.md` § Auto-Rework Loop budget when run autonomously; when run interactively, **hand the findings back** to the user rather than auto-editing a hand-authored branch (the default for adopted code is hand-back — see Key Properties). On exhaustion, stop per the bracket's exhaustion rule.
+- **Pass**: follow `_pipeline.md` § Scope Decisions for the passing result, run `fab status finish {name} review {driver}`, and follow that file's **Worker release** for review. Include scope additions in Review output.
+- **Fail**: in autonomous runs, use `_pipeline.md` § Auto-Rework Loop, including the `diff-only` `pass: re-review` entry in item 4 and § Stop. In interactive runs, hand the findings back to the user (the default for adopted code — see Key Properties).
 
 ### Step 4 — Hydrate
 
@@ -187,7 +186,7 @@ Next: /git-pr-review
 | Selected base ref missing locally | STOP: "Base branch origin/{base_branch} not found locally — run git fetch origin, then re-run /fab-adopt." |
 | Empty diff against the selected base | STOP: "No diff against {base_branch} — nothing to adopt." |
 | `fab change new` failure | Surface stderr and STOP |
-| Review fails (autonomous) | Auto-rework per `_pipeline.md` budget; on exhaustion stop with the per-cycle summary |
+| Review fails (autonomous) | Follow `_pipeline.md` § Auto-Rework Loop, including § Stop |
 | Review fails (interactive) | Hand findings back to the user (default for hand-authored code); do not auto-edit |
 | Hydrate fails | Surface the sub-agent's failure and STOP (review remains done; re-runnable) |
 | `/git-pr` fails | Surface its error and STOP (review/hydrate already done; re-runnable) |

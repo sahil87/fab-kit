@@ -11,8 +11,8 @@ metadata:
 > This file defines the shared bracket used by `/fab-ff` and `/fab-fff`; each
 > driver binds the parameters in § Driver Framing.
 >
-> `/fab-adopt` is a partial consumer: it reuses only § Auto-Rework Loop and
-> Step 3's hydrate dispatch, not the full bracket.
+> `/fab-adopt` reuses the review snapshot, result, and auto-rework procedures
+> and the Step 3 hydrate handoff. It owns its own stage boundaries.
 >
 > Driver-specific ship steps, output deltas, and errors stay local.
 
@@ -132,7 +132,7 @@ This section **owns** every PR-side action at a stage boundary — the drivers (
 
 ### Resumability
 
-Check `progress` from preflight. Skip stages already `done`. If `progress.review` is `failed` (a prior exhaustion stop or an interrupted fail→reset sequence), run `fab status start <change> review` first — the review-specific failed→active transition — then resume from Step 2, following the existing-record check in `_preamble.md` § CLI-Adapter Dispatch.
+Check `progress` from preflight. Skip stages already `done`. If `progress.review` is `failed` (see § Stop), run `fab status start <change> review` first — the review-specific failed→active transition — then resume from Step 2, following the existing-record check in `_preamble.md` § CLI-Adapter Dispatch.
 
 **Boundary replay.** On resume with `progress.review: done`, replay the review worker's release before any PR boundary replay or a `{terminal}: done` return. Replay the apply worker's release only if `progress.hydrate: done`. See **Worker release** below. This covers a stop after a `finish` persisted `done`, including a failing post-hook. If `{terminal}: done`, report completion. Each boundary runs AFTER its stage's `finish` transition and fails fast (§ PR Boundary Procedure Rules), so a commit/push/create/sync failure can leave a stage `done` with its boundary unlanded. Replay the boundary for each skipped `done` stage before advancing: apply `done` → the apply-exit open, review `done` → the review-pass boundary, hydrate `done` → the hydrate boundary. Every boundary action is idempotent (clean tree → no commit, nothing to push → no push, OPEN PR → creation skipped, current Meta → no edit).
 
@@ -162,25 +162,44 @@ The lane decision is Step 1's one-time fork; this section owns the light-lane ex
 
 - **Inline**: apply task execution (Step 1) and hydrate (Step 3), plus — for `{terminal} = ship` only — ship (the driver's Step 4; its Step 3.5 Linear link is inline in BOTH lanes — see `fab-fff.md`). An inline stage runs the same `/fab-continue` Behavior section (or the `/git-pr` behavior) a dispatched worker would, in the sequencer's own context: no dispatch, no `fab dispatch resolve <stage> -o yaml` resolution, session model throughout (per `_preamble.md` § Per-Stage Model Resolution, an undispatched stage MAY report the configured profile but MUST NOT switch the session model). Inline ship is today's standalone path — `/git-pr` keeps managing its own stage transitions exactly as standalone.
 - **Dispatched**: review runs in a worker separate from the apply author in BOTH lanes. Step 2 dispatches a fresh reviewer. Each re-review continues the reviewer when reachable (§ Auto-Rework Loop item 4).
-- **Rework**: light-lane rework stays inline under the same `{max_cycles}` budget and the same per-cycle fail+reset choreography (§ Auto-Rework Loop item 3 runs the rework inline instead of re-dispatching); exhaustion parks `review: failed` exactly as in the full lane, and a parked light run re-enters however the user chooses, including `--full`. Apply-worker continuation is FULL-lane-only because the light-lane sequencer is the apply author. Review-worker continuation applies in both lanes (§ Auto-Rework Loop).
+- **Rework**: light-lane rework follows § Auto-Rework Loop, with inline apply at item 3. A stopped light run can resume with `--full`. Review-worker continuation applies in both lanes.
 
 ### Step 2: Review
 
 *(Skip if `progress.review` is `done`.)*
 
-Run the Stage Dispatch Procedure for `review`, targeting `/fab-continue` Review Behavior for `{id}`. In **both lanes**, name the native worker `review-{id}` per `_preamble.md` § Worker Continuation. On the pane arm the pane itself is the handle (§ CLI-Adapter Dispatch step 3). The single worker reads `_review.md`, runs both checklists inline, and returns one structured findings set (must-fix / should-fix / nice-to-have) with a pass/fail verdict.
+Capture the baseline with § Review Snapshots. Run the Stage Dispatch Procedure for `review`, targeting `/fab-continue` Review Behavior for `{id}` with `mode: full` and `pass: initial`. In **both lanes**, name the native worker `review-{id}` per `_preamble.md` § Worker Continuation. On the pane arm the pane itself is the handle (§ CLI-Adapter Dispatch step 3). Follow § Review Result Handling before branching on the verdict.
 
-Check the result's `status` before its verdict, here and at every re-review in the loop below: a `status: failure` result is not a verdict and never reaches Pass or Fail — handle it per `_preamble.md` § Dispatch-Prompt Obligations (obligation 1).
-
-**Pass**: run `fab status finish <change> review {driver}`, follow **Worker release** below, then run the **review-pass boundary** of § PR Boundary Procedure. Proceed to Step 3 (Hydrate).
+**Pass**: scope suggestions in a passing result stay in `## Deferred Findings`; a pass never adds plan items (§ Scope Decisions). Run `fab status finish <change> review {driver}`, follow **Worker release** below, then run the **review-pass boundary** of § PR Boundary Procedure. Report any scope additions from earlier cycles in Review output and proceed to Step 3 (Hydrate).
 
 **Fail**: enter the Auto-Rework Loop below.
+
+#### Review Snapshots
+
+At initial dispatch and immediately before every re-review dispatch or continuation, capture the current worktree tree from the repository root. Use a temporary index to include tracked and non-ignored untracked files while preserving the real index and stash stack:
+
+```sh
+snap=$(
+  snapshot_dir=$(mktemp -d) || exit 1
+  trap 'rm -rf -- "$snapshot_dir"' EXIT
+  export GIT_INDEX_FILE="$snapshot_dir/index"
+  git read-tree HEAD && git add -A && git write-tree
+)
+```
+
+If capture fails, surface the error and stop before dispatching. Keep the OIDs in sequencer context and pass them where item 4 requires. The existing dispatch prompt carries the inputs needed by its worker. Store no separate snapshot state. If sequencer context is lost, use the initial pass on the next Step 2 entry to establish a new baseline.
+
+#### Review Result Handling
+
+1. Check `status` first. Handle `status: failure` per `_preamble.md` § Dispatch-Prompt Obligations (obligation 1).
+2. For a successful result, check that each `must_fix` string starts with `basis: {basis} — ` using an exact label allowed by `_review.md` § Findings & Verdict for the current mode. Move any entry that fails this check to `should_fix`. Append unrecorded downgrades to `plan.md` when present, following `_review.md` § Deferred Findings. Deduplicate by finding content and preserve any earlier entry for the same finding.
+3. Compute the verdict from the adjusted findings. Any remaining must-fix means fail. An empty `must_fix` list means pass, including an empty `diff-only` result. Use the adjusted findings and verdict for subsequent triage and output.
 
 #### Auto-Rework Loop (up to `{max_cycles}` cycles)
 
 > **`{max_cycles}`** — the rework-cycle cap: the integer from the `Max cycles: {N}` line under `## Rework Budget` in `fab/project/code-review.md` (already loaded via the always-load layer). Default **3** when the file, the section, or the line is absent. Only the cycle cap is configurable — the escalation threshold (2 consecutive fix-code attempts) is fixed.
 
-The agent triages the sub-agent's prioritized findings and autonomously selects the rework path — no user interaction. Must-fix items are always addressed; should-fix items when clear and low-effort; nice-to-have items may be skipped.
+Run the escalation check below before starting a cycle. If it leads to § Stop, stop before the status pair and leave the current apply state intact. This check makes no plan edits.
 
 > **Cycle-count invariant.** `fab pr-meta` renders `stage_metrics.review.iterations` as "{N} cycle(s)". The counter advances only when review transitions to `active`. In item 1, `reset apply` cascades review to `pending` and preserves the counter.
 >
@@ -189,29 +208,43 @@ The agent triages the sub-agent's prioritized findings and autonomously selects 
 **Per-cycle choreography** — every cycle runs this exact sequence (a cycle begins in response to a failed review verdict, whether the initial Step 2 review or a later re-review). Each conforming cycle drives **exactly one** counted review `→ active` re-entry (at item 3), so N rework cycles add N to `iterations` per the invariant above:
 
 1. **Status pair**: run `fab status fail <change> review` then `fab status reset <change> apply {driver}`. This fail+reset pair repeats on **every** failed review verdict that starts a new cycle — not just the first failure — so every conforming run leaves the same `.status.yaml` history shape. The cascade clears review timing fields and preserves the counter as described above.
-2. **Triage + rework action**: triage the prioritized findings, select exactly one path per the decision heuristics below, and apply its edits (uncheck tasks / edit `plan.md` / edit `## Requirements`).
+2. **Triage + rework action**: triage the adjusted findings, decide scope suggestions per § Scope Decisions, and select exactly one path per the decision heuristics below. Address the must-fix findings with that path. Should-fix findings may be addressed when clear and low-effort within the selected rework. Report the action and any added items in this cycle's summary line.
 3. **Re-dispatch apply (resume-first)** — **FULL lane**: reach the existing apply worker when there is one, by the arm's own mechanism — the native handle `apply-{id}` from **this** sequencer session, or the still-live apply **pane** delivered into with `fab dispatch deliver <change> apply --prompt-file …`. Both are owned by `_preamble.md` § Worker Continuation (naming, the continuation prompt's content rules, block-contract restatement, profile fixity, and the fallback). Otherwise run the Stage Dispatch Procedure for `apply` with the Step 1 target — today's behavior verbatim, and the mandatory fallback in every unreachable case § Worker Continuation enumerates. `/fab-adopt`'s partial consumption of this loop always runs this FULL branch (adoption has no lane fork). **LIGHT lane**: run the rework inline in this sequencer's own context per § Light Lane (no dispatch, no continuation — the sequencer is the apply author). **Either way**, on success run `fab status finish <change> apply {driver}` to auto-activate review. This MUST be the only review re-entry in each cycle, even after a trivial fix. Never use `reset review` in this loop.
-4. **Re-review (resume-first)** — **both lanes**: whatever rework action item 2 chose, attempt to continue the existing review worker. On the native arm, use SendMessage with the `review-{id}` handle from this sequencer session. On the pane arm, use `fab dispatch deliver <change> review --prompt-file .fab-dispatch/{id}/review-continuation.md`. Follow `_preamble.md` § Worker Continuation for the prompt and result handling. In every unreachable case it enumerates, run the Stage Dispatch Procedure for `review` in a fresh worker with the original review target and mode (`diff-only` for `/fab-adopt`).
-5. On a **pass**, run `fab status finish <change> review {driver}` and follow **Worker release**. For `/fab-ff` and `/fab-fff` run the review-pass PR boundary, then proceed to Step 3. For `/fab-adopt`, proceed to its Step 4. On a **fail**, start the next cycle at item 1 if fewer than `{max_cycles}` cycles have run. After the `{max_cycles}`-th failed cycle, follow **Stop** below.
+4. **Re-review (resume-first)** — **both lanes**: keep the OID captured for the previous review as `<prev-snap>` and capture `<cur-snap>` per § Review Snapshots. Supply both OIDs and the previous findings adjusted by § Review Result Handling. Target `_review.md`'s `pass: re-review` with the original mode (`full` for `/fab-ff` and `/fab-fff`, `diff-only` for `/fab-adopt`). Use the same inputs for both continuation arms and every fresh fallback per `_preamble.md` § Worker Continuation. A fallback for this attempt reuses its snapshot pair. Keep `<cur-snap>` as the baseline for the next cycle after the review completes.
+5. Follow § Review Result Handling before taking the verdict. On a **pass**, follow Step 2 Pass for `/fab-ff` and `/fab-fff` or `fab-adopt.md` Step 3 Pass for `/fab-adopt`. On a **fail**, check escalation before starting the next cycle if fewer than `{max_cycles}` cycles have run. After the `{max_cycles}`-th failed cycle, follow § Stop.
 
 **Worker release.** After `finish review`, release the review worker in both lanes before the review-pass PR boundary. Release the apply worker after `finish hydrate` if one was dispatched. On exhaustion or a final stop, release both before returning. Retire native handles by ceasing to message them. For panes, follow `_preamble.md` § CLI-Adapter Dispatch step 3 for deferred reaps, the shared-pane rule, and the arm gate. On replay, use the record check for any release still due even if the lane changed.
 
-**Decision heuristics** (applied at item 2 of each cycle — disjoint: each failure description routes to exactly one path):
-- **Must-fix: test failures, code that fails a correct requirement, acceptance violations** → "Fix code" — uncheck affected tasks in `plan.md` `## Tasks` with `<!-- rework: reason -->`
-- **Must-fix: missing functionality, incomplete coverage, wrong task breakdown** → "Revise plan" — edit `plan.md` (add/modify tasks under `## Tasks` and/or acceptance items under `## Acceptance`)
-- **Must-fix: the requirement itself is wrong or has drifted, fundamental approach issues** → "Revise requirements" — edit `plan.md` `## Requirements` plus the downstream `## Tasks`/`## Acceptance` it affects
+**Decision heuristics** (applied at item 2 of each cycle):
 
-**Escalation rule**: If the agent chooses "Fix code" and the subsequent sub-agent review fails again on the same or similar issues, the agent MUST escalate to "Revise plan" or "Revise requirements" after **2 consecutive "fix code" attempts**. This is a hard rule — the agent SHALL NOT choose "Fix code" a third time in a row, even if it believes another code fix would work. Non-fix-code actions (revise plan, revise requirements) reset the consecutive counter.
+- **Fix code** for a defect in the implementation of the existing plan. Uncheck affected `## Tasks` and annotate with `<!-- rework: reason -->`.
+- **Revise plan** when the task breakdown or acceptance coverage needs correction. Restructure or correct the existing tasks and acceptance items in `plan.md`.
+- **Revise requirements** when a requirement or approach needs correction. Correct `## Requirements` and the downstream tasks and acceptance items it affects.
 
-#### Stop (after `{max_cycles}` failed cycles)
+Both revise paths may add items only under § Scope Decisions. Correcting or restructuring existing items must stay within the intake's scope too.
 
-After the `{max_cycles}`-th cycle's re-review fails, run `fab status fail <change> review` only — **no reset**. The exact terminal state at exhaustion is `review: failed` (apply remains `done`); this is the resting state `/fab-continue`'s review-failed dispatch handles. Then follow **Worker release** and **STOP** with a per-cycle summary:
+**Escalation check**: After **2 consecutive "Fix code" attempts**, the next cycle must take an available revise path. A revise action resets the consecutive counter. If the only remaining route requires scope beyond the intake, follow § Stop and report the scope question that requires the user's decision. An out-of-scope suggestion alone is deferred under § Scope Decisions.
+
+#### Scope Decisions
+
+At item 2 of a rework cycle, the sequencer considers each scope suggestion from the adjusted findings. Scope is decided only inside a rework cycle, where apply implements the additions and the re-review checks them; suggestions in a passing result stay deferred, so the run reaches hydrate unattended.
+
+- **Accept** only when the intake's `## What Changes` already covers the behavior. Add the missing requirement, tasks, and acceptance items to `plan.md` using its stable ID and traceability conventions, integrate them into the selected revise action, and remove the accepted `scope — ` entry from `## Deferred Findings`.
+- **Defer** suggestions that would extend the intake's scope or that the sequencer declines. Leave the entries in `## Deferred Findings`.
+
+Track every added `R#`, `T###`, and `A-###` ID and the covering intake section. Each cycle that adds items reports them, for example `Cycle 2: Revise plan — added R9, T014, A-031 (intake § 3)`. Include the per-cycle lines and the total count in the Review output and in the Stop summary.
+
+#### Stop
+
+On exhaustion or an escalation that needs scope beyond the intake, run `fab status fail <change> review` without a reset. The review rests at `failed`. Follow **Worker release** and stop with the count of cycles actually completed and the per-cycle summary:
 
 ```
-Review failed after {max_cycles} rework attempts. Summary:
+Review failed after {cycles_run} rework attempts.
   Cycle 1: {action} — {what was done}
   ...
-  Cycle {max_cycles}: {action} — {what was done}
+  Cycle {cycles_run}: {action} — {what was done and any added IDs with intake section}
+  Scope additions: {total items added}
+  {on scope escalation only: Scope decision needed — {specific question for the user}}
 Run /fab-continue <change> for manual rework options.
 ```
 
@@ -249,4 +282,4 @@ These rows apply to both drivers; each driver's own file adds any driver-specifi
 | `intake.md` missing | Abort: "Intake not found. Run /fab-new to create the intake first." |
 | Intake gate fails (confidence < 3.0) | Stop with score and guidance |
 | Task fails | Stop: "Task {ID} failed: {reason}. Investigate and re-run /{driver} <change>." |
-| Review fails | Auto-rework loop: `{max_cycles}` cycles (default 3), each per the per-cycle choreography (fail+reset pair, one rework action, re-apply, re-review), escalation after 2 consecutive fix-code. After `{max_cycles}` failed cycles: `fail` review (no reset) and stop with summary. Escalation paths: revise plan or revise requirements (both in `plan.md`). |
+| Review fails | Follow § Auto-Rework Loop. Use § Stop at budget exhaustion or when escalation requires scope beyond the intake. |

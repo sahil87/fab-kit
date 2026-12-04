@@ -41,7 +41,7 @@ Execute the **shared pipeline bracket** (`_pipeline.md`, loaded via `helpers:`) 
 | `{driver}` | `fab-fff` |
 | `{terminal}` | `ship` — after the bracket's Step 3 (hydrate), continue with Steps 3.5–4 below |
 
-The bracket defines pre-flight (intake prerequisite + intake gate), context loading, resumability, Steps 1–3 (apply → review → hydrate) with the inline plan co-gen and one-time light/full lane fork, the auto-rework loop with its per-cycle choreography, the PR Boundary Procedure at the Steps 1–3 boundaries (draft PR opened at apply exit; review-pass/hydrate push + Meta sync), and the exhaustion stop. The two steps below (3.5–4) are fff-only.
+Follow `_pipeline.md` for pre-flight, context loading, resumability, Steps 1–3 (apply → review → hydrate), the PR Boundary Procedure, and the Auto-Rework Loop through its Stop procedure. Steps 3.5 and 4 are specific to `/fab-fff`.
 
 Steps 1–4 all branch on `dispatch:` key presence per `_preamble.md` § CLI-Adapter Dispatch — Steps 1–3 via `_pipeline.md` § Stage Dispatch Procedure, Step 4 via its own two-branch text below. The fff-only delta is that Step 4 dispatches the full `/git-pr` behavior with **self-managed stage transitions** — that skill manages its own `fab status` transitions, so its prompt does not carry the block-contract transition prohibition (the carve-out is owned by `_preamble.md` § Dispatch-Prompt Obligations).
 

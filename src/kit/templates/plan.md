@@ -68,6 +68,13 @@
   case the section is omitted entirely (not written as "None"). Do NOT add
   a placeholder section here — the section is review-generated, not
   template-scaffolded.
+
+  REVIEW-OWNED PARSER CONTRACT: ## Deferred Findings
+
+  See `_review.md` § Deferred Findings. This top-level section follows
+  `## Deletion Candidates`, or `## Notes` if there are no deletion candidates,
+  or goes at the end of the file when neither section exists. Use plain bullets
+  without checkboxes. Omit the section when empty and leave it unscaffolded.
 -->
 
 ## Requirements
