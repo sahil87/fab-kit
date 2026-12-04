@@ -51,7 +51,7 @@ See `_cli-fab-lifecycle.md` for workspace command exit semantics and `upgrade-re
 
 ### Exit-Code Convention (`fab-go` commands)
 
-`0` indicates success, `1` operational failure, and `2` invalid usage. Invalid flags, argument counts, commands, and mutually exclusive flag combinations are usage errors. A failed valid invocation, such as a missing change or failed gate check, is an operational error. See `_cli-fab-pane.md` § fab pane and `_cli-fab-docs.md` § fab docs-index for their domain-specific exits. Distinguish an exit-`2` usage error from a domain result using stderr.
+`0` indicates success, `1` operational failure, and `2` invalid usage. The argument parser returns `2` for invalid flags, argument counts, commands, and flag combinations it rejects. Command-level refusals, including some flag conflicts, return `1`. See § fab batch and `_cli-fab-pane.md` § restart for examples. See `_cli-fab-pane.md` § fab pane and `_cli-fab-docs.md` § fab docs-index for their domain-specific exits. Distinguish an exit-`2` usage error from a domain result using stderr.
 
 ### `<change>` Argument
 
@@ -79,7 +79,10 @@ Default output is YAML with `action`, `name`, `move`, `index`, and `pointer`. Ar
 
 ## fab status (extended subcommand details)
 
-Use `fab status <subcommand> --help` for positional forms. Invalid stage/state combinations write nothing and return `Cannot {event} stage '{stage}' — target state '{state}' is not allowed for this stage`.
+Use `fab status <subcommand> --help` for positional forms. Transition refusals leave the stage unchanged.
+
+- A disallowed source state returns `Cannot {event} stage '{stage}' — current state is '{state}', no valid transition`. See § stage_hooks for the failed post-hook case.
+- A forbidden target state returns `Cannot {event} stage '{stage}' — target state '{state}' is not allowed for this stage`.
 
 | Event | Transition and side effects |
 |-------|----------------------------|
@@ -173,7 +176,7 @@ penalty(c) = 0                       if c >= 80
 score = clamp(5.0 − Σ penalty(composite), 0, 5)
 ```
 
-There is no hard-fail short-circuit, coverage factor, or minimum decision count. A composite below `20` adds more than `2.0` in penalties and blocks the gate by itself. `expected_min` and hand-written grades do not affect the score.
+The gate compares the clamped score rounded to one decimal. A single row with composite `19.6` is Unresolved and still passes with a rounded score of `3.0`. With no parseable rows, the score is `0.0` and the gate fails. There is no hard-fail short-circuit or coverage factor. `expected_min` and hand-written grades do not affect the score.
 
 ### Template
 
@@ -259,8 +262,9 @@ The token is exactly `(none)` — not `none` (a legal 4-char change ID, so it wo
 
 Use `fab batch archive --quiet --yes` to archive all eligible changes non-interactively.
 
+- Running with both `--dry-run` and `--yes` exits `1` with `ERROR: --dry-run and --yes are mutually exclusive`.
 - An empty archivable set exits 0 before the prompt or TTY check.
-- With a nonempty set, archive-all prompts on a TTY with a default of No. If archive-all would prompt on non-TTY stdin, it refuses and asks callers to pass `--yes`. `--dry-run` lists the set without prompting. The `--dry-run` and `--yes` flags are mutually exclusive.
+- With a nonempty set, archive-all prompts on a TTY with a default of No. If archive-all would prompt on non-TTY stdin, it refuses and asks callers to pass `--yes`. `--dry-run` lists the set without prompting.
 - Explicitly named targets skip the prompt and TTY check. If none resolves to an active or archived change, the command exits 1.
 
 See `fab batch <sub> --help` for flags.

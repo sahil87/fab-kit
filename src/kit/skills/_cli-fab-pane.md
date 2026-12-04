@@ -108,7 +108,7 @@ Validates and kills the pane by ID without touching dispatch files. Success prin
 
 | Mode | Entry | Prompt and completion |
 |------|-------|-----------------------|
-| Headless | § start | Detached, tmux-independent gig `run`. Reads prompt on stdin and records exit, liveness, and the worker's result. |
+| Headless | § start | Detached, tmux-independent gig `run` with prompt transport defined in § start. Records exit, liveness, and the worker's result. |
 | Pane | § open → § ready → § deliver | Interactive gig `start`. Opens with no prompt, then sends a verified pointer. Completion is the worker's result file. |
 
 See § start for the pane refusal and launch mode rules. See `_dispatch.md` § CLI-Adapter Dispatch and § Dispatch-Prompt Obligations for caller sequencing and the worker contract, including native Agent-tool dispatch. Headless start and kill require a POSIX shell. On Windows they error with `fab dispatch requires a POSIX shell`.
@@ -119,7 +119,7 @@ Worktree-local state lives at `.fab-dispatch/{id}/`, with `id` the stable 4-char
 |------|----------|
 | `{stage}-prompt.md` | Prompt from stdin, persisted by `start` or `open`. Also the input to `restart`. |
 | `{stage}-continuation.md` | Sequencer convention, not required by fab. See `_dispatch.md` § Worker Continuation. |
-| `{stage}.yaml` | `spawn_cmd`, `started_at`, and a mode's identity. Headless uses `pid`, `pgid`, and optional `timeout`. Pane uses `pane`, `window`, optional `server` and `pane_pid`, and `delivered` when true. Mode is inferred from identity keys. The `window` value is `fab-{id}-{stage}`, carried by the split pane title or new window name. A record may also carry `cli`, `model`, `effort`, `kind`, and `run` (§ Worker run history). |
+| `{stage}.yaml` | `spawn_cmd`, `started_at`, and a mode's identity. Headless uses `pid`, `pgid`, and optional `timeout`. Pane uses `pane`, `window`, optional `server` and `pane_pid`, and `delivered` when true. Mode is inferred from identity keys. A fresh pane launch sets `window` to `fab-{id}-{stage}`, the split pane title or new window name. See § open for reuse. A record may also carry `cli`, `model`, `effort`, `kind`, and `run` (§ Worker run history). |
 | `{stage}.log`, `{stage}.exit` | Headless combined output and numeric exit code. Pane output stays in tmux scrollback. |
 | `{stage}-result.yaml` | Worker-written completion signal. Required for `done` in both modes. |
 
@@ -185,7 +185,7 @@ Success exits `0`. Gig errors, unreadable config, and unavailable dispatch exit 
 
 ### start — `fab dispatch start <change> <stage> [--timeout <secs>] [--headless]`
 
-Feeds the persisted stdin prompt to a headless worker in the project root. Gig's `run` and `start` forms are independent. Each launch resolves gig once using the stage's role, with the fallback in § fab dispatch resolve. It accepts no CLI/model/effort override.
+Launches a headless worker in the project root using the prompt supplied on stdin. Gig's `run` and `start` forms are independent. Each launch resolves gig once using the stage's role, with the fallback in § fab dispatch resolve. It accepts no CLI/model/effort override.
 
 `start` refuses `--pane` and `--server` with a pointer to `fab dispatch open`, then `ready` and `deliver`. The same refusal applies to a validated automatic pane landing, with `--headless` as the one-shot override. Validation comes first so stale `$TMUX` can still yield a lower rung. An automatic native landing refuses before state writes and tells the caller to re-run `fab dispatch resolve <stage> -o yaml` and inspect the absent `dispatch` key.
 
@@ -202,7 +202,7 @@ Automatic pane selection also checks that tmux can be reached. A failed reachabi
 
 For `start`, fresh `open`, and `restart`, an existing running stage refuses before the prompt and state are replaced, with guidance to run `fab dispatch kill` first. The prior record's own mode determines whether it is running (see § status). A replacement clears the prior exit, result, and log files. Dispatch files track only the latest attempt; history keeps earlier ones (§ Worker run history).
 
-Headless launch survives the sequencer exiting. Gig's prompt mode controls receipt: `stdin` reads the prompt file, `argument` appends it as one argv token, and `flag:<name>` appends the flag and one token. These two argv forms trim trailing newlines through command substitution. A positive launch timeout uses `timeout -s HUP`. Expiry gives worker exit `124`. `--timeout 0` and an omitted timeout leave the worker unbounded.
+Headless launch survives the sequencer exiting. The wrapper reads the saved prompt file on stdin. Gig's prompt mode determines what the CLI receives. The `stdin` mode passes through stdin, `argument` appends the prompt as one argv token, and `flag:<name>` appends the flag and one prompt token. These two argv forms trim trailing newlines through command substitution. A positive launch timeout uses `timeout -s HUP`. Expiry gives worker exit `124`. `--timeout 0` and an omitted timeout leave the worker unbounded.
 
 Headless stdout is `dispatched <id>/<stage> (pid N, pgid N)`. Automatic launch adds `, mode: <rung> (preferred)` or `, mode: <rung> (descended: <reasons>)` inside the parentheses. A descent also prints `dispatch selection: <mode message>` on stderr. Reasons appear in ladder order, separated by `; `:
 
@@ -219,11 +219,11 @@ For interactive tab spawns that retain a shell after the CLI exits, place `; exe
 
 Both forms save stdin as the target stage's prompt and leave delivery to § deliver. Fresh open requires a reachable tmux socket and the resolved CLI's `start` command. Missing prerequisites fail before launch and persistence. The worktree root is the worker's cwd.
 
-With `$TMUX_PANE` set and no explicit socket, fresh workers open as splits in the caller's window, in the worker column governed by `dispatch.column_width`. A planned split under `dispatch.min_cols` or `dispatch.min_rows` (defaults `50`, `18`) opens a detached, manually-sized window (200×50) with a warning. A failed geometry probe keeps the split. Titles label panes for display. Sibling placement and targeting rely on pane identity. With no caller pane or an explicit socket, open uses a new window. The pane ID is stable across placement shapes. Removing a split worker leaves its siblings and the caller's window in place.
+With `$TMUX_PANE` set and no explicit socket, fresh workers open as splits in the caller's window, in the worker column governed by `dispatch.column_width`. When a live sibling worker is already in that window, the new split stacks below it in the same column. A planned split under `dispatch.min_cols` or `dispatch.min_rows` (defaults `50`, `18`) opens a detached, manually-sized window (200×50) with a warning. A failed geometry probe keeps the split. Titles label panes for display. Sibling placement and targeting rely on pane identity. With no caller pane or an explicit socket, open uses a new window. The pane ID is stable across placement shapes. Removing a split worker leaves its siblings and the caller's window in place.
 
 Fresh output is `opened <id>/<stage> (pane %N, split, title fab-<id>-<stage>)` or `opened <id>/<stage> (pane %N, window fab-<id>-<stage>)`. See § restart for pane identity checks.
 
-`--reuse-pane <from-stage>` reads stdin before checking dispatch state. It records the existing pane's `pane`, `window`, `server`, and `pane_pid`, with delivery unset. It skips gig and launches nothing. The completed source must be another stage of the same change with a readable PID matching the source record and a live pane process. Missing, headless, or unfinished sources, unknown or identical stages, a running target, and another running stage occupying the same pane/socket are refused before changes, with guidance to use a fresh `open`. Pairing reuse with `--server` exits `2` since the socket comes from the source.
+`--reuse-pane <from-stage>` reads stdin before checking dispatch state. It copies `pane`, `window`, `server`, and `pane_pid` from the source record with delivery unset. The reused record keeps the source stage's window label. It skips gig and launches nothing. The completed source must be another stage of the same change with a readable PID matching the source record and a live pane process. Missing, headless, or unfinished sources, unknown or identical stages, a running target, and another running stage occupying the same pane/socket are refused before changes, with guidance to use a fresh `open`. Pairing reuse with `--server` exits `2` since the socket comes from the source.
 
 On a publish failure the prior target files are restored. To recover an interrupted publish, retry `--reuse-pane` for that target so it restores the prior attempt before checking dispatch state. Success prints `opened <id>/<stage> (pane %N, reusing <id>/<from-stage>)`. For cleanup of shared panes, see § kill, § reap, and `_dispatch.md` § CLI-Adapter Dispatch step 3. See § Worker run history for how `open` closes the previous attempt before replacing its record.
 
@@ -251,9 +251,9 @@ Relaunches using the current environment and § start's launch and overwrite rul
 
 `--pane` and `--headless` together are a usage error (exit `2`). `--pane` with a supplied `--timeout`, including zero, is also refused (exit `1`). `--headless` and `--timeout` compose. Socket selection is ignored if a higher-priority flag selects headless.
 
-Headless restart delivers through stdin and reports `dispatched …`. Pane restart opens only, leaves `delivered` unset, and reports `opened …`. Stderr adds `note: the pane holds no prompt yet` with the ready, clear-wall, and deliver sequence. An automatic restart can descend to headless or stop for native re-resolution.
+Headless restart uses the prompt transport in § start and reports `dispatched …`. Pane restart opens only, leaves `delivered` unset, and reports `opened …`. Stderr adds `note: the pane holds no prompt yet` with the ready, clear-wall, and deliver sequence. An automatic restart can descend to headless or stop for native re-resolution.
 
-**Pane identity across tmux restarts.** Tmux can reuse pane IDs after a server restart. Fresh open records the shell PID as `pane_pid`. A failed PID read warns and leaves it absent. Record-keyed operations require an existing pane. If a saved PID and a readable current PID differ, the worker is gone. With either PID unavailable, the check falls back to pane existence. This applies to § status and § wait, launch refusal, § ready and § deliver, § logs, § kill, and § reap. Without a result, observation reports `orphaned` and a replacement launch can proceed. Input operations refuse, logs gives restart guidance without a capture target, and kill/reap leave the unrelated pane alone.
+**Pane identity across tmux restarts.** Tmux can reuse pane IDs after a server restart. Fresh open records the shell PID as `pane_pid`. A failed PID read warns and leaves it absent. Liveness checks require the pane to exist. An existing pane with a saved PID that differs from its readable current PID belongs to another process. With either PID unavailable, the check falls back to pane existence. The guard applies to § status, § wait, launch refusal, § ready, § deliver, § kill, and § reap. Without a result, observation reports a missing worker as `orphaned` and a replacement launch can proceed. Input operations refuse and kill/reap leave an unrelated pane alone. For an existing pane with a PID mismatch, § logs gives restart guidance without a capture target.
 
 ### status — `fab dispatch status <change> <stage> [--json]`
 
@@ -287,7 +287,7 @@ Reports the same state, text or JSON shape, and record errors as § status. Alre
 
 Prints the headless log. `--tail 0` prints the whole file. Missing log errors with `no dispatch log for <change>/<stage>`.
 
-For a pane record, logs returns an error with the pane's scrollback command, `fab pane capture <pane>` or `fab pane capture -L <server> <pane>` on its named socket. A gone worker instead gets the guard and recovery in § restart.
+For a pane record, logs exits `1` with the scrollback command `fab pane capture <pane>` or `fab pane capture -L <server> <pane>` on its named socket. This hint still appears if the pane or socket is absent. See § restart for the exception when the pane ID has been recycled.
 
 ### kill — `fab dispatch kill <change> <stage>`
 

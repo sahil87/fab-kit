@@ -48,7 +48,7 @@ rk tab new [--session =<session>] --cwd <dir> --name <name> --ready --json -- <c
 
 - Pass literal argv tokens after `--`. Pass a supported interactive initial prompt as one trailing token. For skill prompts, embed one leading invocation. A second command joined with `&&` becomes text in the first invocation's arguments. Execute a prerequisite separately or send a second prompt after the first completes.
 - Read `result.session`, `session_rung`, `window_id`, `pane_id`, and `ready` in the JSON receipt. An exact session selector is `--session =S`. For a non-ready verdict, inspect the pane before submitting.
-- `rk tab new` supplies the interactive shell fallback after the agent exits. Keep it for interactive tabs and let dispatch workers close so liveness remains meaningful. See `_cli-fab-pane.md` § Interactive-shell launch for fab's launch contract.
+- `rk tab new` supplies the interactive shell fallback after the agent exits. See `_cli-fab-pane.md` § Interactive-shell launch for fab launches.
 - Spawn-time prompting has no receipt from the agent. Use `open`, `ready`, and `deliver` when receipt matters. For stage-worker sequencing, see `_dispatch.md` § CLI-Adapter Dispatch and `_cli-fab-pane.md` § fab dispatch.
 
 #### Skill Prompts
@@ -116,7 +116,7 @@ Prefer a worker result artifact at a named path. Its presence survives scrollbac
 
 ### kimi
 
-- Invocation definition: `gig clis show kimi`. The `-p` flag requires a prompt argument and ignores stdin. Pairing it with `--yolo` fails with `Cannot combine --prompt with --yolo`; keep `--auto` for the interactive form too.
+- Invocation definition: `gig clis show kimi`. The `-p` flag requires a prompt argument and ignores stdin. Pairing it with `--yolo` fails with `Cannot combine --prompt with --yolo`.
 - Model discovery: `gig models kimi`. The installed configuration and `kimi --help` determine the local aliases and default.
 - A fresh folder can park at `Trust this folder?`. Enter accepts this wall and the answer is remembered for that folder. Re-probe before delivery.
 - Wrapped echoes can interleave vertical box rules (`││`) in a capture. See `_cli-fab-pane.md` § fab pane → § deliver for verification.

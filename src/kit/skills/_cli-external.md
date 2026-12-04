@@ -39,7 +39,7 @@ The gated command prints a single JSON envelope with `tool`, `version`, `schema_
 
 ### Functional entry points
 
-`fab batch new` and `fab batch switch` require `wt` on launch and fail with an install hint when it is absent (`… install it via: brew install sahil87/tap/wt`). See `_cli-fab.md` § fab batch for launch ordering and list paths.
+The missing-`wt` diagnostic for batch launches includes `install it via: brew install sahil87/tap/wt`. See `_cli-fab.md` § fab batch for launch prerequisites and list paths.
 
 ## wt (Worktree Manager)
 

@@ -24,7 +24,9 @@ fab docs-index [<root-path>] [--check] [--json] [--rebuild]
 
 Use `fab config explain docs_index.roots` for schema and defaults. A positional root must match a configured path. An unconfigured path errors naming `docs_index.roots`. Pass the path positionally.
 
-`nav_note` is rendered verbatim after the generated note on a generic root. Put any navigation links there. `max_depth` is advisory. For row selection and default labels see `fab docs-index --help`. A missing HTML description warns with `has no <meta name="description"> — using <title> and placeholder`.
+`nav_note` is rendered verbatim after the generated note on a generic root. Put any navigation links there. `max_depth` is advisory. See `fab docs-index --help` for row selection.
+
+On a generic root, Markdown missing `description:` displays `—` with a `missing-description` advisory. The H1 supplies the label when present. HTML missing a description displays `—` and warns with `has no <meta name="description"> — using <title> and placeholder`. Other file types use their filename and `—` without a missing-description advisory.
 
 Primary `index_file` landings include these markers even when the hand-managed region is empty:
 
