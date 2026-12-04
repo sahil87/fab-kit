@@ -39,19 +39,140 @@ func runResolveCmd(t *testing.T, args ...string) (string, error) {
 func TestResolveOutputFlagsMutuallyExclusive(t *testing.T) {
 	resolveTestRepo(t)
 
-	_, err := runResolveCmd(t, "--status", "--folder", "ab12")
-	if err == nil {
-		t.Fatal("expected mutual-exclusion error for --status --folder")
+	modes := []string{"--id", "--folder", "--dir", "--status", "--pane", "--base-branch", "--default-branch"}
+	for i, first := range modes {
+		for _, second := range modes[i+1:] {
+			var out, errOut bytes.Buffer
+			code := run([]string{"resolve", first, second}, &out, &errOut)
+			if code != 2 || out.Len() != 0 || !strings.Contains(errOut.String(), "none of the others can be") {
+				t.Errorf("resolve %s %s: exit %d, stdout %q, stderr %q; want a flags-group usage error",
+					first, second, code, out.String(), errOut.String())
+			}
+		}
 	}
-	if !strings.Contains(err.Error(), "none of the others can be") {
-		t.Errorf("expected cobra flags-group error, got: %v", err)
+}
+
+func TestResolveBranchFlags(t *testing.T) {
+	repo := initGitRepo(t)
+	gitRun(t, repo, "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Initial commit")
+	gitRun(t, repo, "update-ref", "refs/remotes/origin/stack/parent", "HEAD")
+	gitRun(t, repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+	gitRun(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop")
+	statusRelPath := filepath.Join("fab", "changes", resolveTestFolder, ".status.yaml")
+	mustWrite(t, filepath.Join(repo, statusRelPath), "base_branch: stack/parent\n")
+	if err := os.Symlink(statusRelPath, filepath.Join(repo, ".fab-status.yaml")); err != nil {
+		t.Fatal(err)
 	}
 
-	// --id is part of the group too (it was previously a dead flag outside
-	// the chain — `--id --pane` silently printed the pane).
-	_, err = runResolveCmd(t, "--id", "--pane", "ab12")
-	if err == nil {
-		t.Fatal("expected mutual-exclusion error for --id --pane")
+	// The base branch belongs to the outer Fab project. The nested Git
+	// worktree has no remote refs and supplies the default-branch fallback.
+	nested := filepath.Join(repo, "nested")
+	if err := os.Mkdir(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, nested, "init")
+	stubResolveGH(t, "exit 1")
+	chdirTestEnv(t, nested, nil)
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--base-branch", "ab12"}, "stack/parent\n"},
+		{[]string{"--base-branch"}, "stack/parent\n"},
+		{[]string{"--default-branch"}, "master\n"},
+	} {
+		out, err := runResolveCmd(t, tc.args...)
+		if err != nil || out != tc.want {
+			t.Errorf("resolve %v: output %q, error %v; want %q", tc.args, out, err, tc.want)
+		}
+	}
+}
+
+func TestResolveBaseBranchReportsWriteFailure(t *testing.T) {
+	resolveTestRepoWith(t, resolveTestFolder)
+	stubResolveGH(t, "echo main")
+
+	var errOut bytes.Buffer
+	code := run([]string{"resolve", "--base-branch", "ab12"}, errWriter{}, &errOut)
+	if code != 1 || !strings.Contains(errOut.String(), "write failed") {
+		t.Errorf("resolve --base-branch with failing stdout: exit %d, stderr %q; want a write error",
+			code, errOut.String())
+	}
+}
+
+func TestResolveDefaultBranchIgnoresAncestorFabDirectory(t *testing.T) {
+	for _, projectName := range []string{"project", "project "} {
+		t.Run(projectName, func(t *testing.T) {
+			workspace := t.TempDir()
+			mustMkdir(t, filepath.Join(workspace, "fab"))
+			project := filepath.Join(workspace, projectName)
+			mustMkdir(t, project)
+			gitRun(t, project, "init")
+			gitRun(t, project, "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Initial commit")
+			gitRun(t, project, "update-ref", "refs/remotes/origin/release", "HEAD")
+			gitRun(t, project, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release")
+			stubResolveGH(t, "exit 1")
+			chdirTestEnv(t, project, nil)
+
+			out, err := runResolveCmd(t, "--default-branch")
+			if err != nil || out != "release\n" {
+				t.Errorf("resolve --default-branch: output %q, error %v; want release", out, err)
+			}
+		})
+	}
+}
+
+func TestResolveDefaultBranchWithoutFabProject(t *testing.T) {
+	repo := initGitRepo(t)
+	nested := filepath.Join(repo, "nested")
+	if err := os.Mkdir(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stubResolveGH(t, "[ -d ../.git ] || exit 1\necho trunk")
+	chdirTestEnv(t, nested, nil)
+
+	out, err := runResolveCmd(t, "--default-branch")
+	if err != nil || out != "trunk\n" {
+		t.Errorf("resolve --default-branch: output %q, error %v; want trunk", out, err)
+	}
+}
+
+func TestResolveDefaultBranchRequiresWorktree(t *testing.T) {
+	stubResolveGH(t, "exit 1")
+	chdirTestEnv(t, t.TempDir(), nil)
+
+	var out, errOut bytes.Buffer
+	code := run([]string{"resolve", "--default-branch"}, &out, &errOut)
+	if code != 1 || out.Len() != 0 || !strings.Contains(errOut.String(), "Git worktree") {
+		t.Errorf("resolve --default-branch: exit %d, stdout %q, stderr %q; want a worktree error",
+			code, out.String(), errOut.String())
+	}
+}
+
+func stubResolveGH(t *testing.T, script string) {
+	t.Helper()
+	binDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(binDir, "gh"), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestResolveDefaultBranchInvalidUsage(t *testing.T) {
+	for _, tc := range []struct {
+		arg     string
+		wantErr string
+	}{
+		{"ab12", "--default-branch takes no <change> argument"},
+		{"--or-none", "none of the others can be"},
+	} {
+		var out, errOut bytes.Buffer
+		code := run([]string{"resolve", "--default-branch", tc.arg}, &out, &errOut)
+		if code != 2 || out.Len() != 0 || !strings.Contains(errOut.String(), tc.wantErr) {
+			t.Errorf("resolve --default-branch %s: exit %d, stdout %q, stderr %q; want usage error %q",
+				tc.arg, code, out.String(), errOut.String(), tc.wantErr)
+		}
 	}
 }
 
@@ -231,7 +352,7 @@ func TestResolveOrNoneInfrastructureErrorStillErrors(t *testing.T) {
 func TestResolveOrNoneOutputModeComposition(t *testing.T) {
 	resolveTestRepo(t)
 
-	for _, mode := range []string{"--folder", "--id"} {
+	for _, mode := range []string{"--folder", "--id", "--base-branch"} {
 		out, err := runResolveCmd(t, mode, "--or-none", "zzzz")
 		if err != nil {
 			t.Fatalf("%s --or-none failed: %v", mode, err)
@@ -261,23 +382,26 @@ func TestResolveWithoutOrNoneUnchanged(t *testing.T) {
 		t.Errorf("bare resolve error = %v, want a No-active-change error", err)
 	}
 
-	_, err = runResolveCmd(t, "zzzz")
-	if err == nil || !strings.Contains(err.Error(), "No change matches") {
-		t.Errorf("override resolve error = %v, want a No-change-matches error", err)
+	for _, args := range [][]string{{"zzzz"}, {"--base-branch", "zzzz"}} {
+		_, err = runResolveCmd(t, args...)
+		if err == nil || !strings.Contains(err.Error(), "No change matches") {
+			t.Errorf("resolve %v error = %v, want a No-change-matches error", args, err)
+		}
 	}
 }
 
-// TestChangeResolveHasNoOrNoneFlag: the thin wrapper stays flag-free — the
-// query flags (incl. --or-none) live on top-level fab resolve only (dow0 R4).
-func TestChangeResolveHasNoOrNoneFlag(t *testing.T) {
+// The query flags live on top-level fab resolve only.
+func TestChangeResolveHasNoQueryFlags(t *testing.T) {
 	resolveTestRepo(t)
 
-	cmd := changeResolveCmd()
-	cmd.SetOut(&bytes.Buffer{})
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--or-none", "ab12"})
-	err := cmd.Execute()
-	if err == nil || !strings.Contains(err.Error(), "unknown flag") {
-		t.Errorf("expected unknown-flag error, got: %v", err)
+	for _, flag := range []string{"--or-none", "--base-branch", "--default-branch"} {
+		cmd := changeResolveCmd()
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetArgs([]string{flag})
+		err := cmd.Execute()
+		if err == nil || !strings.Contains(err.Error(), "unknown flag") {
+			t.Errorf("expected unknown-flag error for %s, got: %v", flag, err)
+		}
 	}
 }

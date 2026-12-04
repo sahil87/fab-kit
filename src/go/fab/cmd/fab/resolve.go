@@ -4,8 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 
+	"github.com/sahil87/fab-kit/src/go/fab/internal/impact"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/resolve"
+	sf "github.com/sahil87/fab-kit/src/go/fab/internal/statusfile"
 	"github.com/spf13/cobra"
 )
 
@@ -13,15 +17,15 @@ import (
 // "(none)" — not "none" (a legal 4-char change ID, so it would collide with
 // --id output) and not empty (illegible in transcripts, and hazardous in
 // command substitution: `cd $(fab resolve --dir ...)` with empty output cds
-// to $HOME). It replaces the mode-specific output for every output mode.
+// to $HOME). It replaces the output of any change-resolving mode.
 const noneToken = "(none)"
 
 func resolveCmd() *cobra.Command {
 	var outputMode string
 
 	cmd := &cobra.Command{
-		Use:   "resolve [change]",
-		Short: "Resolve a change reference to a canonical output",
+		Use:   "resolve [<change>]",
+		Short: "Resolve a change reference or query a branch name",
 		Example: `  # 4-char ID of the active change (default output)
   fab resolve
 
@@ -34,10 +38,24 @@ func resolveCmd() *cobra.Command {
   # tmux pane ID, targeting a specific tmux socket
   fab resolve --pane -L work b91h
 
+  # Base branch of a change, as a plain branch name
+  fab resolve --base-branch b91h
+
+  # Default branch of the current Git worktree
+  fab resolve --default-branch
+
   # probe form: absence is data — prints "(none)", exit 0
   fab resolve --folder --or-none`,
-		Args: cobra.MaximumNArgs(1),
+		Args: func(cmd *cobra.Command, args []string) error {
+			if mustBool(cmd, "default-branch") && len(args) > 0 {
+				return fmt.Errorf("--default-branch takes no <change> argument")
+			}
+			return cobra.MaximumNArgs(1)(cmd, args)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if mustBool(cmd, "default-branch") {
+				return resolveDefaultBranchOutput(cmd)
+			}
 			changeArg := ""
 			if len(args) > 0 {
 				changeArg = args[0]
@@ -47,21 +65,17 @@ func resolveCmd() *cobra.Command {
 		},
 	}
 
-	// Register the --id, --folder, --dir, --status, --pane flags matching the
-	// bash interface. The five booleans encode a single output enum, so they
-	// are mutually exclusive — conflicting flags fail loudly instead of being
-	// silently resolved by a priority chain.
 	cmd.Flags().Bool("id", false, "Output 4-char change ID (default)")
 	cmd.Flags().Bool("folder", false, "Output full folder name")
 	cmd.Flags().Bool("dir", false, "Output directory path")
 	cmd.Flags().Bool("status", false, "Output .status.yaml path")
 	cmd.Flags().Bool("pane", false, "Output tmux pane ID")
+	cmd.Flags().Bool("base-branch", false, "Output the change's base branch name")
+	cmd.Flags().Bool("default-branch", false, "Output the current Git worktree's default branch name (takes no change argument)")
 	cmd.Flags().StringP("server", "L", "", "Target tmux socket label for --pane (passed as 'tmux -L <name>'). Defaults to $TMUX / tmux default socket.")
-	// --or-none is NOT part of the output-mode group — it composes with every
-	// output mode (absence-as-data opt-in; the flagless default stays
-	// absence-as-error for callers that want the hard stop).
 	cmd.Flags().Bool("or-none", false, "Print \"(none)\" and exit 0 when no change resolves (not-found always; ambiguous only without <change>); real errors still fail")
-	cmd.MarkFlagsMutuallyExclusive("id", "folder", "dir", "status", "pane")
+	cmd.MarkFlagsMutuallyExclusive("id", "folder", "dir", "status", "pane", "base-branch", "default-branch")
+	cmd.MarkFlagsMutuallyExclusive("default-branch", "or-none")
 
 	cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
 		switch {
@@ -75,6 +89,8 @@ func resolveCmd() *cobra.Command {
 			outputMode = "status"
 		case mustBool(cmd, "pane"):
 			outputMode = "pane"
+		case mustBool(cmd, "base-branch"):
+			outputMode = "base-branch"
 		default:
 			outputMode = "id"
 		}
@@ -131,8 +147,25 @@ func runResolve(cmd *cobra.Command, changeArg, outputMode, server string, orNone
 		fmt.Fprintf(w, "fab/changes/%s/.status.yaml\n", folder)
 	case "pane":
 		return resolvePaneOutput(cmd, folder, server)
+	case "base-branch":
+		statusPath := filepath.Join(fabRoot, "changes", folder, ".status.yaml")
+		status, err := sf.Load(statusPath)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(w, impact.ResolveBaseBranch(filepath.Dir(fabRoot), status.BaseBranch))
+		return err
 	}
 	return nil
+}
+
+func resolveDefaultBranchOutput(cmd *cobra.Command) error {
+	out, err := exec.Command("git", "rev-parse", "--is-inside-work-tree").Output()
+	if err != nil || string(out) != "true\n" {
+		return fmt.Errorf("--default-branch requires running inside a Git worktree")
+	}
+	_, err = fmt.Fprintln(cmd.OutOrStdout(), impact.ResolveDefaultBranch(""))
+	return err
 }
 
 // resolvePaneOutput resolves the tmux pane ID for a change's worktree. With

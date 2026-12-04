@@ -39,11 +39,11 @@ One line per capability, keyed to its command:
   take `--json`. `refresh` recomputes artifact-derived fields (pull-based, no hooks).
 - **Confidence** — `fab score [--check-gate] [--stage intake] <change>` computes the SRAD
   gate score from `intake.md`.
-- **Resolution** — `fab resolve [--id|--folder|--dir|--status|--pane] [--or-none] [<change>]`
-  converts a change reference to canonical output (`--or-none`: no change resolves → prints
-  `(none)`, exit 0 — the probe form; real errors still fail); `fab dispatch resolve <stage> -o yaml`
-  asks `gig` for the stage's agent and prints its answer plus fab's dispatch rung (the structured
-  query pipeline skills run before every dispatch).
+- **Resolution** — `fab resolve [--id|--folder|--dir|--status|--pane|--base-branch] [--or-none] [<change>]`
+  converts a change reference to canonical output. With `--or-none`, a missing change or ambiguous
+  bare lookup yields `(none)` and exit 0. Other errors stay non-zero. Use `fab resolve --default-branch`
+  for the current Git worktree's default branch. Before dispatch, use
+  `fab dispatch resolve <stage> -o yaml` for gig's agent selection and fab's dispatch rung.
 - **Dispatch** — `fab dispatch {resolve,start,open,ready,deliver,restart,status,wait,logs,kill,reap,clean}`
   runs a stage as a worker (the cross-harness CLI adapter), in two modes with two entries:
   `start` launches a detached, tmux-independent one, while a watchable tmux-pane worker is

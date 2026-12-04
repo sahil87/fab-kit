@@ -22,7 +22,7 @@ Create or check out a git branch named `{change-name}` for the active or specifi
 ## Arguments
 
 - **`<change-name>`** *(optional)* — target a specific change. If omitted, uses the active change resolved via `.fab-status.yaml`. Supports full folder names, partial slug matches, or any substring (resolved via `fab change resolve`).
-- **`--base <branch>`** *(optional)* — the base branch to record (a plain branch name, e.g. `main` or a stacked parent). When absent, the recorded base is the resolved default branch (the chain in Step 4's Record the base sub-step).
+- **`--base <branch>`** *(optional)* — the base branch to record (a plain branch name, e.g. `main` or a stacked parent). When absent, use the repository default per Step 4's Record the base sub-step.
 
 ---
 
@@ -117,16 +117,11 @@ git rev-parse --verify "origin/{branch_name}" >/dev/null 2>&1
 - **create / rename / `--track`** (any `git checkout -b`, `git branch -m`, or `git checkout --track` action below): always write.
 - **already-active / checked-out** (the two no-git-op cases below): write only when absent — probe with `fab status get-base-branch` first so a re-run never clobbers an operator- or `--base`-set value (idempotent).
 
-Resolve the base — `--base <branch>` when given, else the default-branch chain:
+Keep an explicit `--base <branch>` verbatim so it can name an unpushed dependency branch. Otherwise resolve the repository default per `_cli-fab.md` § fab resolve.
 
 ```bash
 base_branch="{--base argument if given}"
-if [ -z "$base_branch" ]; then   # resolve the default branch (a --base value is kept verbatim — it may name an unpushed dependency branch)
-  base_branch=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
-  # origin/HEAD can dangle (default-branch rename, stale fetch) — accept its target only when the ref resolves
-  { [ -n "$base_branch" ] && git rev-parse --verify -q "refs/remotes/origin/$base_branch" >/dev/null; } || base_branch=$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null)
-  [ -n "$base_branch" ] || base_branch=$(git rev-parse --verify -q refs/remotes/origin/main >/dev/null && echo main || echo master)
-fi
+[ -n "$base_branch" ] || base_branch=$(fab resolve --default-branch)
 ```
 
 Then write (always-write cases):

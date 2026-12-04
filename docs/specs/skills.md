@@ -125,7 +125,7 @@ Driver (fab-ff / fab-fff) reads _pipeline.md with {driver}/{terminal} bound
 Review worker reads _review.md at entry, runs the whole review inline
 ├─ Mode: full (default) / diff-only (holistic diff only)
 ├─ Preconditions [full]: plan.md tasks all [x], acceptance present
-├─ Context: full diff (git diff <base>...HEAD), full repo access; full mode also plan.md + touched sources + memory
+├─ Context: fab resolve --base-branch <change> → merge-base → full diff; full repo access and, in full mode, plan.md + touched sources + memory
 ├─ Plan conformance [full]: acceptance items → run affected tests → spot-check requirements → memory drift → code quality → parsimony pass → deletion-candidate prompt
 ├─ Holistic-diff focus [both]: contract violations, pattern inconsistencies, missing cross-references, regressions, structural issues
 └─ Verdict: one three-tier list (must/should/nice); any must-fix → fail, else pass
@@ -412,10 +412,11 @@ User invokes /fab-new <description>
 ├─ Micro-Change Backstop (Step -1): all three micro criteria hold → inline confirm; decline → STOP (nothing created)
 ├─ Create-Intake Procedure Steps 0–9 (interactive — see `_intake.md`)
 ├─ Bash: fab change switch "{name}"
-└─ Create Git Branch (same cases as git-branch): probe repo/branch/dirty/target-exists/rename-guard → checkout, checkout --track, checkout -b, or branch -m; dirty tree on create/rename → non-blocking note
+├─ Create Git Branch (same cases as git-branch): probe repo/branch/dirty/target-exists/rename-guard → checkout, checkout --track, checkout -b, or branch -m; dirty tree on create/rename → non-blocking note
+└─ Record the base from fab resolve --default-branch via fab status set-base-branch (no-op cases write-if-absent)
 ```
 
-**Tools**: Steps 0–9 per `_intake.md`; own tail: Read (`_intake` skill + helpers), Bash (`fab change switch`, `fab resolve`, `git`).
+**Tools**: Steps 0–9 per `_intake.md`; own tail: Read (`_intake` skill + helpers), Bash (`fab change switch`, `fab resolve`, `fab status get-base-branch` / `set-base-branch`, `git`).
 
 **Sub-agents**: None.
 
@@ -682,7 +683,7 @@ User invokes /fab-proceed
 **Context**: config, constitution; the branch diff (`git diff {base}...HEAD`) and PR body — read once in the one main-session generation pass.
 
 **Behavior**:
-1. **Step 0 — Guards & diff base**: reuse `/git-pr`'s guard idioms — STOP on detached HEAD / default branch / MERGED PR (scenario A) / branch-already-maps-to-a-change (point at `/fab-continue`) / empty diff. `OPEN` and `none` PR states proceed. Resolve `base_branch` from the PR's `baseRefName` when a PR exists (else the default branch; fail open to the default when the ref vanished), `base=$(git merge-base HEAD origin/{base_branch})`, and capture the diff.
+1. **Step 0 — Guards & diff base**. Get the repository default using `fab resolve --default-branch`. Reuse `/git-pr`'s guards for detached HEAD, the default branch, a MERGED PR, or a branch that already maps to a change. `OPEN` and `none` PR states proceed. Use the open PR's `baseRefName` when its ref resolves, otherwise use the repository default. Compute the merge-base, capture the diff, and STOP if it is empty.
 2. **Steps 1+2 — one main-session generation pass** (same agent, not dispatched): `fab change new --slug {slug}` + activate (branch exists — `/fab-new` Step 11 row 1/2) + record the Step 0 base via `fab status set-base-branch {name} {base_branch}`; reconstruct `intake.md` via the **Intake-from-Diff Procedure** (`_generation.md`); **human-confirmation checkpoint** (confirm/correct the reconstructed intent — the late deliberation the bypass skipped) → `fab status advance/finish {name} intake`; write a deliberately MINIMAL `plan.md` via the **Plan-from-Diff Procedure**.
 3. **Step 2 (state)**: `fab status skip {name} apply` (cascades downstream → skipped) then `fab status reset {name} review fab-adopt` (skipped → active, downstream → pending) — yields `apply=skipped, review=active`, **no Go change**; record the fact via `fab status set-summary`.
 4. **Step 3 — Review** (dispatched, `mode: diff-only` — the `_review.md` parameter): the sequencer owns the verdict (pass incl. zero-findings best-effort → `finish review`; fail → auto-rework per `_pipeline.md` budget when autonomous, hand findings back when interactive).
@@ -710,7 +711,7 @@ User invokes /fab-adopt [<slug>]
 └─ Land at ship done → summary + Next: /git-pr-review
 ```
 
-**Tools**: Bash (`git`, `gh pr view`, `fab change new`, `fab status`, `fab score`), Read (diff, PR body, templates), Write (`intake.md`, `plan.md`), Agent (review + hydrate, `/git-pr`).
+**Tools**: Bash (`git`, `gh pr view`, `fab resolve`, `fab change new`, `fab status`, `fab score`), Read (diff, PR body, templates), Write (`intake.md`, `plan.md`), Agent (review + hydrate, `/git-pr`).
 
 **Sub-agents**: `/fab-continue` Review (`mode: diff-only`), `/fab-continue` Hydrate, `/git-pr {name}` (ship).
 
@@ -968,7 +969,7 @@ User invokes /fab-switch [change-name] [--none]
    - **On `main`/`master`** → auto-create branch
    - **On other branch, no upstream** → rename guard: rename the current branch (`git branch -m`) only when it resolves to no other change (`fab change resolve <current-branch>` fails); if it belongs to another change, create a new branch instead (`git checkout -b`, leaving the other change's branch intact — caveat: the new branch inherits its HEAD)
    - **On other branch, has upstream** → create new branch (leaving current intact)
-   - **Record the base** (after the action; skipped for the standalone fallback): `--base <branch>` when given, else the default-branch chain (`origin/HEAD` → `gh repo view` → main/master probe) → `fab status set-base-branch "{name}" "$base_branch"`. Create/rename/`--track` always write; the already-active/checked-out no-op cases write only when `fab status get-base-branch` prints empty
+   - **Record the base** after the action on a Fab change. Write the explicit `--base <branch>` value or the result of `fab resolve --default-branch` via `fab status set-base-branch`. Create/rename/`--track` always write. The already-active/checked-out cases write only when `fab status get-base-branch` prints empty
 5. Report result
 
 **Key properties**:
@@ -984,11 +985,11 @@ User invokes /git-branch [change-name] [--base <branch>]
 ├─ Bash: git rev-parse --is-inside-work-tree; fab change resolve "<name>" → [multi-match] STOP with candidates / [no match, explicit arg] standalone fallback
 ├─ Probes (current branch, dirty count, local + origin existence) → [on target] no-op / [local] checkout / [origin-only] checkout --track / [on main] checkout -b
 ├─ [other branch, no upstream] rename guard: resolve current branch → branch -m (same/no change) or checkout -b (different change)
-├─ Record the base (skipped on standalone fallback): --base or default-branch chain → fab status set-base-branch (no-op cases write-if-absent)
+├─ Record the base for a Fab change: --base or fab resolve --default-branch → fab status set-base-branch (no-op cases write-if-absent)
 └─ Report; create/rename with dirty tree → carried-over note
 ```
 
-**Tools**: Bash — `fab change resolve` (resolution + rename guard; strict exit-code form kept deliberately), `fab status set-base-branch` / `get-base-branch`; all git operations.
+**Tools**: Bash — `fab change resolve` (resolution and rename guard), `fab resolve --default-branch`, `fab status set-base-branch` / `get-base-branch`, and git.
 
 **Sub-agents**: None.
 
@@ -1407,15 +1408,15 @@ User invokes /code-dedupe [scope]
 
 **Behavior**:
 1. Resolve PR type (argument → `.status.yaml` → `intake.md` → diff → `chore`)
-2. Check for uncommitted changes, unpushed commits, existing PR
+2. Check for uncommitted changes, unpushed commits, and an existing PR. Query the repository default with `fab resolve --default-branch` for the guard. Use `fab resolve --base-branch <change>` to select the PR target for a Fab change. A standalone ship uses the repository default.
 3. Stage and commit any uncommitted changes (message matches repo style)
-4. Fetch and rebase onto `origin/<base_branch>` (skip with a warning when the ref is missing; an unclear conflict aborts and STOPs the ship stage), then push to remote (sets upstream if none; `--force-with-lease` after a rebase)
-5. Create a draft PR via `gh pr create --base <base_branch>` — targeting the change's recorded `base_branch` when set and its `origin/` ref resolves, else the default branch — with title derived from intake and body including Summary, Changes, pipeline stats, and stage progress
+4. Fetch and rebase onto `refs/remotes/origin/<base_branch>` (skip with a warning when the ref is missing; an unclear conflict aborts and STOPs the ship stage), then push to remote (sets upstream if none; `--force-with-lease` after a rebase)
+5. Create a draft PR via `gh pr create --base <base_branch>` using the selected PR target, with title derived from intake and body including Summary, Changes, pipeline stats, and stage progress
 6. Record PR URL in `.status.yaml`, mark ship stage done
 
 **Key properties**:
 - Requires `gh` CLI authenticated (`gh auth login`)
-- Stops immediately on `main`/`master` branch — run `/git-branch` first
+- Stops immediately on the repository default or literal `main`/`master`. Switch branches with `/git-branch` before shipping.
 - Branch-matches-change guard: when a change is resolved, the current branch must equal its folder name (or contain it as a substring) — a mismatch STOPs before any status mutation, commit, or push; no autonomous checkout
 - Idempotent — skips steps already done (no PR created if one exists; `fab pr-sync` no-ops on a current Meta block)
 - Marks the `ship` stage done — the terminal automatic stage; `review-pr` is entered only manually
@@ -1429,16 +1430,16 @@ User invokes /code-dedupe [scope]
 /git-pr [<change>] [<type>]
 ├─ Resolve: Bash: fab change resolve → {has_fab}, {name} (explicit-arg failure STOPs); branch-matches-change guard → STOP on mismatch/detached
 ├─ Bash: fab status start {name} ship git-pr (if {has_fab}); PR type: status.yaml → intake keywords → git diff fallback
-├─ Gather: branch/status/log, gh pr view → {pr_state}, default branch, fab status get-issues
+├─ Gather: branch/status/log, gh pr view → {pr_state}; fab resolve --default-branch; with a change, fab resolve --base-branch and fab status get-issues
 ├─ Guards: detached HEAD / on default branch / {pr_state} MERGED → STOP
 ├─ 3a Commit: expected-area guard for untracked files → git add -u + in-area untracked → commit
 ├─ 3a-bis (if {has_fab} + committed): Bash: fab docs-index docs/memory → commit docs/memory drift (no --amend)
-├─ 3a-ter Rebase: capture upstream OID → git fetch origin → STOP if origin/<branch> moved → git rebase origin/$base_branch (missing ref → warn + skip; unclear conflict → abort + STOP); 3b Push (--force-with-lease=<branch>:<pre-fetch OID> after a rebase); 3c Create PR (no OPEN PR): Read intake → Bash: fab pr-meta → ## Meta block → gh pr create --draft --base <base_branch> (--fill fallback; base = recorded base_branch, else default branch)
+├─ 3a-ter Rebase: capture upstream OID → git fetch origin → STOP if origin/<branch> moved → git rebase refs/remotes/origin/$base_branch (missing ref → warn + skip; unclear conflict → abort + STOP); 3b Push (--force-with-lease=<branch>:<pre-fetch OID> after a rebase); 3c Create PR (no OPEN PR): Read intake → Bash: fab pr-meta → ## Meta block → gh pr create --draft --base <base_branch> (--fill fallback)
 ├─ 3d Sync ## Meta on existing OPEN PR via fab pr-sync (marker-delimited splice — refreshes a stale block, adopts a pre-marker bare ## Meta in place; no-op when current)
 └─ 4a–4c: fab status add-pr + finish ship stage; commit + push .status.yaml/.history.jsonl
 ```
 
-**Tools**: Read (intake — PR title, Summary, Changes), Bash (git, gh, fab status; `fab pr-meta` renders the entire marker-wrapped `## Meta` block — self-contained; non-zero/empty → Meta omitted; `fab pr-sync` owns the refresh on existing PRs).
+**Tools**: Read (intake — PR title, Summary, Changes), Bash (git, gh, fab resolve, fab status, fab pr-meta, fab pr-sync). `fab pr-meta` renders the marker-wrapped `## Meta` block. On failure or empty output, omit the block. `fab pr-sync` refreshes it on existing PRs.
 
 **Sub-agents**: None.
 
