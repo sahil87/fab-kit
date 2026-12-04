@@ -74,35 +74,39 @@ The `fab pane open` cobra `Long` help, `src/kit/skills/_cli-fab-pane.md` § fab 
 
 ### Functional Completeness
 
-- [ ] A-001 R1: From `$TMUX_PANE=%A` with no `--server`, the spawn argv is `split-window -t %A -P -F #{pane_id} -c <dir> <cmd>` with no `-l`, direction flag, or title
-- [ ] A-002 R3: `OpenPlainPane`/`plainPaneArgs` take a target pane id; empty composes the unnamed `new-window`, non-empty the targeted split
-- [ ] A-003 R4: Help text, `_cli-fab-pane.md`, `_cli-agents.md` describe the split as targeting the invoking pane
+- [x] A-001 R1: From `$TMUX_PANE=%A` with no `--server`, the spawn argv is `split-window -t %A -P -F #{pane_id} -c <dir> <cmd>` with no `-l`, direction flag, or title
+- [x] A-002 R3: `OpenPlainPane`/`plainPaneArgs` take a target pane id; empty composes the unnamed `new-window`, non-empty the targeted split
+- [x] A-003 R4: Help text, `_cli-fab-pane.md`, `_cli-agents.md` describe the split as targeting the invoking pane
 
 ### Behavioral Correctness
 
-- [ ] A-004 R1: The real-tmux test proves the pane lands in the invoker's window when the session's current window differs
+- [x] A-004 R1: The real-tmux test proves the pane lands in the invoker's window when the session's current window differs
 
 ### Scenario Coverage
 
-- [ ] A-005 R2: `--server` (with `$TMUX_PANE` set) and empty `$TMUX_PANE` both still produce an untargeted unnamed `new-window`, covered by `TestPaneOpen_SpawnShapes`
-- [ ] A-006 R3: `TestPlainPaneArgs` pins both argv shapes
+- [x] A-005 R2: `--server` (with `$TMUX_PANE` set) and empty `$TMUX_PANE` both still produce an untargeted unnamed `new-window`, covered by `TestPaneOpen_SpawnShapes`
+- [x] A-006 R3: `TestPlainPaneArgs` pins both argv shapes
 
 ### Edge Cases & Error Handling
 
-- [ ] A-007 R1: The real-tmux test skips cleanly when tmux is unavailable and never touches the host tmux server (private socket, `$TMUX`/`$TMUX_PANE` scrubbed)
+- [x] A-007 R1: The real-tmux test skips cleanly when tmux is unavailable and never touches the host tmux server (private socket, `$TMUX`/`$TMUX_PANE` scrubbed)
 
 ### Code Quality
 
-- [ ] A-008 Pattern consistency: New code follows naming and structural patterns of surrounding code (argv composer + runPaneCreator split, test helper reuse)
-- [ ] A-009 No unnecessary duplication: Existing utilities (`runPaneCreator`, `tmuxSocketDir`) reused
-- [ ] A-010 Readability: The `OpenPlainPane` comment states the corrected tmux behavior without narrating the old one
-- [ ] A-011 CLI ⇒ docs + tests: `_cli-fab-pane.md` updated and Go tests updated alongside the `.go` changes
+- [x] A-008 Pattern consistency: New code follows naming and structural patterns of surrounding code (argv composer + runPaneCreator split, test helper reuse)
+- [x] A-009 No unnecessary duplication: Existing utilities (`runPaneCreator`, `tmuxSocketDir`) reused
+- [x] A-010 Readability: The `OpenPlainPane` comment states the corrected tmux behavior without narrating the old one
+- [x] A-011 CLI ⇒ docs + tests: `_cli-fab-pane.md` updated and Go tests updated alongside the `.go` changes
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None. The fix removes the old split selector, and both pane creation paths still have callers.
 
 ## Assumptions
 
