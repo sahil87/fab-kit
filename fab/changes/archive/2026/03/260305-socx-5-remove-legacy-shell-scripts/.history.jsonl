@@ -1,3 +1,0 @@
-{"ts":"2026-03-05T12:39:21+05:30","event":"stage-transition","stage":"intake","action":"enter","driver":"fab-new"}
-{"ts":"2026-03-05T12:39:21+05:30","event":"command","cmd":"fab-new","args":"Remove legacy shell scripts — remove shim layers, delete old bash scripts from lib/ and packages/wt/ after confidence period"}
-{"ts":"2026-03-05T12:39:53+05:30","event":"confidence","score":4.7,"delta":"+4.7","trigger":"calc-score"}

@@ -1,8 +1,0 @@
-{"ts":"2026-03-03T20:38:22+05:30","event":"command","cmd":"fab-new","args":"Evaluate fab-archive skill — offload scriptable steps to helper scripts for speed"}
-{"ts":"2026-03-03T23:44:56+05:30","event":"command","cmd":"fab-switch"}
-{"ts":"2026-03-03T23:45:15+05:30","event":"command","cmd":"fab-continue"}
-{"ts":"2026-03-03T23:47:30+05:30","event":"confidence","score":4.7,"delta":"+4.7","trigger":"calc-score"}
-{"ts":"2026-03-04T00:06:51+05:30","event":"confidence","score":4.7,"delta":"+0.0","trigger":"calc-score"}
-{"ts":"2026-03-04T00:07:56+05:30","event":"command","cmd":"fab-ff"}
-{"ts":"2026-03-04T00:18:08+05:30","event":"review","result":"passed"}
-{"ts":"2026-03-04T01:49:33+05:30","event":"command","cmd":"fab-archive"}

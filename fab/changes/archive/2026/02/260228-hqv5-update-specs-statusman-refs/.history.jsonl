@@ -1,3 +1,0 @@
-{"ts":"2026-02-28T05:36:15+05:30","event":"command","cmd":"fab-new","args":"Update docs/specs/ references from stageman to statusman"}
-{"ts":"2026-02-28T05:52:38+05:30","event":"confidence","score":5.0,"delta":"+5.0","trigger":"calc-score"}
-{"ts":"2026-02-28T08:45:49+05:30","event":"review","result":"passed"}

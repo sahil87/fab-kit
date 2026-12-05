@@ -1,6 +1,0 @@
-{"ts":"2026-02-23T16:21:59+05:30","event":"command","cmd":"fab-new","args":"batch-pipeline-series should accept a single change (drop the >= 2 guard), and run.sh should default to current branch when the manifest base field is missing/empty (instead of erroring)"}
-{"ts":"2026-02-23T16:23:17+05:30","event":"command","cmd":"fab-continue"}
-{"ts":"2026-02-23T16:24:29+05:30","event":"confidence","score":4.1,"delta":"+4.1","trigger":"calc-score"}
-{"ts":"2026-02-23T16:36:50+05:30","event":"command","cmd":"fab-ff"}
-{"ts":"2026-02-23T16:41:22+05:30","event":"review","result":"failed","rework":"Fix code"}
-{"ts":"2026-02-23T16:43:59+05:30","event":"review","result":"passed"}

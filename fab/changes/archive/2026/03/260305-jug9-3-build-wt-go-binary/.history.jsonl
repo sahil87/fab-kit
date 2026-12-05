@@ -1,3 +1,0 @@
-{"ts":"2026-03-05T12:37:51+05:30","event":"stage-transition","stage":"intake","action":"enter","driver":"fab-new"}
-{"ts":"2026-03-05T12:37:51+05:30","event":"command","cmd":"fab-new","args":"Build the wt Go binary — port wt-common.sh shared library and all 7 wt-* commands into subcommands of a single wt binary"}
-{"ts":"2026-03-05T12:38:38+05:30","event":"confidence","score":4.4,"delta":"+4.4","trigger":"calc-score"}
