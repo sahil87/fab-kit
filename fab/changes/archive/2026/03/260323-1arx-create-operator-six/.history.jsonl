@@ -1,7 +1,0 @@
-{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-03-23T11:07:11Z"}
-{"args":"creating operator 6 - clean rewrite","cmd":"fab-new","event":"command","ts":"2026-03-23T11:07:11Z"}
-{"delta":"+1.5","event":"confidence","score":1.5,"trigger":"calc-score","ts":"2026-03-23T11:08:15Z"}
-{"delta":"+0.0","event":"confidence","score":1.5,"trigger":"calc-score","ts":"2026-03-23T11:08:24Z"}
-{"delta":"+2.9","event":"confidence","score":4.4,"trigger":"calc-score","ts":"2026-03-23T11:40:00Z"}
-{"delta":"+0.3","event":"confidence","score":4.7,"trigger":"calc-score","ts":"2026-03-23T12:08:37Z"}
-{"cmd":"fab-archive","event":"command","ts":"2026-03-26T20:16:45Z"}
