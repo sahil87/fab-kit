@@ -31,3 +31,19 @@ Canonical skill sources live at `src/kit/skills/*.md` in the dev repo. The files
 When a change requires restructuring existing user data (config files, `.status.yaml`, archive layout, etc.), it MUST ship as a migration file in `src/kit/migrations/` — not as a new subcommand or ad-hoc script. Migrations are markdown instruction files applied by `/fab-setup migrations`.
 
 See `docs/memory/distribution/migrations.md` for the format and versioning model.
+
+## Commands
+
+- `just build` builds the three Fab binaries into `dist/bin/`.
+- `just test` runs both Go modules' test suites.
+- `just install` builds the binaries and installs the engine and kit into the local version cache.
+- `just demo <name> [--before [<ref>]]` generates terminal transcripts for PR evidence.
+
+**PR evidence** uses one shell command per line in `docs/demos/<name>.demo`. The recipe requires `go`, `git`, and `just`. Each pass builds its own binaries and runs the commands in a throwaway Fab project with a temporary home directory and a fake `gig`. Pass `--before` to compare with the merge base or `--before <ref>` to select a baseline commit. The recipe writes transcripts to the gitignored `.demo/` directory and prints Markdown you can paste into the PR body.
+
+| The diff… | Evidence |
+|---|---|
+| Changes observable CLI behavior, including output, help, exit codes, or files a command writes | Run `just demo <name> --before` with a command list in `docs/demos/<name>.demo` that exercises the change. |
+| Changes kit content a command consumes, such as templates, scaffold, or migrations | Run `just demo <name> --before` with a demo that exercises the consuming command in the fixture, such as `fab sync` or `fab init`. |
+| Changes only skill prose in `src/kit/skills/` | Write `No evidence: <reason>` and describe how you validated the agent behavior. A deterministic CLI transcript cannot capture this surface. |
+| Has no observable effect | Write `No evidence: <reason>` and describe how you validated the change. |

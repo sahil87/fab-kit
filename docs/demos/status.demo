@@ -1,0 +1,5 @@
+# Inspect a fixture change and resolve its review agent.
+fab resolve --id
+fab status current-stage dm01
+fab dispatch resolve review -o yaml
+fab status current-stage

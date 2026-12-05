@@ -410,6 +410,8 @@ Because the slice ships verbatim, fab-kit's `README.md` MUST stay conformant to 
 
 fab-kit is part of the **shll toolkit** and MUST conform to the toolkit's published standards, per the Constitution's `### Toolkit Standards` article (v1.4.0, added in `260717-y8it`). The standards are enumerated at runtime by `shll standards` — the constitution deliberately names none of them, so the binding set is whatever `shll standards` returns for the installed shll version (canonical source: the `sahil87/shll` repo's `docs/site/standards/` tree, rendered on `https://shll.ai`). Before changing the CLI surface, help output, `README.md`, or `docs/site/`, the change MUST be checked against the standards governing that surface.
 
+The `just demo` recipe supplies terminal transcripts for the toolkit's `pr-evidence` standard. See [PR Evidence Tooling](/distribution/pr-evidence.md).
+
 A full conformance audit against the four runtime-enumerated standards was performed at **shll v0.0.23** (ptwh). The audit report — one section per standard, each PASS or listing gaps dispositioned as fixed-here or deferred — lives at `fab/changes/260717-ptwh-toolkit-standards-conformance/conformance-report.md` (it became that change's PR body). Current posture:
 
 - **`help-dump`** (binary scope) — **PASS after fix.** The envelope is exactly `{tool, version, schema_version, root}` with `schema_version` = `1` and carries no `captured_at` (the standard forbids the tool emitting it — the capture timestamp is owned and stamped by shll.ai's puller). See [kit-architecture.md](/distribution/kit-architecture.md) § fab-go Subcommands for the emitter, and § shll.ai Public Docs Site above for the pull surface.
