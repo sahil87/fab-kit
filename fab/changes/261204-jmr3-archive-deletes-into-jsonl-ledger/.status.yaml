@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-05T03:56:52Z", driver: fab-continue, iterations: 12, completed_at: "2026-12-05T03:56:52Z"}
     review: {started_at: "2026-12-05T03:56:52Z", driver: fab-continue, iterations: 12, completed_at: "2026-12-05T04:00:34Z"}
     hydrate: {started_at: "2026-12-05T04:00:34Z", driver: fab-continue, iterations: 1, completed_at: "2026-12-05T04:07:47Z"}
-    ship: {started_at: "2026-12-05T04:07:47Z", driver: fab-continue, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-05T04:07:47Z", driver: fab-continue, iterations: 1, completed_at: "2026-12-05T04:09:31Z"}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/747
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 4551
-    deleted: 1929
-    net: 2622
+    added: 4705
+    deleted: 2031
+    net: 2674
     excluding:
         added: 3733
         deleted: 1846
@@ -49,9 +50,9 @@ true_impact:
         added: 1868
         deleted: 1012
         net: 856
-    computed_at: "2026-12-05T04:07:47Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-05T04:09:31Z"
+    computed_at_stage: ship
 summary: Stage change-folder deletions in Git, record archives in a JSONL ledger, and restore artifacts from Git history.
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T04:07:47Z
+last_updated: 2026-12-05T04:09:31Z
