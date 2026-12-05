@@ -38,7 +38,7 @@ func paneOpenCmd() *cobra.Command {
 			"  2  Usage error\n" +
 			"  3  Tmux failure (unreachable server or failed spawn)",
 		Example: `  fab pane open --cli kimi
-  fab pane open --cli claude --role quick -c /path/to/repo
+  fab pane open --cli claude --role fast -c /path/to/repo
   fab pane open --cli kimi --server work --json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -47,7 +47,7 @@ func paneOpenCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&cli, "cli", "", "CLI whose gig start command is spawned (required)")
 	_ = cmd.MarkFlagRequired("cli")
-	cmd.Flags().StringVar(&role, "role", agent.GigRoleSession, "role whose model/effort gig fills in (a pipeline stage or one of gig's roles: session, worker, review, quick)")
+	cmd.Flags().StringVar(&role, "role", agent.GigRoleSession, "role whose model/effort gig fills in (a pipeline stage or one of gig's roles: session, worker, review, fast)")
 	cmd.Flags().StringVarP(&dir, "cwd", "c", "", "working directory for the new pane (default: current directory)")
 	cmd.Flags().BoolVar(&jsonFlag, "json", false, "Emit structured JSON output")
 	return cmd

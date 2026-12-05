@@ -24,7 +24,7 @@ func shRunAnswer(role, script string, extra ...string) gig.Answer {
 
 func TestDispatchStart_AsksGigForTheStagesMappedRole(t *testing.T) {
 	cases := []struct{ stage, role string }{
-		{"apply", "worker"}, {"review", "review"}, {"hydrate", "worker"}, {"ship", "quick"}, {"review-pr", "worker"},
+		{"apply", "worker"}, {"review", "review"}, {"hydrate", "worker"}, {"ship", "fast"}, {"review-pr", "worker"},
 	}
 	for _, c := range cases {
 		t.Run(c.stage, func(t *testing.T) {

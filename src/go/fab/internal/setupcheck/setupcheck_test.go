@@ -49,7 +49,7 @@ func TestLeadingExecutable(t *testing.T) {
 func gigRolesOn(t *testing.T, workerCLI string) *gigtest.Fake {
 	t.Helper()
 	fake := gigtest.Install(t)
-	for _, role := range []string{"session", "review", "quick"} {
+	for _, role := range []string{"session", "review", "fast"} {
 		fake.Who(t, role, gigtest.ClaudeAnswer(role))
 	}
 	worker := gigtest.ClaudeAnswer("worker")

@@ -131,8 +131,8 @@ For each prefix step, follow `_preamble.md` § Subagent Dispatch (core) to resol
 | Prefix step | Resolve command |
 |-------------|-----------------|
 | `_intake` Create-Intake Procedure | `fab dispatch resolve session -o yaml` |
-| `/fab-switch` | `fab dispatch resolve quick -o yaml` |
-| `/git-branch` | `fab dispatch resolve quick -o yaml` |
+| `/fab-switch` | `fab dispatch resolve fast -o yaml` |
+| `/git-branch` | `fab dispatch resolve fast -o yaml` |
 
 For the pipeline handoff, see § fab-fff Terminal Delegation.
 

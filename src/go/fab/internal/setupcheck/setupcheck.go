@@ -270,7 +270,7 @@ func gigResolvedCLIs() map[string]resolvedCLI {
 	client := gig.Client{Stderr: io.Discard}
 	roles := make(map[string][]string)
 	out := make(map[string]resolvedCLI)
-	for _, role := range []string{agent.GigRoleSession, agent.GigRoleWorker, agent.GigRoleReview, agent.GigRoleQuick} {
+	for _, role := range []string{agent.GigRoleSession, agent.GigRoleWorker, agent.GigRoleReview, agent.GigRoleFast} {
 		answer, err := client.Who("", role, gig.Overrides{})
 		if err != nil || answer.CLI == "" {
 			continue

@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "How fab picks agents — gig answers which CLI, model and effort play a role (session/worker/review/quick); the fixed stage→role map, `fab dispatch resolve` (selector grammar, YAML document, rung ladder fed by gig capabilities), Claude fallback when gig is absent, the removed `fab agent`/`fab resolve-agent` stubs, and the ignored retired-key notice."
+description: "How fab picks agents — gig answers which CLI, model and effort play a role (session/worker/review/fast); the fixed stage→role map, `fab dispatch resolve` (selector grammar, YAML document, rung ladder fed by gig capabilities), Claude fallback when gig is absent, the removed `fab agent`/`fab resolve-agent` stubs, and the ignored retired-key notice."
 ---
 # Agent Resolution (gig)
 
@@ -14,7 +14,7 @@ fab does not choose agents. It maps a stage (or a selector typed by a user) to o
 
 | Term | Meaning |
 |------|---------|
-| **gig role** | one of `session` (agents a user talks to; intake), `worker` (execution: apply, review-pr, hydrate), `review` (the author/critic split), `quick` (near-mechanical work; ship) |
+| **gig role** | one of `session` (agents a user talks to; intake), `worker` (execution: apply, review-pr, hydrate), `review` (the author/critic split), `fast` (near-mechanical work; ship) |
 | **answer** | gig's `who <role> --json` result: `{role, registered, preset, cli, model, effort, command{start, run, prompt}, env, can{run, native, resume, effort}, skill_prefix}` plus `sources[]` and `warnings[]` |
 | **selector** | what `fab dispatch resolve` takes: a pipeline stage or one of the four gig roles fab uses |
 | **depth (Tier 1 / Tier 2)** | the agents a user talks to vs. the agents pipeline stages dispatch to. A pane worker is still Tier 2: the defining property is "owes a result artifact and owns no transitions" ([dispatch.md](/runtime/dispatch.md)); ship/review-pr workers are the single carve-out, self-managing their stage's transitions |
@@ -60,9 +60,9 @@ The stage→role map is Go policy (`internal/agent/gigroles.go`), not user-overr
 | `review-pr` | `worker` |
 | `hydrate` | `worker` |
 | `review` | `review` |
-| `ship` | `quick` |
+| `ship` | `fast` |
 
-`session`, `worker`, `review` and `quick` are the four gig roles fab uses and pass through as themselves. There are no aliases: `default`, `operator`, `doing` and `fast` are not selectors, and `hydrate` is a stage only, never a role. A Go-only drift guard pins the map against the stage tables in `docs/specs/stage-models.md`.
+`session`, `worker`, `review` and `fast` are the four gig roles fab uses and pass through as themselves. There are no aliases: `default`, `operator` and `doing` are not selectors, and `hydrate` is a stage only, never a role. A Go-only drift guard pins the map against the stage tables in `docs/specs/stage-models.md`.
 
 ### Requirement: `fab dispatch resolve <stage|role>` — the one resolution query
 
@@ -84,8 +84,8 @@ The stage→role map is Go policy (`internal/agent/gigroles.go`), not user-overr
 #### Scenario: selector mapping
 
 - **GIVEN** a recording fake gig
-- **WHEN** `fab dispatch resolve <x> -o yaml` runs for `intake apply review-pr review hydrate ship session quick`
-- **THEN** gig was asked for `session worker worker review worker quick session quick`
+- **WHEN** `fab dispatch resolve <x> -o yaml` runs for `intake apply review-pr review hydrate ship session fast`
+- **THEN** gig was asked for `session worker worker review worker fast session fast`
 - **AND** `fab dispatch resolve doing` exits 2
 
 ### Requirement: `dispatch.mode` — preference-bounded descent over gig's capabilities
@@ -154,7 +154,7 @@ No resolution or launch path reads `agent.*`, `agent_presets`, `clis`, `provider
 *Introduced by*: 261202-8ixj-remove-fab-agent-config
 
 ### No Aliases, One Resolver
-**Decision**: The selector grammar is the six stages plus gig's four roles; the fab role aliases (`default`, `operator`, `doing`, `fast`) and `fab resolve-agent` are deleted rather than kept for another release.
+**Decision**: The selector grammar is the six stages plus gig's four roles; the fab role aliases (`default`, `operator`, `doing`, and fab's own pre-gig `fast`, distinct from gig's `fast` role) and `fab resolve-agent` are deleted rather than kept for another release.
 **Why**: With the config gone the aliases name nothing fab owns, and two resolvers would disagree the moment one drifts. Removed commands stay as exit-2 stubs so a stale script gets a pointer instead of "unknown command".
 **Rejected**: Keeping `resolve-agent` for stages for one more release; passing unknown names through to gig (it would resolve them as a worker with a warning and hide typos).
 *Introduced by*: 261202-8ixj-remove-fab-agent-config
@@ -191,7 +191,7 @@ No resolution or launch path reads `agent.*`, `agent_presets`, `clis`, `provider
 
 ## Consumers
 
-- **The dispatch seam** (`/fab-ff`, `/fab-fff`, `/fab-proceed`, `/fab-adopt`, `/fab-continue`'s one-stage sequencer) calls `fab dispatch resolve <stage> -o yaml` before each post-intake stage and **branches on `dispatch:` key presence**: absent ⇒ native Agent-tool dispatch (model via `model_alias`, effort via `result.effort`); present ⇒ the CLI adapter `fab dispatch` (the launch rides `dispatch.command`, which skills never execute themselves). The ship (`quick`) and review-pr (`worker`) sites branch on the same rule; their delegated `/git-pr` / `/git-pr-review` workers self-manage their stage's transitions on every arm. `/fab-proceed`'s prefix steps resolve `session` (the `_intake` procedure) and `quick` (`/fab-switch`, `/git-branch`) by role. See [_shared/context-loading.md](/_shared/context-loading.md) § Per-Stage Model Resolution and [pipeline/execution-skills.md](/pipeline/execution-skills.md) § Status-transition ownership.
+- **The dispatch seam** (`/fab-ff`, `/fab-fff`, `/fab-proceed`, `/fab-adopt`, `/fab-continue`'s one-stage sequencer) calls `fab dispatch resolve <stage> -o yaml` before each post-intake stage and **branches on `dispatch:` key presence**: absent ⇒ native Agent-tool dispatch (model via `model_alias`, effort via `result.effort`); present ⇒ the CLI adapter `fab dispatch` (the launch rides `dispatch.command`, which skills never execute themselves). The ship (`fast`) and review-pr (`worker`) sites branch on the same rule; their delegated `/git-pr` / `/git-pr-review` workers self-manage their stage's transitions on every arm. `/fab-proceed`'s prefix steps resolve `session` (the `_intake` procedure) and `fast` (`/fab-switch`, `/git-branch`) by role. See [_shared/context-loading.md](/_shared/context-loading.md) § Per-Stage Model Resolution and [pipeline/execution-skills.md](/pipeline/execution-skills.md) § Status-transition ownership.
 - **Starting an agent by hand** is `gig start [role]` / `gig run [role]`; HexoKit's operator launch resolves `session` through gig itself (see [operator.md](/runtime/operator.md)). fab has no agent launcher.
 - **Batch worker spawns** (`fab batch new`/`switch`) launch gig's `session` role in each worktree, with the same wrap and inside-the-wrap shell fallback (see [agent-primitives.md](/runtime/agent-primitives.md) § Spawn composition).
 

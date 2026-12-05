@@ -1,0 +1,58 @@
+id: t3im
+name: 261204-t3im-rename-gig-role-quick-to-fast
+created: 2026-12-04T19:11:47Z
+created_by: Sahil Ahuja
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 19
+    acceptance_completed: 19
+confidence:
+    certain: 9
+    confident: 2
+    tentative: 0
+    unresolved: 0
+    score: 4.9
+    fuzzy: true
+    dimensions:
+        signal: 85.0
+        reversibility: 88.6
+        competence: 87.3
+        disambiguation: 85.5
+stage_metrics:
+    intake: {started_at: "2026-12-04T19:11:47Z", driver: fab-new, iterations: 1, completed_at: "2026-12-04T19:16:28Z"}
+    apply: {started_at: "2026-12-04T19:26:09Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-04T19:27:55Z"}
+    review: {started_at: "2026-12-04T19:27:55Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-04T19:39:16Z"}
+    hydrate: {started_at: "2026-12-04T19:39:16Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T19:40:16Z"}
+    ship: {started_at: "2026-12-04T19:40:16Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-04T19:42:28Z"}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/748
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 440
+    deleted: 60
+    net: 380
+    excluding:
+        added: 34
+        deleted: 34
+        net: 0
+    tests:
+        added: 18
+        deleted: 18
+        net: 0
+    computed_at: "2026-12-04T19:42:28Z"
+    computed_at_stage: ship
+summary: 'Renamed gig role quick → fast: ship maps to fast, fast is a valid dispatch-resolve selector, quick is an unknown selector'
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-04T19:42:28Z

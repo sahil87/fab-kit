@@ -20,7 +20,7 @@ import (
 func agentGigRepo(t *testing.T, configBody string) (root string, fake *gigtest.Fake) {
 	t.Helper()
 	fake = gigtest.Install(t)
-	for _, role := range []string{"session", "worker", "review", "quick"} {
+	for _, role := range []string{"session", "worker", "review", "fast"} {
 		fake.Who(t, role, gigtest.ClaudeAnswer(role))
 	}
 

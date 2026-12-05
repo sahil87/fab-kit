@@ -21,7 +21,7 @@ user can run judgment-heavy stages (review) on a high-end model and effort while
 
 | Term | Meaning |
 |------|---------|
-| **role** | One of the four gig roles fab uses — `session` (who you talk to), `worker` (who does the work), `review` (who checks the work), `quick` (who does the small stuff). gig ships others and lets tools register more; fab asks for none of them. A role is *what an agent is for*. |
+| **role** | One of the four gig roles fab uses — `session` (who you talk to), `worker` (who does the work), `review` (who checks the work), `fast` (who does the small stuff). gig ships others and lets tools register more; fab asks for none of them. A role is *what an agent is for*. |
 | **answer** | gig's `result` for a role: `{cli, model, effort, command{start,run,prompt}, env, can{run,effort,resume,native}, skill_prefix}`. What a role resolves *to*. |
 | **stage** | A pipeline stage. fab maps each to one gig role (below). |
 | **rung** | How a stage is handed to its worker: `pane` (tmux pane, `fab dispatch open → ready → deliver`), `native` (the harness's Agent tool) or `headless` (detached `fab dispatch start`). Chosen by fab, from `dispatch.mode` and the answer's capabilities. |
@@ -36,16 +36,16 @@ user can run judgment-heavy stages (review) on a high-end model and effort while
 | apply | worker |
 | review | review |
 | hydrate | worker |
-| ship | quick |
+| ship | fast |
 | review-pr | worker |
 
-fab uses gig's `session`, `worker`, `review` and `quick` roles; it does not use gig's `orchestrator` role, and the session that sequences a pipeline is an ordinary `session`.
+fab uses gig's `session`, `worker`, `review` and `fast` roles; it does not use gig's `orchestrator` role, and the session that sequences a pipeline is an ordinary `session`.
 
 This is Go policy (`internal/agent/gigroles.go`), not user data: the user's lever is `gig preset`,
 which changes what a role resolves to. Those four roles also resolve as themselves
 (`fab dispatch resolve session`), which is how `/fab-proceed`'s prefix steps ask — `session` for the
-`_intake` create-intake dispatch, `quick` for `/fab-switch` and `/git-branch`. fab's former role
-names (`default`, `operator`, `doing`, `fast`) and `hydrate` *as a role* are gone: `hydrate` is a
+`_intake` create-intake dispatch, `fast` for `/fab-switch` and `/git-branch`. fab's former role
+names (`default`, `operator`, `doing`) and `hydrate` *as a role* are gone: `hydrate` is a
 stage (→ `worker`), and anything that is neither a stage nor a shipped role is a usage error.
 
 Review runs on its own `review` role so the author (`worker`) and the critic can differ; gig's
@@ -204,7 +204,7 @@ A stage (or dispatched step) resolves the same role regardless of which caller d
   (owned by [`harness-adapters.md`](harness-adapters.md) § Dispatch-prompt obligations).
 - **`/fab-adopt`'s ship step** follows the same resolution and dispatch rules via `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr).
 - **`/fab-proceed`'s prefix steps** resolve a role by name: `/fab-switch` and `/git-branch` run
-  `fab dispatch resolve quick -o yaml`, the `_intake` create-intake dispatch runs
+  `fab dispatch resolve fast -o yaml`, the `_intake` create-intake dispatch runs
   `fab dispatch resolve session -o yaml`. Both dispatch through the two native seams (empty ⇒
   omit); a resolved `dispatch:` mapping is visible but not taken, because gig role names are not
   pipeline stages `fab dispatch start` accepts.
