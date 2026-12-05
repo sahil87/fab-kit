@@ -120,7 +120,7 @@ The binary SHALL provide a legacy-conversion entry point, `fab change archive --
 - **AND** **GIVEN** one clean legacy change plus `archive/attachments/readme.txt` **WHEN** migration runs **THEN** the change is deleted, tracked `index.md`/`.gitkeep` are removed, and `attachments/readme.txt` remains
 
 #### R13: Migration file
-`src/kit/migrations/2.32.6-to-2.33.0.md` (or the next minor at implementation time per `src/kit/VERSION`) SHALL, in the existing migration format, pre-check for `fab/changes/archive/` (skip if absent), probe the binary for `--migrate-legacy` via `fab change archive --help` (abort with an upgrade message if absent), run `fab change archive --migrate-legacy --report`, and print its summary, stating that changes are staged, not committed.
+`src/kit/migrations/2.32.8-to-2.33.0.md` (or the next minor at implementation time per `src/kit/VERSION`) SHALL, in the existing migration format, pre-check for `fab/changes/archive/` (skip if absent), probe the binary for `--migrate-legacy` via `fab change archive --help` (abort with an upgrade message if absent), run `fab change archive --migrate-legacy --report`, and print its summary, stating that changes are staged, not committed.
 
 - **GIVEN** a repo on the new binary with a legacy archive tree
 - **WHEN** `/fab-setup migrations` applies the migration
@@ -203,7 +203,7 @@ The binary SHALL provide a legacy-conversion entry point, `fab change archive --
 - [x] T009 [P] Switch `gatherChangeRegistry` in `src/go/fab/internal/memoryindex/memoryindex.go` to ledger records (keep legacy-tree walk as a fallback for un-migrated repos); update tests <!-- R11 --> <!-- rework: cycle 1 — legacy fallback must keep the last folder for a repeated ID, matching the ledger loop --> <!-- rework: cycle 2 — legacy fallback orders by folder name (last wins), same as migration -->
 - [x] T010 [P] Stop scaffolding `fab/changes/archive/` in `src/go/fab-kit/internal/scaffold.go` and remove `src/kit/scaffold/fab/changes/archive`; update scaffold tests <!-- R10 -->
 - [x] T011 [P] Remove `/fab-archive` from the flow lines in `src/go/fab/cmd/fab/fab_help.go` (keep catalog entry, label as housekeeping) and update its test <!-- R15 -->
-- [x] T012 Write `src/kit/migrations/2.32.6-to-2.33.0.md` (use the next minor after `src/kit/VERSION` if it has moved) per R13 <!-- R13 -->
+- [x] T012 Write `src/kit/migrations/2.32.8-to-2.33.0.md` (use the next minor after `src/kit/VERSION` if it has moved) per R13 <!-- R13 -->
 
 ### Phase 4: Polish
 

@@ -307,9 +307,9 @@ New projects get this line from the scaffold; the migration surfaces it to proje
 - **Verification.** `yq 'has("agent") or has("agent_presets") or has("clis") or has("providers")'` prints `false` for both files; the new machine file exists when an old one did; `fab dispatch resolve apply -o yaml` succeeds; `fab agent` exits 2; a re-run is a no-op.
 - **Version slot.** FROM is the released `2.31.2`, TO the next minor `2.32.0` (a config-schema removal), per the `2.18.1-to-2.19.0` precedent; the range is release-owned.
 
-### `2.32.6-to-2.33.0` Archive Ledger Migration
+### `2.32.8-to-2.33.0` Archive Ledger Migration
 
-`src/kit/migrations/2.32.6-to-2.33.0.md` converts the legacy archive tree to `fab/changes/archive.jsonl`. The migration skips if the legacy directory is absent. It checks `fab change archive --help` for `--migrate-legacy` and stops with an upgrade message if the flag is unavailable.
+`src/kit/migrations/2.32.8-to-2.33.0.md` converts the legacy archive tree to `fab/changes/archive.jsonl`. The migration skips if the legacy directory is absent. It checks `fab change archive --help` for `--migrate-legacy` and stops with an upgrade message if the flag is unavailable.
 
 The migration runs `fab change archive --migrate-legacy --report` and reports the summary and skipped folders. It stages the ledger and eligible deletions for the caller to commit. Verification uses `git status --short` for the staged changes and `fab change list --archive` for the ledger names. [Conversion and interrupted-run recovery](/pipeline/change-lifecycle.md#converting-the-legacy-archive)
 
