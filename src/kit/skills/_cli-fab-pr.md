@@ -57,6 +57,6 @@ fab pr-sync <change> --type <type> [--issues "DEV-1 DEV-2"]
 
 See § fab pr-meta for the argument and marker contract. Sync targets the checked-out branch's open PR. Detached HEAD, a branch whose name does not contain the resolved change folder, missing fab context, and a failed PR lookup all refuse before editing.
 
-A marked Meta block is replaced through its closing marker. An unmarked `## Meta` is replaced through the next `## ` heading or the end of the body. If no Meta exists, the marked block is prepended. Every other byte of the body stays intact. That includes the `<!-- fab evidence:start -->` block, which `git-pr.md` Step 3b-bis maintains.
+A marked Meta block is replaced through its closing marker. An unmarked `## Meta` is replaced through the next `## ` heading or the end of the body. If no Meta exists, the marked block is prepended. Every other byte of the body stays intact. Anything inside the replaced span is lost, though, and on an unmarked body the end of that span can depend on fenced code. Author evidence or an evidence block inside the Meta block, or below a bare `## Meta`, is therefore at risk, so `git-pr.md` Step 3d checks for it before syncing. Step 3b-bis maintains the `<!-- fab evidence:start -->` block.
 
 On success, stdout is `PR meta refreshed` after an edit or `PR meta already current — no edit` for a byte-identical body. A failed edit returns non-zero. For caller timing, see `_pipeline.md` § PR Boundary Procedure and `git-pr.md` Step 3d.

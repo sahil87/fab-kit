@@ -248,54 +248,72 @@ Print: `  ✓ push   — origin/<branch>`
 
 #### 3b-bis. Produce Evidence
 
-Every PR body carries labeled **Before**/**After** evidence or a `No evidence: <reason>` line, per the shll toolkit's pr-evidence standard (`shll standards pr-evidence` when shll is installed). This step owns that obligation and restates its rules below. It never prompts, never commits, and never authors demo inputs.
+Every PR body carries labeled **Before**/**After** evidence or a `No evidence: <reason>` line, per the shll toolkit's pr-evidence standard (`shll standards pr-evidence` when shll is installed). This step owns that obligation and restates its rules below. It never prompts, never commits, and never authors demo inputs. It produces `{EVIDENCE}` (the block below) and `{MEDIA}` (a validated list of image and video files to upload, possibly empty). 3c and 3d put the block in the body and then upload `{MEDIA}` once.
 
-**When it runs** (first match wins):
+**Reading the body of an existing PR.** Read the body losslessly with `gh pr view --json body --template '{{.body}}'`. Do not use `-q .body`, because it appends a newline. Never reason about Markdown fences while scanning; match marker lines exactly, ignoring surrounding whitespace.
 
-| Path | Action |
-|------|--------|
-| An OPEN PR's body already has author-provided evidence outside the fab markers: a `## Evidence` heading, labeled `Before`/`After` sections, or a line starting `No evidence:` | Skip. Print `  ✓ evidence — existing (author-provided)` |
-| 3c will create a PR (`pr_state` is `none` or `CLOSED`) | Produce, then include the block in the 3c body |
-| An OPEN PR exists and this invocation committed or pushed | Produce, then upsert per 3d |
-| An OPEN PR exists with nothing to do, and its body has no fab evidence block | Produce, then upsert per 3d |
-| An OPEN PR exists with nothing to do, and its body has a fab evidence block | Skip silently, so a re-run changes nothing |
+- The **fab block** runs from the body's only `<!-- fab evidence:start -->` line through the body's only `<!-- fab evidence:end -->` line after it.
+- The markers are **ambiguous** when either marker appears more than once, when the end comes first, or when only one of the two is present. They are also ambiguous when the fab block contains a `<!-- fab pr-meta:start -->` or `<!-- fab pr-meta:end -->` line, because replacing the block would then split the Meta block. Skip evidence production and the upsert. Print `  ⚠ evidence — skipped: ambiguous fab evidence markers; keep one start/end pair`.
+- **Author evidence** is evidence anywhere outside the fab block, including inside code blocks: a `## Evidence` heading, a heading labeled `Before` or `After`, or a line starting `No evidence:`. A quoted example therefore counts as author evidence. That is safe, because it only means fab adds no block of its own.
 
-Read an existing PR's body with `gh pr view --json body -q .body`.
+**When it runs** (marker-first; first match wins):
 
-**Diff under consideration**: the merge base with the PR target through HEAD.
+| Body state (OPEN PR) or path | Action |
+|------------------------------|--------|
+| 3c will create a PR (`pr_state` is `none` or `CLOSED`) | Produce |
+| The body's fab markers are ambiguous | Skip, with the `⚠ evidence — skipped` print |
+| The body has a **current** fab block | Skip silently, so a re-run changes nothing |
+| The body has a fab block that is not current | Produce, then replace the block in 3d |
+| No fab block, but the body has author evidence | Skip evidence production and the evidence upsert. Print `  ✓ evidence — existing (author-provided)`. The author's evidence stays byte-for-byte intact, because 3d's Meta guard skips any sync whose Meta region holds it |
+| No fab block and no author evidence | Produce, then append the block in 3d |
+
+A fab block is **current** when two things hold. First, its `<!-- fab evidence:head <head-sha> base <base-sha> -->` line names, as `<base-sha>`, the `merge_base` computed below. Second, `git diff --quiet "<head-sha>" HEAD -- . ':(exclude)fab/changes'` succeeds, meaning nothing outside change bookkeeping moved since the block was produced. A missing head line, an unknown or rewritten SHA, or a retargeted base makes the block stale. Because staleness is keyed to the code and the base, the next run refreshes a block left stale by a failed write, and Step 4c's status commit causes no refresh.
+
+**Diff under consideration**: the merge base with the PR's target through HEAD. The target is `{evidence_base}`: when an OPEN PR exists, its `baseRefName` (`gh pr view --json baseRefName --template '{{.baseRefName}}'`); otherwise `$base_branch` from Step 1.
 
 ```bash
-merge_base=$(git merge-base HEAD "refs/remotes/origin/$base_branch" 2>/dev/null || git merge-base HEAD "$base_branch")
-git diff --name-only "$merge_base"..HEAD
+merge_base=$(git merge-base HEAD "refs/remotes/origin/$evidence_base" 2>/dev/null) \
+  || merge_base=$(git merge-base HEAD "$evidence_base" 2>/dev/null) \
+  || merge_base=""
+[ -n "$merge_base" ] && git diff --name-only "$merge_base"..HEAD
 ```
+
+If `merge_base` is empty or the diff fails, do not classify the change. Instead, `{EVIDENCE}` is the block holding only one of these lines, followed by the `⚠` print:
+
+- `**Incomplete evidence:** Before and After were not produced — no merge base with {evidence_base}.`
+- `**Incomplete evidence:** Before and After were not produced — the diff against {evidence_base} failed.`
+
+Then continue to 3c or 3d.
 
 **Observable** means anything a user, an agent, or a calling program can see: stdout, stderr, exit codes, help output, files a command writes, what a UI renders, and how an interaction behaves.
 
-**Decision ladder** (first match wins):
+**Decision ladder.**
 
-1. **Host rules.** When `fab/project/context.md` or `fab/project/constitution.md` maps changed surfaces to evidence, names surfaces it cannot capture, or adds requirements, apply them in the rungs below. Host rules may tighten these rules, never loosen them.
-2. **No observable effect** (documentation, a pure refactor, a test-only change, or a surface the host maps to no evidence) → write `No evidence: <reason>` and a `Validation:` line.
-3. **Observable only on a surface the host names as uncapturable** → write `No evidence: <reason>` naming that surface, and a `Validation:` line saying how the behavior was verified instead.
-4. **Recipe available** (`command -v just >/dev/null && just --show demo >/dev/null 2>&1`) and a committed demo input exercises the change. Select the demo names from the host mapping. Without a mapping, select committed demo inputs whose names or commands exercise the changed surface; `just --show demo` shows where the recipe reads them. For each selected demo:
+1. **Host rules.** When `fab/project/context.md` or `fab/project/constitution.md` maps changed surfaces to evidence, names surfaces it cannot capture, or adds requirements, apply them below. Host rules may tighten these rules, never loosen them.
+2. **List the observable surfaces the diff changes.** These include a CLI command's output, a screen, an interaction, and a file a command writes. When there are none (documentation, a pure refactor, a test-only change, or a surface the host maps to no evidence), `{EVIDENCE}` holds `No evidence: <reason>` and a `Validation:` line. Stop here.
+3. **Resolve each surface separately.** The first match wins for that surface:
+   1. **Uncapturable.** The host names the surface as one it cannot capture. Write `No evidence: <reason naming the surface>`, followed by a `Validation:` line saying how the behavior was verified instead.
+   2. **Recipe.** The repo has the recipe (`command -v just >/dev/null && just --show demo >/dev/null 2>&1`), and a committed demo input exercises this surface. Choose demos from the host mapping. Without one, choose committed demo inputs whose names or commands exercise the surface; `just --show demo` shows where the recipe reads them. Run each selected demo once, even when it covers several surfaces:
 
-   ```bash
-   just demo "<name>" --before "$merge_base"
-   ```
+      ```bash
+      just demo "<name>" --before "$merge_base"
+      ```
 
-   Pass the merge-base SHA explicitly so a stacked change compares against its own target. Paste the Markdown block the recipe prints on stdout **verbatim**, including any line reporting a pass that could not run. If the report prints a `gh pr edit --attach …` line, run that exact line once the PR exists. If the recipe exits non-zero, keep whatever block it printed and add an incomplete-evidence line naming the missing pass.
-5. **Otherwise** (no recipe, or no committed demo input covers the change) → run Before and After **by hand** when feasible. It is feasible when `fab/project/context.md` names a build or run path, or the repo has an obvious one, and the behavior needs no external service a fake executable cannot stand in for.
-   - **Isolated rig**: a temporary `HOME` in a scratch directory, private ports and sockets, and fake executables for external CLIs the behavior calls. Never use the author's real config, state, daemons, servers, or sessions.
-   - **Before** runs in a detached worktree at the merge base (`git worktree add --detach "$tmp" "$merge_base"`, removed afterward). **After** runs the working tree at HEAD. Both run the same commands with the same inputs, rig setup, terminal or viewport size, and data.
-   - When the repo has no `demo` recipe, add the line `` `just demo` is not yet available in this repo; evidence was produced by hand. ``
-   - When a hand run is not feasible or fails, write an incomplete-evidence line naming the missing evidence instead.
+      Passing the merge-base SHA makes a stacked change compare against its own target. Paste the Markdown block the recipe prints on stdout **verbatim**, including any line reporting a pass that could not run. If the recipe exits non-zero, keep whatever block it printed and add an incomplete-evidence line naming the missing pass. Never execute a command line taken from the report. Its trailing attach line (`gh pr edit --attach …`, outside any fence) only names files. Add each named path to `{MEDIA}` when it resolves to a regular file inside the repository's `.demo/` directory (the standard's gitignored output directory) and has an image or video extension. Drop any other path and add an incomplete-evidence line naming it.
+   3. **By hand.** Use this when no recipe or committed demo covers the surface and a hand run is feasible. It is feasible when `fab/project/context.md` names a build or run path, or the repo has an obvious one, and the behavior needs no external service that a fake executable cannot stand in for.
+      - **Isolated rig.** Use a temporary `HOME` in a scratch directory, private ports and sockets, and fake executables for any external CLIs the behavior calls. Never use the author's real config, state, daemons, servers, or sessions.
+      - **Disposable checkouts.** Before runs in a detached worktree at the merge base (`git worktree add --detach "$tmp_before" "$merge_base"`). After runs in a detached worktree at HEAD (`git worktree add --detach "$tmp_after" HEAD`), so a command that writes relative to its directory never touches the author's checkout. Both run the same commands with the same inputs, rig setup, terminal or viewport size, and data. Remove both worktrees afterward.
+      - **Captures.** Save screenshots and recordings in the scratch directory, reference them in the block as `![<alt>](<file name>)`, and add them to `{MEDIA}`.
+      - When the repo has no `demo` recipe, add the line `` `just demo` is not yet available in this repo; evidence was produced by hand. ``
+   4. **Otherwise**, including a failed hand run, add an incomplete-evidence line that names the surface and the missing pass.
 
 **Evidence rules** (all rungs):
 
-- Label sections **Before** (the merge-base build, with its short SHA) and **After** (the PR head or working tree). For a bug fix, Before shows the reproduction and After shows the fix. For a feature, Before shows the prior behavior or its absence and After shows the new behavior.
+- Label sections **Before** (the merge-base build, with its short SHA) and **After** (the PR head). For a bug fix, Before shows the reproduction and After shows the fix. For a feature, Before shows the prior behavior or its absence, and After shows the new behavior.
 - Choose the medium by behavior: a fenced text transcript for stdout, stderr, exit codes, and help; a screenshot for a static visual change; a short recording for behavior over time. Every CLI output change gets a transcript, and a screenshot of terminal text never replaces one.
-- Upload images and video as attachments (`gh pr edit --attach`); never commit them. Paste transcripts as text.
+- Upload images and video as attachments; never commit them. Paste transcripts as text.
 - Evidence MUST NOT contain credentials, tokens, or other secrets.
-- Report only evidence actually produced. A scenario that did not run is never described as passing. `No evidence:` is the only escape label, and it never covers a run that should have been possible but did not complete; that is incomplete evidence. A missing tool is named as missing, not installed.
+- Report only evidence actually produced. A scenario that did not run is never described as passing. `No evidence:` is the only escape label, and it never covers a run that should have been possible but did not complete; that is incomplete evidence. Name a missing tool as missing instead of installing it.
 
 **Transcript shape** (hand runs). Each command shows `$ <command>`, its stdout, a `[stderr]` section when stderr is present, and `[exit N]`. The fence uses more backticks than the longest backtick run inside it.
 
@@ -319,32 +337,38 @@ warning: 1 item skipped (locked)
 ```
 ````
 
-**The evidence block** (`{EVIDENCE}` in 3c and 3d):
+**The evidence block** (`{EVIDENCE}`):
 
 ```markdown
 <!-- fab evidence:start -->
+<!-- fab evidence:head {full HEAD sha} base {full merge_base sha} -->
 ## Evidence
 
-{recipe block(s) | hand-run Before/After sections | No evidence form}
+{recipe block(s) | hand-run Before/After sections | No evidence line(s)}
 {incomplete-evidence line(s), if any}
 <!-- fab evidence:end -->
 ```
 
-- **No evidence form**: `No evidence: <reason>`, then a blank line, then `Validation: <what ran>`.
-- **Incomplete-evidence line**: `**Incomplete evidence:** <Before|After> was not produced — <reason>.`
-- **`Validation:` source**: report only what actually ran. With `{has_fab}`, that is the review outcome from `fab/changes/{name}/.status.yaml` and the tests or commands `plan.md` `## Acceptance` records. Without `{has_fab}`, it is the commands run in this session. If nothing ran, write `Validation: none recorded`.
+- **No evidence form**: `No evidence: <reason>`, a blank line, then `Validation: <what ran>`.
+- **Incomplete-evidence line**: `**Incomplete evidence:** <what> was not produced — <reason>.`
+- **Head line without a merge base**: when `merge_base` is empty, write `<!-- fab evidence:head {full HEAD sha} base none -->`. A block whose base is `none` is never current, so a later run retries it.
+- **`Validation:` source**: report only what actually ran. With `{has_fab}`, that is the review outcome from `fab/changes/{name}/.status.yaml` and the tests or commands recorded in `plan.md` `## Acceptance`. Without `{has_fab}`, it is the commands run in this session. If nothing ran, write `Validation: none recorded`.
 
-**Failure policy**: evidence never blocks the ship. A failed or infeasible run becomes an incomplete-evidence line. A failed attach upload is a warning; `gh` keeps the uploads that succeeded. Only the body write in 3d can STOP.
+**Uploading `{MEDIA}`** (3c and 3d, after the block is in the body). When `{MEDIA}` is non-empty, run one `gh pr edit` with a literal, quoted `--attach "<path>"` argument per file. `gh` rewrites matching references in the body to the uploaded assets. On success, print `  ✓ attach — <N> file(s)`. On a non-zero exit, print `  ⚠ attach — upload failed: <gh stderr>` and continue; `gh` keeps the uploads that succeeded.
 
-Print exactly one evidence line:
+**Failure policy**: evidence never blocks the ship. A failed or infeasible run becomes an incomplete-evidence line, and a failed upload is a warning. Only the evidence body write in 3d can STOP.
+
+When the step produces evidence or finds author evidence, print exactly one evidence line:
 
 - `  ✓ evidence — just demo <name>[, <name>…] (before + after)`
 - `  ✓ evidence — by hand (before + after)`
 - `  ✓ evidence — No evidence: <reason>`
 - `  ✓ evidence — existing (author-provided)`
+- `  ✓ evidence — existing (current)` (3d only, when a concurrent run already published current evidence)
+- `  ⚠ evidence — skipped: ambiguous fab evidence markers; keep one start/end pair`
 - `  ⚠ evidence — incomplete: <missing>`
 
-After an attach line runs, print `  ✓ attach — <N> file(s)`, or `  ⚠ attach — upload failed: <gh stderr>` on a non-zero exit.
+When evidence mixes rungs, print the `⚠` line if any part is incomplete. Otherwise, print the line for the rung that produced the most surfaces.
 
 #### 3c. Create PR (if no OPEN PR exists — `pr_state` is `none` or `CLOSED`)
 
@@ -387,7 +411,6 @@ After an attach line runs, print `  ✓ attach — <N> file(s)`, or `  ⚠ attac
 
    Author `## Summary` and `## Changes` only at creation. `{EVIDENCE}` is the Step 3b-bis block; omit it only when the caller skips Step 3b-bis.
 
-
    **Summary text**: 1–3 sentences. Source:
    - If `{has_fab}` AND `{has_intake}`: derive from intake's `## Why` section.
    - Otherwise: auto-generate from commit messages or `git diff --stat`.
@@ -398,11 +421,11 @@ After an attach line runs, print `  ✓ attach — <N> file(s)`, or `  ⚠ attac
 
    Print after body assembly: `  ✓ body  — meta + summary + changes + evidence` (skip the "meta" token when `$META` was empty/omitted, and the "evidence" token when `{EVIDENCE}` was omitted).
 
-4. Create PR: `gh pr create --draft --base "$base_branch" --title "{pr_title}" --body "<body>"` (where `{pr_title}` is the already-prefixed title from step 2; `<body>` is the assembled body from step 3 including the Meta block when `{has_fab}`; `$base_branch` is the PR target from Step 1)
+4. Create PR: write the assembled body to a temporary file outside the repository, then run `gh pr create --draft --base "$base_branch" --title "{pr_title}" --body-file "$tmp"` and remove the file. `{pr_title}` is the already-prefixed title from step 2. The body comes from step 3 and includes the Meta block when `{has_fab}`. `$base_branch` is the PR target from Step 1. The body file keeps transcript backticks and shell syntax literal.
    - If body generation failed for any reason → create with `gh pr create --draft --base "$base_branch" --fill` instead (silent fallback; evaluated before the creation attempt, so a body failure never reaches the STOP below)
    - If PR creation itself fails → report the error and STOP
 5. Get the PR URL: `gh pr view --json url -q '.url'`
-6. If Step 3b-bis printed a `gh pr edit --attach …` line, run it now. If the `--fill` fallback created the PR, add `{EVIDENCE}` with 3d's evidence upsert.
+6. If the `--fill` fallback created the PR and Step 3b-bis produced `{EVIDENCE}`, run 3d's evidence upsert. That upsert owns the `{MEDIA}` upload. Otherwise, upload `{MEDIA}` once here, per Step 3b-bis.
 
 Print: `  ✓ pr     — <PR URL>`
 
@@ -410,7 +433,17 @@ Print: `  ✓ pr     — <PR URL>`
 
 #### 3d. Sync an existing OPEN PR (if an OPEN PR already existed)
 
-**Meta** (only when `{has_fab}`): run `fab pr-sync` with the resolved inputs (`_cli-fab-pr.md` § fab pr-sync):
+**Meta** (only when `{has_fab}`). Guard first, without reasoning about fences. On entry to this step, re-read the body losslessly. Evidence production may have run long enough for the author to edit the PR, so base every check below on this fresh read. Then work out the **Meta region** from whole-line markers:
+
+- When there is exactly one `<!-- fab pr-meta:start -->` line followed by exactly one `<!-- fab pr-meta:end -->` line, the region runs from the start line through the end line.
+- Otherwise, the region runs from the first `## Meta` line or lone start marker to the end of the body. This is conservative, because `fab pr-sync` judges the legacy span's end by fences.
+
+Apply Step 3b-bis's marker scan to the fresh read, then decide:
+
+- **Fab evidence markers ambiguous**: skip the sync and write nothing to the body in this step, because an ambiguous body is never written. Print `  ⚠ meta   — skipped: ambiguous fab evidence markers; keep one evidence start/end pair outside the Meta block`, and continue.
+- **Author-evidence signal or `<!-- fab evidence:` line inside the region**: skip the sync, because it would delete that evidence or split the evidence block. Print `  ⚠ meta   — skipped: evidence sits inside the ## Meta region; move it below the Meta block to enable sync`, and continue.
+
+Otherwise, run `fab pr-sync` with the resolved inputs (`_cli-fab-pr.md` § fab pr-sync):
 
 ```bash
 fab pr-sync "{name}" --type {type} --issues "{issues}"
@@ -420,12 +453,14 @@ If it exits non-zero, report the error and STOP. On a no-op, continue silently.
 
 Print (ONLY when an edit was actually made): `  ✓ meta   — synced ## Meta on existing PR`
 
-**Evidence upsert** (only when Step 3b-bis produced `{EVIDENCE}` on this invocation): re-read the body with `gh pr view --json body -q .body`, which reflects the Meta sync, and splice `{EVIDENCE}` in:
+**Evidence upsert** (only when Step 3b-bis produced `{EVIDENCE}` on this invocation). Re-read the body losslessly again. This read reflects the Meta sync and any later author edits. Then apply Step 3b-bis's marker-first rules to that body. If the markers are now ambiguous, write nothing, drop `{MEDIA}`, and print the `⚠ evidence — skipped` line:
 
-- When the body has both `<!-- fab evidence:start -->` and `<!-- fab evidence:end -->`, replace everything from the start marker through the end marker, inclusive.
-- Otherwise, append `{EVIDENCE}` after a blank line at the end of the body.
+- **Current fab block present** (a concurrent run already published evidence for this code and base): write nothing, drop `{MEDIA}`, and print `  ✓ evidence — existing (current)` in place of the earlier evidence line.
+- **Stale fab block present**: replace it from its start-marker line through its end-marker line, inclusive.
+- **No fab block, author evidence present**: write nothing. The author's evidence wins. Print `  ✓ evidence — existing (author-provided)` in place of the earlier evidence line, and drop `{MEDIA}`.
+- **Neither**: append `{EVIDENCE}` after a blank line at the end of the body.
 
-Leave every other byte intact. Write the body to a temporary file outside the repository and run `gh pr edit --body-file "$tmp"`, then remove the file. If the edit fails, report the error and STOP; the ship stage stays `active` for a re-run. Then run any attach line Step 3b-bis printed.
+Leave every other byte intact. Write the body to a temporary file outside the repository, run `gh pr edit --body-file "$tmp"`, then remove the file. If the edit fails, report the error and STOP. The ship stage stays `active`, and the stale or missing block is produced again on the re-run. After a successful write, upload `{MEDIA}` once, per Step 3b-bis.
 
 ### Step 4a: Record PR URL
 
