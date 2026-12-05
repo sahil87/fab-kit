@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sahil87/fab-kit/src/go/fab/internal/archive"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/kitpath"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/log"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/resolve"
@@ -165,33 +166,13 @@ func Rename(fabRoot, currentFolder, newSlug string) (string, error) {
 		expectedOld := fmt.Sprintf("fab/changes/%s/.status.yaml", currentFolder)
 		if target == expectedOld {
 			newTarget := fmt.Sprintf("fab/changes/%s/.status.yaml", newName)
-			_ = setActivePointer(repoRoot, newTarget)
+			_ = resolve.SetActivePointer(repoRoot, newTarget)
 		}
 	}
 
 	_ = log.Command(fabRoot, "changeman-rename", newName, "--folder "+currentFolder+" --slug "+newSlug)
 
 	return newName, nil
-}
-
-// setActivePointer atomically points .fab-status.yaml at target: the symlink
-// is created under a unique temp name and renamed over the pointer — rename
-// replaces the old link atomically on POSIX, so concurrent readers never
-// observe a missing pointer and concurrent switches never race into EEXIST
-// (mz4q F05). Shared by Switch and Rename, matching the temp+rename
-// convention of statusfile.Save.
-func setActivePointer(repoRoot, target string) error {
-	symlinkPath := filepath.Join(repoRoot, ".fab-status.yaml")
-	tmpPath := filepath.Join(repoRoot, fmt.Sprintf(".fab-status.yaml.%d.tmp", os.Getpid()))
-	_ = os.Remove(tmpPath) // stale temp from a crashed prior attempt
-	if err := os.Symlink(target, tmpPath); err != nil {
-		return fmt.Errorf("create .fab-status.yaml symlink: %w", err)
-	}
-	if err := os.Rename(tmpPath, symlinkPath); err != nil {
-		_ = os.Remove(tmpPath)
-		return fmt.Errorf("activate .fab-status.yaml symlink: %w", err)
-	}
-	return nil
 }
 
 // Switch changes the active change pointer.
@@ -203,7 +184,7 @@ func Switch(fabRoot, name string) (string, error) {
 
 	repoRoot := filepath.Dir(fabRoot)
 	target := fmt.Sprintf("fab/changes/%s/.status.yaml", folder)
-	if err := setActivePointer(repoRoot, target); err != nil {
+	if err := resolve.SetActivePointer(repoRoot, target); err != nil {
 		return "", err
 	}
 
@@ -299,38 +280,26 @@ func SwitchNone(fabRoot string) string {
 // appends a true_impact column to each row via impactColumn: the compact
 // "{impl}i+{tests}t={total}" split when a tests sub-block is present, else the
 // single net value ("excluding.net" when present, else "net", else "—").
-func ListWithOptions(fabRoot string, archive, showStats bool) ([]string, error) {
-	scanDir := filepath.Join(fabRoot, "changes")
-	if archive {
-		scanDir = filepath.Join(fabRoot, "changes", "archive")
+func ListWithOptions(fabRoot string, archived, showStats bool) ([]string, error) {
+	if archived {
+		return archive.List(fabRoot)
 	}
-
-	if _, err := os.Stat(scanDir); os.IsNotExist(err) {
-		if archive {
-			return nil, nil // empty is valid for archive
-		}
+	scanDir := filepath.Join(fabRoot, "changes")
+	folders, err := resolve.ChangeFolders(scanDir)
+	if os.IsNotExist(err) {
 		return nil, fmt.Errorf("fab/changes/ not found.")
 	}
-
-	entries, err := os.ReadDir(scanDir)
 	if err != nil {
 		return nil, err
 	}
 
 	var results []string
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		if !archive && e.Name() == "archive" {
-			continue
-		}
-
-		statusPath := filepath.Join(scanDir, e.Name(), ".status.yaml")
+	for _, name := range folders {
+		statusPath := filepath.Join(scanDir, name, ".status.yaml")
 		statusFile, loadErr := sf.Load(statusPath)
 
 		if loadErr != nil {
-			row := fmt.Sprintf("%s:unknown:unknown", e.Name())
+			row := fmt.Sprintf("%s:unknown:unknown", name)
 			if showStats {
 				row += ":—"
 			}
@@ -338,7 +307,7 @@ func ListWithOptions(fabRoot string, archive, showStats bool) ([]string, error) 
 			// Echo the actual load error (mz4q F06): a YAML parse failure on
 			// an existing file (e.g. git merge-conflict markers — the file is
 			// git-tracked) must be distinguishable from absence.
-			fmt.Fprintf(os.Stderr, "Warning: failed to load .status.yaml for %s: %v\n", e.Name(), loadErr)
+			fmt.Fprintf(os.Stderr, "Warning: failed to load .status.yaml for %s: %v\n", name, loadErr)
 			continue
 		}
 
@@ -346,7 +315,7 @@ func ListWithOptions(fabRoot string, archive, showStats bool) ([]string, error) 
 		c := statusFile.Confidence
 		// confidence.indicative is retired (1.10.0): the row no longer emits a
 		// 5th field. Format is now name:display_stage:display_state:score.
-		row := fmt.Sprintf("%s:%s:%s:%.1f", e.Name(), ds, dstate, c.Score)
+		row := fmt.Sprintf("%s:%s:%s:%.1f", name, ds, dstate, c.Score)
 		if showStats {
 			row += ":" + impactColumn(statusFile)
 		}

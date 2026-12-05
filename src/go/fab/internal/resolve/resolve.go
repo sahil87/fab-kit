@@ -126,7 +126,7 @@ func resolveOverride(changesDir, override string) (string, error) {
 		return "", fmt.Errorf("fab/changes/ not found.")
 	}
 
-	folders, err := listChangeFolders(changesDir)
+	folders, err := ChangeFolders(changesDir)
 	if err != nil {
 		return "", err
 	}
@@ -197,7 +197,7 @@ func resolveFromCurrent(fabRoot, changesDir string) (string, error) {
 	var candidates []string
 	entries, _ := os.ReadDir(changesDir)
 	for _, e := range entries {
-		if !e.IsDir() || e.Name() == "archive" {
+		if !e.IsDir() {
 			continue
 		}
 		statusPath := filepath.Join(changesDir, e.Name(), ".status.yaml")
@@ -232,16 +232,48 @@ func ExtractFolderFromSymlink(target string) string {
 	return ""
 }
 
-func listChangeFolders(changesDir string) ([]string, error) {
+// ChangeFolders lists direct child directories with a change name or a status file.
+// A well-formed name remains visible for diagnosing a missing status file.
+func ChangeFolders(changesDir string) ([]string, error) {
 	entries, err := os.ReadDir(changesDir)
 	if err != nil {
 		return nil, err
 	}
 	var folders []string
 	for _, e := range entries {
-		if e.IsDir() && e.Name() != "archive" {
-			folders = append(folders, e.Name())
+		if !e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		date, rest, _ := strings.Cut(name, "-")
+		id, slug, _ := strings.Cut(rest, "-")
+		if len(date) == 6 && strings.Trim(date, "0123456789") == "" && len(id) == 4 && slug != "" {
+			folders = append(folders, name)
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(changesDir, name, ".status.yaml")); !os.IsNotExist(err) {
+			folders = append(folders, name)
 		}
 	}
 	return folders, nil
+}
+
+// SetActivePointer atomically points .fab-status.yaml at target: the symlink
+// is created under a unique temp name and renamed over the pointer — rename
+// replaces the old link atomically on POSIX, so concurrent readers never
+// observe a missing pointer and concurrent switches never race into EEXIST
+// (mz4q F05). Shared by Switch and Rename, matching the temp+rename
+// convention of statusfile.Save.
+func SetActivePointer(repoRoot, target string) error {
+	symlinkPath := filepath.Join(repoRoot, ".fab-status.yaml")
+	tmpPath := filepath.Join(repoRoot, fmt.Sprintf(".fab-status.yaml.%d.tmp", os.Getpid()))
+	_ = os.Remove(tmpPath) // stale temp from a crashed prior attempt
+	if err := os.Symlink(target, tmpPath); err != nil {
+		return fmt.Errorf("create .fab-status.yaml symlink: %w", err)
+	}
+	if err := os.Rename(tmpPath, symlinkPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("activate .fab-status.yaml symlink: %w", err)
+	}
+	return nil
 }

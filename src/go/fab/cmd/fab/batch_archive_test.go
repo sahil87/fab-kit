@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	archivePkg "github.com/sahil87/fab-kit/src/go/fab/internal/archive"
 )
 
 func TestIsArchivable_HydrateDone(t *testing.T) {
@@ -144,65 +146,26 @@ func TestListArchivable_None(t *testing.T) {
 	}
 }
 
-func TestArchiveLoop(t *testing.T) {
-	dir := t.TempDir()
-	fabRoot := filepath.Join(dir, "fab")
-	changesDir := filepath.Join(fabRoot, "changes")
+func TestRunBatchArchive_SkipsDirtyChangeAndContinues(t *testing.T) {
+	root := t.TempDir()
+	clean := makeArchivable(t, root, "260401-bb22-clean")
+	dirty := makeArchivable(t, root, "260401-aa11-dirty")
+	commitArchiveFixture(t, root)
+	mustWrite(t, filepath.Join(dirty, "intake.md"), "local edits")
+	chdirTestEnv(t, root, nil)
 
-	// Helper to create an archivable change folder (intake + hydrate: done).
-	makeChange := func(folder, title string) {
-		cd := filepath.Join(changesDir, folder)
-		os.MkdirAll(cd, 0o755)
-		os.WriteFile(filepath.Join(cd, ".status.yaml"), []byte("progress:\n  hydrate: done\n"), 0o644)
-		os.WriteFile(filepath.Join(cd, "intake.md"), []byte("# Intake: "+title+"\n"), 0o644)
+	out, stderr, code := runFabCLI(t, "batch", "archive", "--yes")
+	if code != 0 || !strings.Contains(out, "Archived 1, skipped 1, failed 0.") {
+		t.Fatalf("batch archive: exit %d, stdout %q, stderr %q", code, out, stderr)
 	}
-
-	makeChange("260401-aa11-first-change", "First change")
-	makeChange("260401-bb22-second-change", "Second change")
-
-	// A third change that is already archived (destination exists) → skipped.
-	thirdFolder := "260401-cc33-third-change"
-	makeChange(thirdFolder, "Third change")
-	archivedDest := filepath.Join(changesDir, "archive", "2026", "04")
-	os.MkdirAll(filepath.Join(archivedDest, thirdFolder), 0o755)
-
-	var out, errOut bytes.Buffer
-	resolved := []string{
-		"260401-aa11-first-change",
-		"260401-bb22-second-change",
-		thirdFolder,
+	if !strings.Contains(stderr, "skipped") || !strings.Contains(stderr, "260401-aa11-dirty/intake.md") {
+		t.Fatalf("missing guard reason: %s", stderr)
 	}
-	archived, skipped, failed := archiveLoop(&out, &out, &errOut, fabRoot, resolved)
-
-	if archived != 2 {
-		t.Errorf("archived = %d, want 2", archived)
+	if _, err := os.Stat(clean); !os.IsNotExist(err) {
+		t.Errorf("clean folder should be gone: %v", err)
 	}
-	if skipped != 1 {
-		t.Errorf("skipped = %d, want 1 (already-archived third change)", skipped)
-	}
-	if failed != 0 {
-		t.Errorf("failed = %d, want 0", failed)
-	}
-
-	// Both archivable changes moved under archive/2026/04/.
-	for _, f := range []string{"260401-aa11-first-change", "260401-bb22-second-change"} {
-		moved := filepath.Join(archivedDest, f)
-		if _, err := os.Stat(moved); os.IsNotExist(err) {
-			t.Errorf("%s not found in archive/2026/04/", f)
-		}
-		orig := filepath.Join(changesDir, f)
-		if _, err := os.Stat(orig); !os.IsNotExist(err) {
-			t.Errorf("%s should be removed from changes/ after archive", f)
-		}
-	}
-
-	// Footer reflects the counts.
-	if !strings.Contains(out.String(), "Archived 2, skipped 1, failed 0.") {
-		t.Errorf("footer missing or wrong, got:\n%s", out.String())
-	}
-	// Already-archived third change is reported as skipped, not failed.
-	if !strings.Contains(out.String(), thirdFolder+" — already archived, skipping") {
-		t.Errorf("expected third change reported as skipped, got:\n%s", out.String())
+	if data, err := os.ReadFile(filepath.Join(dirty, "intake.md")); err != nil || string(data) != "local edits" {
+		t.Fatalf("dirty folder changed: %q, %v", data, err)
 	}
 }
 
@@ -235,6 +198,13 @@ func TestBatchArchiveCmd_Structure(t *testing.T) {
 	}
 	if cmd.Flags().ShorthandLookup("q") == nil {
 		t.Error("missing -q shorthand for --quiet")
+	}
+}
+
+func TestBatchArchiveHelpDescribesStagedDeletions(t *testing.T) {
+	out, stderr, code := runFabCLI(t, "batch", "archive", "--help")
+	if code != 0 || !strings.Contains(out, "Stage folder deletions and archive ledger entries") {
+		t.Fatalf("batch archive help: exit %d, stdout %q, stderr %q", code, out, stderr)
 	}
 }
 
@@ -314,8 +284,14 @@ func TestRunBatchArchive_EmptyBareSetIsBenignNoOpBeforeGuard(t *testing.T) {
 func TestRunBatchArchive_ArchivedNameSoftSkips(t *testing.T) {
 	root := t.TempDir()
 	folder := "260310-abcd-my-change"
-	archivedDir := filepath.Join(root, "fab", "changes", "archive", "2026", "03", folder)
-	os.MkdirAll(archivedDir, 0o755)
+	fabRoot := filepath.Join(root, "fab")
+	if err := os.MkdirAll(filepath.Join(fabRoot, "changes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archivePkg.AppendRecord(fabRoot, archivePkg.Record{ID: "abcd", Name: folder, Path: "fab/changes/" + folder}); err != nil {
+		t.Fatal(err)
+	}
+	commitArchiveFixture(t, root)
 	chdirTestEnv(t, root, map[string]string{})
 
 	cmd := batchArchiveCmd()
@@ -393,6 +369,7 @@ func TestRunBatchArchive_YesArchivesAllNoPrompt(t *testing.T) {
 	fabRoot := filepath.Join(root, "fab")
 	f1 := makeArchivable(t, root, "260401-aa11-first")
 	f2 := makeArchivable(t, root, "260401-bb22-second")
+	commitArchiveFixture(t, root)
 	chdirTestEnv(t, root, map[string]string{})
 
 	cmd := batchArchiveCmd()
@@ -409,7 +386,7 @@ func TestRunBatchArchive_YesArchivesAllNoPrompt(t *testing.T) {
 	if !strings.Contains(out.String(), "Archived 2, skipped 0, failed 0.") {
 		t.Errorf("expected both archived, got:\n%s", out.String())
 	}
-	// Both source folders gone (moved into archive/).
+	// Both source folder deletions are staged.
 	for _, d := range []string{f1, f2} {
 		if _, err := os.Stat(d); !os.IsNotExist(err) {
 			t.Errorf("%s should be removed from changes/ after --yes archive", d)
@@ -424,6 +401,7 @@ func TestRunBatchArchive_BarePromptYesArchives(t *testing.T) {
 	root := t.TempDir()
 	folder := "260401-aa11-first"
 	changeDir := makeArchivable(t, root, folder)
+	commitArchiveFixture(t, root)
 	chdirTestEnv(t, root, map[string]string{})
 	forceTTY(t, true)
 
@@ -452,6 +430,7 @@ func TestRunBatchArchive_BarePromptYesArchives(t *testing.T) {
 func TestRunBatchArchive_BarePromptYesWordArchives(t *testing.T) {
 	root := t.TempDir()
 	makeArchivable(t, root, "260401-aa11-first")
+	commitArchiveFixture(t, root)
 	chdirTestEnv(t, root, map[string]string{})
 	forceTTY(t, true)
 
@@ -559,6 +538,7 @@ func TestRunBatchArchive_ExplicitArgsNoPrompt(t *testing.T) {
 	root := t.TempDir()
 	folder := "260401-aa11-first"
 	changeDir := makeArchivable(t, root, folder)
+	commitArchiveFixture(t, root)
 	chdirTestEnv(t, root, map[string]string{})
 	forceTTY(t, false) // explicit args must ignore the guard
 
@@ -655,6 +635,7 @@ func TestRunBatchArchive_QuietYesFooterOnly(t *testing.T) {
 	root := t.TempDir()
 	makeArchivable(t, root, "260401-aa11-first")
 	makeArchivable(t, root, "260401-bb22-second")
+	commitArchiveFixture(t, root)
 	chdirTestEnv(t, root, map[string]string{})
 
 	cmd := batchArchiveCmd()
@@ -687,6 +668,7 @@ func TestRunBatchArchive_QuietExplicitArgsFooterOnly(t *testing.T) {
 	root := t.TempDir()
 	folder := "260401-aa11-first"
 	makeArchivable(t, root, folder)
+	commitArchiveFixture(t, root)
 	chdirTestEnv(t, root, map[string]string{})
 
 	cmd := batchArchiveCmd()
@@ -736,6 +718,7 @@ func TestRunBatchArchive_QuietEmptySetRetainsNoOp(t *testing.T) {
 func TestRunBatchArchive_QuietRetainsStderr(t *testing.T) {
 	root := t.TempDir()
 	makeArchivable(t, root, "260401-aa11-first")
+	commitArchiveFixture(t, root)
 	chdirTestEnv(t, root, map[string]string{})
 
 	cmd := batchArchiveCmd()

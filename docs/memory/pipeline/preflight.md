@@ -50,7 +50,7 @@ Every failure returns a Go error, which cobra surfaces on stderr with a non-zero
 
 ### Change-Name Override
 
-The optional positional `[change-name]` argument is passed through to `resolve.ToFolder` as the override, replacing default resolution via the `.fab-status.yaml` symlink. Resolution is exact-match-first, then case-insensitive substring matching against non-archive folder names, so full folder names, partial slugs, and 4-char IDs all work. The override is **transient** — `.fab-status.yaml` is never modified — which is what lets parallel sessions target different changes concurrently.
+The optional positional `[change-name]` argument is passed through to `resolve.ToFolder` as the override, replacing default resolution via the `.fab-status.yaml` symlink. Resolution is exact-match-first, then case-insensitive substring matching against active change folder names, so full folder names, partial slugs, and 4-char IDs all work. The override is **transient** — `.fab-status.yaml` is never modified — which is what lets parallel sessions target different changes concurrently.
 
 ### Preflight Is a Writer at the Orient Seam
 

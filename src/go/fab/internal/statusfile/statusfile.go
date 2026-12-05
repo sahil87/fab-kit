@@ -157,6 +157,11 @@ func Load(path string) (*StatusFile, error) {
 		return nil, fmt.Errorf("read status file %s: %w", path, err)
 	}
 
+	return Parse(data, path)
+}
+
+// Parse decodes a .status.yaml document from disk or Git.
+func Parse(data []byte, path string) (*StatusFile, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, fmt.Errorf("invalid YAML in %s: %w", path, err)
@@ -429,8 +434,7 @@ type StageState struct {
 //
 // Write-time key insertion (mz4q F07): struct fields whose key is absent from
 // the parsed document are inserted instead of silently dropped. Sparse
-// documents are real — restored pre-0.24.0 archives (migrations never touch
-// fab/changes/archive/**) and hand-edited files — and exit-0 commands whose
+// documents are real — restored pre-0.24.0 archives and hand-edited files — and exit-0 commands whose
 // write vanished feed wrong state into autonomous pipelines. Command-mutated
 // keys (issues, prs, plan, confidence, stage_metrics, last_updated) are
 // always ensured; identity scalars (name, change_type) only when non-empty,

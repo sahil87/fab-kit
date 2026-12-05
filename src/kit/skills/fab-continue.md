@@ -25,7 +25,7 @@ description: "Advance the active change one pipeline stage — intake, apply, re
 
 Advance through the 6-stage Fab pipeline one step at a time. Each invocation handles the current stage's work and transitions to the next. When called with a stage argument, resets to that stage and re-runs from there.
 
-Use `/fab-switch --none` to deactivate the change and `/fab-archive` to archive it.
+Use `/fab-switch --none` to deactivate the change.
 
 ---
 

@@ -575,7 +575,7 @@ Starlight lesson) so editing it never touches the hot index row.
 The **body states current truth in present tense** (FKF §3.3): no transition narration ("renamed
 X→Y in {id}", "this inverts {id}'s claim", "was `old.value`") and no description of superseded
 behavior — the previous state lives in the per-folder generated `log.md` (§6), git history, and
-archived change folders. Body provenance is citation-only: a trailing `(change-id)` and the
+archived artifacts recoverable from Git. Body provenance is citation-only: a trailing `(change-id)` and the
 `*Introduced by*: {change-name}` field on a Design Decision. **Headings carry no change-ids** — a
 heading names its topic (`## Dispatch States`), never a change (`### Dispatch States (xu0k)`); a
 change-id stays a citation in body text. **No operational TODOs** — follow-up work items belong in
@@ -661,4 +661,13 @@ When `/fab-continue` (hydrate) hydrates `plan.md` `## Requirements` into memory:
 3. **Post-hydrate self-check (before regen)**: Re-read every file touched *this run* and strip any transition phrasing / change-keyed delta paragraph / change-id heading reflexively introduced; confirm each touched `description:` still routes. A self-review of this run's own writes, not a corpus sweep.
 4. **Index updates**: Run `fab docs-index docs/memory` — it regenerates the root (domains-only) and every domain index deterministically from folder contents + frontmatter. Never hand-edit index rows; the command is the single writer.
 5. **What-changed summary (not a changelog row)**: Record the one-line what-changed **once** via `fab status set-summary {change} "<summary>"` — the C-lite `summary:` source field (FKF §6.3) that `fab docs-index docs/memory` joins with git history to generate the per-folder `log.md`. Memory files carry **no `## Changelog` table** (§3.3).
-6. **Archive index**: Maintain `fab/changes/archive/index.md` listing all completed changes (most-recent-first). Each entry includes the change folder name and a one-line description. `/fab-archive` (via `fab change archive`) prepends the entry when moving a change into the date-bucketed archive.
+
+## Archive Ledger
+
+Optional post-merge archiving writes one compact JSON object per line to
+`fab/changes/archive.jsonl`, created on first append. Each record has the
+ordered keys `id`, `name`, `title`, `summary`, `prs`, and `path`. The
+summary defaults to an empty string and PRs default to an empty array.
+The path is repo-relative and records the folder's location at deletion.
+Git history supplies the artifacts on restore. Memory log generation reads
+archived summaries from the ledger and active summaries from status files.

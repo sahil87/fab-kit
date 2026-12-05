@@ -1,5 +1,5 @@
 // Package intake derives mechanical, agent-free descriptions for a change
-// from its intake.md, used to populate the archive index.
+// from its intake.md, used to populate the archive ledger.
 package intake
 
 import (
@@ -43,7 +43,11 @@ func Title(changeDir string) string {
 // slug (the folder-name segment after the "YYMMDD-XXXX-" prefix, with hyphens
 // replaced by spaces).
 func DescriptionFor(fabRoot, folder string) string {
-	changeDir := filepath.Join(fabRoot, "changes", folder)
+	return DescriptionFromDir(filepath.Join(fabRoot, "changes", folder), folder)
+}
+
+// DescriptionFromDir also accepts change directories in the legacy layout.
+func DescriptionFromDir(changeDir, folder string) string {
 	if title := Title(changeDir); title != "" {
 		return title
 	}

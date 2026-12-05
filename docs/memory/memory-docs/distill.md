@@ -62,7 +62,7 @@ The skill's closing `Next:` line reports **surveyed truth** — the **skipped/re
 A rewrite transforms each topic file to the FKF present-truth style, citing the shipped extract `$(fab kit-path)/reference/fkf.md` (deployed skills reach the extract; the dev-repo `docs/specs/fkf.md` is absent in user repos). A rewrite:
 
 - **Removes transition narration** — "renamed X→Y in {id}", "this inverts/supersedes {id}'s claim", "was `old.value`", "superseding the historical …", and similar retrospective prose.
-- **Removes superseded-state descriptions** — the body carries only what IS; previous states belong to the per-folder generated `log.md`, git history, and archived change folders.
+- **Removes superseded-state descriptions** — the body states current behavior. The generated per-folder `log.md` and Git history retain earlier states and archived change artifacts.
 - **Keeps allowed provenance** — trailing `(change-id)` citations and the `*Introduced by*: {change-name}` field on Design Decisions. **Bare 4-char ids count the same as dated ids**: in trailing-citation position they stay; woven into narration they go with the narration (§3.3 defines allowed provenance by position/form, not id format).
 - **Fixes `description:` frontmatter** — strips change-ids (§3.2 bans both a trailing `— xu0k`-style suffix and a `(d9rs)`-style citation) and compresses an over-cap value to the **≤500-character** single-line routing-signal shape, moving displaced routing-irrelevant detail into the body where it is not already present.
 
@@ -82,7 +82,7 @@ The Step 2 report and completion line carry matching counters for the four class
 Token savings come from dropping narration, **never** rationale. Every removal candidate is classified **intent first**: does it carry durable intent — a deliberate-behavior defense, a "don't re-break this", a rejected alternative?
 
 - **Durable intent → relocate into `## Design Decisions`** (`Why` / `Rejected`) as present-tense design intent, **regardless of where else it is recorded** — it is never deleted. This repo's history shows agents repeatedly "fixing" deliberate behavior (e.g. the Copilot poll-predicate); the distilled file must retain those defenses.
-- **Intent-free narration recorded elsewhere → delete.** Deletion is safe only for narration whose content already lives in the per-folder `log.md`, git history, or an archived change folder.
+- **Intent-free narration recorded elsewhere → delete.** Deletion is safe only for narration whose content already lives in the per-folder `log.md` or Git history.
 - **When in doubt, relocate.** The safe default preserves; it does not delete.
 
 ### Generated-File Exclusions and the Tombstone Exemption

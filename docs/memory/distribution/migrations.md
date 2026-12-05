@@ -307,6 +307,12 @@ New projects get this line from the scaffold; the migration surfaces it to proje
 - **Verification.** `yq 'has("agent") or has("agent_presets") or has("clis") or has("providers")'` prints `false` for both files; the new machine file exists when an old one did; `fab dispatch resolve apply -o yaml` succeeds; `fab agent` exits 2; a re-run is a no-op.
 - **Version slot.** FROM is the released `2.31.2`, TO the next minor `2.32.0` (a config-schema removal), per the `2.18.1-to-2.19.0` precedent; the range is release-owned.
 
+### `2.32.8-to-2.33.0` Archive Ledger Migration
+
+`src/kit/migrations/2.32.8-to-2.33.0.md` converts the legacy archive tree to `fab/changes/archive.jsonl`. The migration skips if the legacy directory is absent. It checks `fab change archive --help` for `--migrate-legacy` and stops with an upgrade message if the flag is unavailable.
+
+The migration runs `fab change archive --migrate-legacy --report` and reports the summary and skipped folders. It stages the ledger and eligible deletions for the caller to commit. Verification uses `git status --short` for the staged changes and `fab change list --archive` for the ledger names. [Conversion and interrupted-run recovery](/pipeline/change-lifecycle.md#converting-the-legacy-archive)
+
 ### Version Drift Detection
 
 - **`fab upgrade-repo`**: after sync, runs `DiscoverMigrations` against the target version's cached `migrations/` dir and the current `fab/.kit-migration-version` (mechanical relevance check, not string inequality). Three terminal cases:
@@ -326,6 +332,16 @@ Handled by `fab-kit sync` during structural bootstrap:
 - **Already exists**: preserves existing value
 
 ## Design Decisions
+
+### Legacy Archive Conversion Runs in the Binary
+
+**Decision**: The migration delegates conversion to `fab change archive --migrate-legacy`.
+
+**Why**: One testable, repeatable implementation can apply Git's data-loss checks and stage the ledger with the deletions. The binary-owned FKF log rebuild uses the same migration pattern.
+
+**Rejected**: Agent-executed Markdown steps that write ledger JSON and stage folder deletions independently.
+
+*Introduced by*: 261204-jmr3-archive-deletes-into-jsonl-ledger
 
 ### Range-Based Migration Applicability
 **Decision**: Migration files define a FROM-TO version range. A migration applies when `FROM <= fab/.kit-migration-version < TO`. Any release can ship a migration file. The release author decides — the system does not impose rules based on bump type.

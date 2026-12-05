@@ -103,31 +103,37 @@ func ExtractContent(backlogPath, id string) (string, error) {
 // The item is flipped where it sits; it is never moved to another section.
 // MarkDone is idempotent.
 func MarkDone(backlogPath, id string) (string, error) {
-	// internal/lines reuse (260612-tb6f, absorbing hv7t's deletion candidate):
-	// per-line "\r" trimming means a rewrite of a CRLF file normalizes line
-	// endings to LF — acceptable, backlog.md is fab-generated (LF).
-	body, err := lines.ReadFileLines(backlogPath)
+	data, err := os.ReadFile(backlogPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "not_found", nil
 		}
 		return "not_found", err
 	}
+	updated, status := MarkDoneContent(data, id)
+	if status == "marked" {
+		if err := os.WriteFile(backlogPath, updated, 0644); err != nil {
+			return "not_found", err
+		}
+	}
+	return status, nil
+}
+
+// MarkDoneContent applies the same exact-ID mark to an in-memory backlog.
+func MarkDoneContent(data []byte, id string) ([]byte, string) {
+	body := lines.Split(string(data))
 
 	checkedRe := regexp.MustCompile(`^- \[x\] \[` + regexp.QuoteMeta(id) + `\]`)
 	uncheckedRe := regexp.MustCompile(`^- \[ \] \[` + regexp.QuoteMeta(id) + `\]`)
 
 	for i, line := range body {
 		if checkedRe.MatchString(line) {
-			return "already", nil
+			return data, "already"
 		}
 		if uncheckedRe.MatchString(line) {
 			body[i] = strings.Replace(line, "- [ ]", "- [x]", 1)
-			if err := os.WriteFile(backlogPath, []byte(strings.Join(body, "\n")), 0644); err != nil {
-				return "not_found", err
-			}
-			return "marked", nil
+			return []byte(strings.Join(body, "\n")), "marked"
 		}
 	}
-	return "not_found", nil
+	return data, "not_found"
 }

@@ -60,7 +60,7 @@ Resolve the active change and load its state by running the preflight script:
 4. **Log command**: Call `fab log command "<skill-name>" "<id>"` where `<skill-name>` is the invoking skill (e.g., `fab-continue`) and `<id>` is the `id` field from the preflight YAML output.
 5. Load all completed artifacts in the change folder (`intake.md`, `plan.md`) — read each file that exists so you have full context of what has been decided so far.
 
-> **Change-name override**: An explicit change resolves by case-insensitive substring against unarchived change folders. It accepts full folder names, partial slugs, and four-character IDs, and leaves the active pointer intact.
+> **Change-name override**: An explicit change resolves by case-insensitive substring against active change folders in `fab/changes/`. It accepts full folder names, partial slugs, and four-character IDs, and leaves the active pointer intact.
 
 See `_cli-fab.md` § fab preflight (extended) for validation.
 
@@ -144,7 +144,7 @@ Command signatures and flags are documented in `_cli-fab.md`, `_cli-fab-lifecycl
 | `fab preflight [<change>]` | Validate init + resolve active change; outputs YAML with `id`/`name`/`change_dir`/`stage`/`display_stage`/`display_state`/`progress`/`plan`/`confidence`. Non-zero exit on error. | `fab preflight` |
 | `fab score [--check-gate] [--stage intake] <change>` | See § Confidence Scoring. | `fab score --check-gate --stage intake <id>` |
 | `fab log command "<skill>" [<change>]` | Best-effort command telemetry — always exits 0 given valid usage (internal failures become a stderr warning, never an error; cobra arg-count errors are usage errors that exit 2 before RunE). No shell guard needed. | `fab log command "fab-continue" "<id>"` |
-| `fab change <sub>` | Change lifecycle: `new --slug <slug>`, `switch <name>\|--none`, `resolve [<override>]`, `rename`, `list [--archive] [--show-stats]`, `archive <change>`, `restore <change> [--switch]`. | `fab resolve --folder` *(note: the query flags live on top-level `fab resolve` only — `fab change resolve` takes a bare `[<override>]`, no flags)* |
+| `fab change <sub>` | Change lifecycle: `new --slug <slug>`, `switch <name>\|--none`, `resolve [<override>]`, `rename`, `list [--archive] [--show-stats]`, `archive <change>\|--migrate-legacy`, `restore <change> [--switch]`. | `fab resolve --folder` *(note: the query flags live on top-level `fab resolve` only — `fab change resolve` takes a bare `[<override>]`, no flags)* |
 | `fab resolve [--id\|--folder\|--dir\|--status\|--pane\|--base-branch\|--default-branch] [--or-none] [<change>]` | Read-only lookup for a change (4-char ID by default) or a branch name. `--or-none` prints exactly `(none)` and exits 0 when the change is missing or bare resolution is ambiguous. Other errors stay non-zero. Use `--default-branch` on its own for the repository default. `fab preflight` is the validation gate. See `_cli-fab.md` § fab resolve. | `fab resolve --folder --or-none` |
 | `fab status <sub> <change>` | State machine + metadata. Key subcommands: `finish <stage>`, `advance <stage>`, `start <stage>`, `reset <stage>`, `skip <stage>`, `fail <stage>` (review/review-pr only), `set-change-type <type>`, `set-acceptance <field> <value>` (updates `plan:` block), `add-issue <id>`, `add-pr <url>`. | `fab status finish <id> <stage>` |
 

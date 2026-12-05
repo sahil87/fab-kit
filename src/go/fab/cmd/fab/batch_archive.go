@@ -40,7 +40,8 @@ func batchArchiveCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "archive [change...]",
 		Short: "Archive multiple completed changes in one pass",
-		Long:  "Archives completed changes (hydrate done|skipped) mechanically (move, index, backlog, pointer) in a Go loop — no agent or Claude session is spawned.",
+		Long: "Stage folder deletions and archive ledger entries for completed changes (hydrate done or skipped). " +
+			"The batch reports any changes skipped by the archive guard.",
 		Example: `  # Preview what would be archived, without archiving
   fab batch archive --dry-run
 
@@ -224,15 +225,18 @@ func archiveLoop(w, pw, errW io.Writer, fabRoot string, resolved []string) (arch
 		if err != nil {
 			if errors.Is(err, archivePkg.ErrAlreadyArchived) {
 				fmt.Fprintf(pw, "  %s — already archived, skipping\n", name)
+				if result != nil && result.Backlog == archivePkg.BacklogDoneUnstaged {
+					fmt.Fprintf(errW, "  %s — backlog: %s\n", name, result.Backlog)
+				}
 				skipped++
 				continue
 			}
-			// A non-nil result means the archive move succeeded but a
-			// post-archive step (index update or backlog mark) failed. The
-			// folder is already archived and the move is irreversible within
-			// this loop, so count it as archived and surface the failure as
-			// a warning rather than failing the change.
-			if result != nil {
+			if errors.Is(err, archivePkg.ErrArchiveGuard) {
+				fmt.Fprintf(errW, "  %s — skipped: %v\n", name, err)
+				skipped++
+				continue
+			}
+			if result != nil && result.Delete == "deleted" && result.Ledger != "failed" && result.Backlog != "failed" {
 				fmt.Fprintf(pw, "  %s — archived\n", name)
 				fmt.Fprintf(errW, "    warning: %v\n", err)
 				archived++
@@ -245,6 +249,9 @@ func archiveLoop(w, pw, errW io.Writer, fabRoot string, resolved []string) (arch
 		line := fmt.Sprintf("  %s — archived", name)
 		if result.Backlog == "marked" {
 			line += " (backlog marked done)"
+		}
+		if result.Backlog == archivePkg.BacklogDoneUnstaged {
+			fmt.Fprintf(errW, "  %s — backlog: %s\n", name, result.Backlog)
 		}
 		fmt.Fprintln(pw, line)
 		archived++
@@ -285,7 +292,7 @@ func allArchivableNames(changesDir string) []string {
 	}
 	var names []string
 	for _, e := range entries {
-		if !e.IsDir() || e.Name() == "archive" {
+		if !e.IsDir() {
 			continue
 		}
 		statusPath := filepath.Join(changesDir, e.Name(), ".status.yaml")

@@ -7,7 +7,7 @@ package main
 // memory_index_test.go (temp fab repo + os.Chdir + SetArgs + assertions on
 // stdout and the filesystem) and asserts the EXACT stdout shapes skills
 // parse: the archive command's structured YAML, the `already archived:`
-// soft-skip line, and the `index: failed` print-then-error contract.
+// soft-skip line, and the ledger failure print-then-error contract.
 
 import (
 	"bytes"
@@ -77,14 +77,12 @@ func setupChangeRepo(t *testing.T) (repoRoot, folder string) {
 	return repoRoot, folder
 }
 
-// execCapture executes a cobra command with args, capturing os.Stdout (the
-// change-lifecycle RunE bodies print via fmt.Println, not cmd.OutOrStdout).
+// execCapture captures both Cobra output and commands that write directly to stdout.
 func execCapture(t *testing.T, cmd *cobra.Command, args ...string) (string, error) {
 	t.Helper()
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
 	cmd.SetArgs(args)
-	cmd.SetOut(io.Discard)
 	cmd.SetErr(io.Discard)
 
 	orig := os.Stdout
@@ -92,6 +90,8 @@ func execCapture(t *testing.T, cmd *cobra.Command, args ...string) (string, erro
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer r.Close()
+	cmd.SetOut(w)
 	os.Stdout = w
 	execErr := cmd.Execute()
 	os.Stdout = orig
@@ -167,7 +167,8 @@ func TestChangeNewCmd_RecordsCreatingSkill(t *testing.T) {
 // --- fab change archive ---
 
 func TestChangeArchiveCmd_EmitsStructuredYAML(t *testing.T) {
-	_, folder := setupChangeRepo(t)
+	repoRoot, folder := setupChangeRepo(t)
+	commitArchiveFixture(t, repoRoot)
 
 	out, err := execCapture(t, changeArchiveCmd(), "abcd")
 	if err != nil {
@@ -176,8 +177,8 @@ func TestChangeArchiveCmd_EmitsStructuredYAML(t *testing.T) {
 	// The structured YAML block skills parse — exact keys, one per line.
 	for _, want := range []string{
 		"name: " + folder,
-		"move: moved",
-		"index: created",
+		"delete: deleted",
+		"ledger: appended",
 		"pointer: cleared",
 	} {
 		if !strings.Contains(out, want) {
@@ -192,7 +193,8 @@ func TestChangeArchiveCmd_EmitsStructuredYAML(t *testing.T) {
 }
 
 func TestChangeArchiveCmd_AlreadyArchivedSoftSkips(t *testing.T) {
-	setupChangeRepo(t)
+	repoRoot, folder := setupChangeRepo(t)
+	commitArchiveFixture(t, repoRoot)
 
 	if _, err := execCapture(t, changeArchiveCmd(), "abcd"); err != nil {
 		t.Fatalf("first archive: %v", err)
@@ -201,36 +203,35 @@ func TestChangeArchiveCmd_AlreadyArchivedSoftSkips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-archiving a genuinely archived change must soft-skip (exit 0), got: %v", err)
 	}
-	if !strings.Contains(out, "already archived: abcd") {
+	if !strings.Contains(out, "already archived: "+folder) {
 		t.Errorf("expected 'already archived:' soft-skip line, got:\n%s", out)
 	}
 }
 
-func TestChangeArchiveCmd_IndexFailedPrintsYAMLAndErrors(t *testing.T) {
+func TestChangeArchiveCmd_LedgerFailedPrintsYAMLAndErrors(t *testing.T) {
 	repoRoot, _ := setupChangeRepo(t)
+	commitArchiveFixture(t, repoRoot)
 
-	// A directory at the index path makes the index update fail after the
-	// move succeeds — the YAML must still print (with index: failed) AND the
-	// command must exit non-zero (hv7t's print-then-error contract).
-	archiveDir := filepath.Join(repoRoot, "fab", "changes", "archive")
-	mustMkdir(t, filepath.Join(archiveDir, "index.md"))
+	// An occupied ledger path fails before the archive deletes the change.
+	mustMkdir(t, filepath.Join(repoRoot, "fab", "changes", "archive.jsonl"))
 
 	out, err := execCapture(t, changeArchiveCmd(), "abcd")
 	if err == nil {
-		t.Fatal("expected non-zero exit when the index write fails")
+		t.Fatal("expected non-zero exit when the ledger write fails")
 	}
-	if !strings.Contains(out, "index: failed") {
-		t.Errorf("expected 'index: failed' in printed YAML, got:\n%s", out)
+	if !strings.Contains(out, "ledger: failed") {
+		t.Errorf("expected 'ledger: failed' in printed YAML, got:\n%s", out)
 	}
-	if !strings.Contains(out, "move: moved") {
-		t.Errorf("YAML must still report the successful move, got:\n%s", out)
+	if !strings.Contains(out, "delete: skipped") {
+		t.Errorf("YAML must show that deletion was skipped, got:\n%s", out)
 	}
 }
 
 // --- fab change archive --report ---
 
 func TestChangeArchiveCmd_ReportPrintsHumanReport(t *testing.T) {
-	_, folder := setupChangeRepo(t)
+	repoRoot, folder := setupChangeRepo(t)
+	commitArchiveFixture(t, repoRoot)
 
 	out, err := execCapture(t, changeArchiveCmd(), "abcd", "--report")
 	if err != nil {
@@ -238,8 +239,8 @@ func TestChangeArchiveCmd_ReportPrintsHumanReport(t *testing.T) {
 	}
 	want := "Archive: " + folder + "\n" +
 		"\n" +
-		"Moved:    ✓ fab/changes/archive/2026/03/" + folder + "/\n" +
-		"Index:    ✓ fab/changes/archive/index.md created\n" +
+		"Deleted:  ✓ fab/changes/" + folder + "/ (staged)\n" +
+		"Ledger:   ✓ entry appended to fab/changes/archive.jsonl\n" +
 		"Backlog:  — no match\n" +
 		"Pointer:  ✓ .fab-status.yaml removed\n" +
 		"\n" +
@@ -251,7 +252,8 @@ func TestChangeArchiveCmd_ReportPrintsHumanReport(t *testing.T) {
 
 // The soft-skip line is the same in both output modes.
 func TestChangeArchiveCmd_ReportAlreadyArchivedSoftSkips(t *testing.T) {
-	setupChangeRepo(t)
+	repoRoot, folder := setupChangeRepo(t)
+	commitArchiveFixture(t, repoRoot)
 
 	if _, err := execCapture(t, changeArchiveCmd(), "abcd"); err != nil {
 		t.Fatalf("first archive: %v", err)
@@ -260,28 +262,28 @@ func TestChangeArchiveCmd_ReportAlreadyArchivedSoftSkips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-archiving with --report must soft-skip (exit 0), got: %v", err)
 	}
-	if out != "already archived: abcd\n" {
+	if out != "already archived: "+folder+"\n" {
 		t.Errorf("expected only the soft-skip line, got:\n%s", out)
 	}
 }
 
 // Print-then-error holds for the report form too, and a report printed on the
 // failure path must not claim completion.
-func TestChangeArchiveCmd_ReportIndexFailedOmitsClosingLine(t *testing.T) {
+func TestChangeArchiveCmd_ReportLedgerFailedOmitsClosingLine(t *testing.T) {
 	repoRoot, _ := setupChangeRepo(t)
+	commitArchiveFixture(t, repoRoot)
 
-	archiveDir := filepath.Join(repoRoot, "fab", "changes", "archive")
-	mustMkdir(t, filepath.Join(archiveDir, "index.md"))
+	mustMkdir(t, filepath.Join(repoRoot, "fab", "changes", "archive.jsonl"))
 
 	out, err := execCapture(t, changeArchiveCmd(), "abcd", "--report")
 	if err == nil {
-		t.Fatal("expected non-zero exit when the index write fails")
+		t.Fatal("expected non-zero exit when the ledger write fails")
 	}
-	if !strings.Contains(out, "Index:    ✗ index update failed — see stderr\n") {
-		t.Errorf("expected the failed index line, got:\n%s", out)
+	if !strings.Contains(out, "Ledger:   ✗ ledger update failed\n") {
+		t.Errorf("expected the failed ledger line, got:\n%s", out)
 	}
-	if !strings.Contains(out, "Moved:    ✓ ") {
-		t.Errorf("report must still show the successful move, got:\n%s", out)
+	if !strings.Contains(out, "Deleted:  — skipped") {
+		t.Errorf("report must show that deletion was skipped, got:\n%s", out)
 	}
 	if strings.Contains(out, "Archive complete.") {
 		t.Errorf("a partial failure must not print the closing line, got:\n%s", out)
@@ -292,6 +294,7 @@ func TestChangeArchiveCmd_ReportIndexFailedOmitsClosingLine(t *testing.T) {
 
 func TestChangeRestoreCmd_RoundTrip(t *testing.T) {
 	repoRoot, folder := setupChangeRepo(t)
+	commitArchiveFixture(t, repoRoot)
 
 	if _, err := execCapture(t, changeArchiveCmd(), "abcd"); err != nil {
 		t.Fatalf("archive: %v", err)
@@ -300,7 +303,7 @@ func TestChangeRestoreCmd_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("restore: %v", err)
 	}
-	for _, want := range []string{"action: restore", "name: " + folder, "move: restored", "index: removed"} {
+	for _, want := range []string{"action: restore", "name: " + folder, "restore: restored", "ledger: removed"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("restore output missing %q:\n%s", want, out)
 		}
@@ -321,7 +324,8 @@ func TestChangeRestoreCmd_ReportPrintsHumanReport(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, folder := setupChangeRepo(t)
+			repoRoot, folder := setupChangeRepo(t)
+			commitArchiveFixture(t, repoRoot)
 
 			if _, err := execCapture(t, changeArchiveCmd(), "abcd"); err != nil {
 				t.Fatalf("archive: %v", err)
@@ -332,8 +336,8 @@ func TestChangeRestoreCmd_ReportPrintsHumanReport(t *testing.T) {
 			}
 			want := "Restore: " + folder + "\n" +
 				"\n" +
-				"Moved:    ✓ fab/changes/" + folder + "/\n" +
-				"Index:    ✓ entry removed from archive/index.md\n" +
+				"Restored: ✓ fab/changes/" + folder + "/ (staged)\n" +
+				"Ledger:   ✓ entry removed from fab/changes/archive.jsonl\n" +
 				tt.wantPointer +
 				"\n" +
 				"Restore complete.\n"
@@ -347,7 +351,8 @@ func TestChangeRestoreCmd_ReportPrintsHumanReport(t *testing.T) {
 // --- fab change archive-list ---
 
 func TestChangeArchiveListCmd_ListsArchivedFolders(t *testing.T) {
-	_, folder := setupChangeRepo(t)
+	repoRoot, folder := setupChangeRepo(t)
+	commitArchiveFixture(t, repoRoot)
 
 	// Empty archive: no output, no error.
 	out, err := execCapture(t, changeArchiveListCmd())
@@ -444,19 +449,15 @@ func TestChangeListCmd_ListsActiveAndArchived(t *testing.T) {
 		t.Errorf("list missing %q row:\n%s", folder+":apply:active:0.0", out)
 	}
 
-	// --archive scans fab/changes/archive top-level entries (the flat,
-	// pre-yyyy/mm layout — still a supported archive shape).
 	archived := "260309-zz99-old-change"
-	archivedDir := filepath.Join(repoRoot, "fab", "changes", "archive", archived)
-	mustMkdir(t, archivedDir)
-	mustWrite(t, filepath.Join(archivedDir, ".status.yaml"),
-		strings.ReplaceAll(execTestStatusYAML, "260310-abcd-my-change", archived))
+	mustWrite(t, filepath.Join(repoRoot, "fab", "changes", "archive.jsonl"),
+		`{"id":"zz99","name":"260309-zz99-old-change","title":"Old change","summary":"","prs":[],"path":"fab/changes/260309-zz99-old-change"}`+"\n")
 
 	out, err = execCapture(t, changeListCmd(), "--archive")
 	if err != nil {
 		t.Fatalf("list --archive: %v", err)
 	}
-	if !strings.Contains(out, archived+":apply:active:0.0") {
+	if out != archived+"\n" {
 		t.Errorf("list --archive missing %q row:\n%s", archived, out)
 	}
 	if strings.Contains(out, folder) {

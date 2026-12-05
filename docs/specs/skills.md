@@ -824,7 +824,7 @@ The applying agent triages review comments by priority — not all comments need
 
 ## Hydrate Behavior (via `/fab-continue`)
 
-**Purpose**: Validate review passed and hydrate change artifacts into memory files. The change folder remains in `fab/changes/` after hydrate — archiving is a separate step via `/fab-archive`.
+**Purpose**: Validate review passed and hydrate change artifacts into memory files. The change folder remains in `fab/changes/` after hydrate.
 
 **Context**: `plan.md` (its `## Requirements`), `intake.md`, target memory file(s) from `docs/memory/`, `docs/memory/index.md` and relevant domain indexes
 
@@ -848,33 +848,25 @@ The applying agent triages review comments by priority — not all comments need
 
 ---
 
-## `/fab-archive [<change-name>]`
+## `/fab-archive [<change-name>] | restore <change-name> [--switch]`
 
-**Purpose**: Standalone housekeeping command — not a pipeline stage. Moves completed changes to the archive directory, updates the archive index, marks backlog items done, and clears the pointer.
+**Purpose**: Optional post-merge housekeeping. The skill runs
+`fab change archive <change> --report` after confirming hydrate is done.
+The optional change name overrides the active change.
 
-**Prerequisite**: `hydrate: done` in `.status.yaml`. If hydrate is not done, stop with: *"Hydrate has not completed. Run /fab-continue to hydrate memory first."*
+The binary guards the deletion by checking that the folder is tracked and lacks
+untracked files or local edits outside `.status.yaml`. It appends the ledger record
+to `fab/changes/archive.jsonl` and stages the deletion. It marks the matching backlog
+ID, clears the active pointer when it targets this change, removes transient dispatch
+state, and stages the ledger and tracked backlog. An already-archived change soft-skips
+and retries the backlog mark.
 
-**Arguments**:
-- `<change-name>` *(optional)* — target a specific change instead of the active one resolved via `.fab-status.yaml`
-
-**Example**:
-```
-/fab-archive
-→ "Archived to fab/changes/archive/2026/01/260115-a7k2-add-oauth/"
-→ "Next: /fab-new <description>"
-```
-
-**Behavior** — the skill delegates all mechanical operations to a single `fab change archive <change> --report` call and prints the command's own report verbatim (the binary owns the report lines; without `--report` the command prints YAML for scripts):
-1. **Move change folder** — `fab/changes/{name}/` → `fab/changes/archive/{yyyy}/{mm}/{name}/` (date-bucketed by the folder's embedded date). No rename.
-2. **Delete dispatch state** — remove the change's `.fab-dispatch/{id}/` dispatch state dir (shared by both `fab dispatch` modes — headless and pane; transient comms, not history; one of the two `fab dispatch` cleanup paths, **not recreated on restore**; best-effort — an absent dir is a no-op).
-3. **Update archive index** — prepend entry to `fab/changes/archive/index.md` (create with backfill if missing). Format: `- **{folder-name}** — {1-2 sentence description}`. Most-recent-first. Description derived from the intake title (humanized-slug fallback).
-4. **Mark backlog item done** — exact change-ID match in `fab/backlog.md` (`- [ ]` → `- [x]`), in place; reported as `marked`/`already`/`not_found`.
-5. **Clear pointer** — remove `.fab-status.yaml` symlink only if the archived change is the active one.
-
-**Order of operations**: the Go command executes move → dispatch-state deletion → index → backlog → pointer. Re-archiving an already-archived change is a soft skip (exit 0) that still re-attempts the backlog mark; interrupted runs are recovered by re-running.
-
-**Restore mode** (`/fab-archive restore <change-name> [--switch]`): Moves an archived change back to `fab/changes/`. Preserves all artifacts and `.status.yaml` without modification. Optionally activates via `--switch` flag.
-
+**Restore** calls `fab change restore <change> [--switch] --report`. It matches
+by ledger ID or name, recovers the recorded path from Git history (or from HEAD
+when undoing a staged archive), and stages the restored active folder and
+ledger entry removal. `--switch` activates the change. Archived dispatch state
+is transient and stays absent. Both modes leave changes staged for the caller
+to commit.
 
 **Flow**:
 

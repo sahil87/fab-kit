@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Go workflow state machine, stage transitions and validation, status fields and JSON queries, runtime record schema, best-effort command and dispatch logging, score and PR metadata, and FKF log generation and index checks."
+description: "Go workflow state machine, stage transitions and validation, status fields and JSON queries, runtime record schema, best-effort command and dispatch logging, score and PR metadata, the archive ledger, and FKF log generation and index checks."
 ---
 # Schemas
 
@@ -178,7 +178,7 @@ summary: "added the .status.yaml summary field + migration"   # optional; absent
 - **`fab status set-summary <change> <text>`** sets the field and `Save`s via `status.SetSummary` (the conflict-free write path — each change touches only its own `.status.yaml`). Unlike `set-change-type` it has **no** `change_type_source: explicit`-style sticky side effect — `summary` has no inferring hook to guard against. An empty text clears the field.
 - **`fab status get-summary <change>`** prints `st.Summary` via the lock-free `loadStatus` reader. An absent/empty summary prints an empty line (graceful absence — the generator falls back to the change slug). Its `--json` form emits `{"summary":"…"}` (empty → `{"summary":""}`) — see the `fab status` Read-Only Query `--json` section above.
 - **Authoring**: the summary is written once during the change — hydrate records it via `fab status set-summary` (8fr5), or it is carried from the intake (§6.3). `fab docs-index docs/memory` only **reads** the field (joining it into `log.md`) — it never writes it (bmzo).
-- The template (`src/kit/templates/status.yaml`) seeds `summary: ""` between `prs: []` and `# true_impact`/`last_updated`. Migration `2.4.2-to-2.5.0` adds `summary: ""` to in-flight `fab/changes/*/.status.yaml` (before `last_updated`, idempotent — skips files already having the key, skips `archive/**`).
+- The template (`src/kit/templates/status.yaml`) seeds `summary: ""` between `prs: []` and `# true_impact`/`last_updated`. Migration `2.4.2-to-2.5.0` adds `summary: ""` to in-flight `fab/changes/*/.status.yaml` (before `last_updated`, idempotent, leaving files that already have the key intact).
 
 ## `.status.yaml` `base_branch` Field
 
@@ -203,6 +203,23 @@ base_branch: main            # optional; consumers apply their fallback rules wh
 
 The CLI’s `impact.ResolveBaseBranch` and `impact.ResolveDefaultBranch` share the applicable local checks for the recorded branch and the remote HEAD target. They return plain branch names and strip only the trailing line ending from names read from Git or `gh`. With neither preferred ref available, the CLI can select a GitHub default that has yet to be fetched, and its final fallback is literal `master`. Impact uses only local refs, so the two paths can select different bases when the remote HEAD is missing or dangling.
 
+## Archive Ledger
+
+`fab/changes/archive.jsonl` is the tracked registry of archived changes. It is created on first append. The scaffold creates the active `fab/changes/` directory without precreating a ledger or legacy archive tree.
+
+Each record is one compact newline-terminated JSON object. The writer emits the following keys in order.
+
+| Key | Value |
+|-----|-------|
+| `id` | Four-character change ID |
+| `name` | Full change folder name |
+| `title` | Display title |
+| `summary` | One-line summary string or `""` |
+| `prs` | JSON array of PR URLs or `[]` |
+| `path` | Repo-relative, forward-slash Git path of the folder at deletion |
+
+The reader treats an absent file as an empty ledger, ignores blank lines, and includes the line number in malformed-record errors. Lookup prefers exact four-character IDs, then exact full names, then case-insensitive name substrings. Append adds new names at the end and deduplicates by full name. Removal rewrites the ledger atomically and preserves every other line byte-for-byte. [Archive and restore operations](/pipeline/change-lifecycle.md#archiving-a-change)
+
 ## `log.md` C-lite Schema (bmzo)
 
 `fab docs-index docs/memory` emits a generated **per-folder `log.md`** (FKF §6 — see [fkf.md](../../specs/fkf.md)) for every domain and sub-domain folder with attributable git history, alongside the `index.md` tiers (bmzo). It is the C-lite change log; the generator code lives in `src/go/fab/internal/memoryindex/` (`log.go` `RenderLog` + `memoryindex.go` `GatherLogs`/`gatherChangeRegistry`/`attributeCommit`), and the CLI surface is documented in `_cli-fab-docs.md` § fab docs-index. The memory-side doc lives in [memory-docs/templates.md](/memory-docs/templates.md) § Generated `log.md`; this section records the **schema/data-linkage** half.
@@ -210,7 +227,7 @@ The CLI’s `impact.ResolveBaseBranch` and `impact.ResolveDefaultBranch` share t
 **The two-source C-lite join (the schema-relevant part):**
 
 1. **Git history** — the *when* / *which-file* / *per-commit name-status*, taken from a **single batched pass**: `git log -c core.quotepath=off --date=short --format=<NUL %ad US %s> --name-status -- docs/memory`. The one pass yields an ordered per-path commit list (`commitsByPath` — `(date, subject, status)` tuples) (bmzo), whose sole consumer is `log.md` — the index is dateless / content-only (ugde). No per-file `git log` spawn exists (F34 invariant) (pw3k).
-2. **`.status.yaml` `summary:`** — the *what*, the **source-field linkage to Change 1 (5943)**. `GatherLogs` builds a change registry by enumerating `fab/changes/*` + `fab/changes/archive/**` (the canonical `(change-id, folder, slug, summary)` set), reading each `.status.yaml` `summary:` via `internal/statusfile.Load`. The entry's descriptive line is that change's `summary`, or the **change slug** when the summary is empty/absent (§6.3 graceful fallback).
+2. **Change summary.** `gatherChangeRegistry` reads active summaries from `.status.yaml` and archived names and summaries from `fab/changes/archive.jsonl`. The last ledger record for an ID takes precedence. The legacy tree supplies IDs absent from both sources, in folder-name order so repeated legacy IDs resolve consistently with migration. A malformed ledger fails the registry read. The log uses the registered summary or the change slug when the summary is empty.
 
 **`LogData`/`LogEntry` render contract** (pure `RenderLog(LogData) string`, mirroring `RenderRoot`/`RenderDomain`): `LogData{Title, Entries []LogEntry}`; `LogEntry{Date, Verb, FileBase, BundleRelPath, Summary, ChangeID}`. Output is `# Log — {Title}` + the `Do not hand-edit` generated comment, then entries **date-grouped, newest date first** (`## YYYY-MM-DD`), each `- {**Verb** }[base](/{domain}[/{sub}]/base.md) — {summary-or-slug} ({change-id})`. Intra-date order is a stable sort (date desc, then file base, then change-id) so output is byte-stable / idempotent. Verb derivation maps git name-status `A`→`**Creation**`, `D`→`**Deprecation**`, `M`/`R`/`C`/`T`→`**Update**`, else omit (optional per §6.2). Links are **bundle-relative** (FKF §7 — `/`-rooted, resolved from `docs/memory/`). A folder with zero attributable commits is **skipped** (no empty file — Design Decision: target set = "folders with history").
 
@@ -252,7 +269,7 @@ The FKF cutover (change 4/4) (oovf) had to preserve **651 pre-FKF `## Changelog`
 **Four blocking signatures.** The blocking content class has four kinds, validated on topic files AND domain/sub-domain `index.md` stubs (the same scope as the malformed checks):
 
 - **`KindMalformedFence`** / **`KindMalformedDescription`** — the two frontmatter-corruption signatures from `internal/frontmatter.Validate(filePath) []Finding`, sharing `Field`'s line-based grammar (line-1 `---`, scan for the standalone closing `---`, `stripQuotes` on the extracted value) so parser and validator cannot diverge: **(a)** an **unclosed fence** — the file opens with `---` on line 1 but has no subsequent standalone `---`; **(b)** a **quote-strip failure** — a `description:` value that begins with a quote (`"`/`'`) but fails `stripQuotes`, e.g. the loom glued-fence corruption `description: "…text…"---` (the glued closing fence also removes the fence, so that one file reports **both** signatures).
-- **`KindDescriptionChangeID`** — a **registry-gated** change-id in the `description:` value (mxgu). A token counts only when it resolves against the `fab/changes/*` + `fab/changes/archive/**` registry — a full `YYMMDD-XXXX-slug` folder-name token whose folder is registered, or a bare registered 4-char id in a banned shape (a `(d9rs)`-style parenthesized citation, a `— xu0k`-style suffix — the separator set includes `—`/`*` so a glued `—xu0k` or bolded `**xu0k**` cannot escape — or a bare registered-id token). The same false-positive-free gating `attributeCommit` uses for `log.md`, so `code`/`yaml`/any unregistered 4-char word never trips it. The registry is gathered **once** via `gatherChangeRegistry(fabRoot)` in `Gather` and threaded into `frontmatterWarnings` (the same single-registry-pass `log.md` already uses).
+- **`KindDescriptionChangeID`** — a **registry-gated** change-id in the `description:` value (mxgu). A token counts only when it resolves against the same active-folder, archive-ledger, and legacy-fallback registry — a full `YYMMDD-XXXX-slug` folder-name token whose folder is registered, or a bare registered 4-char id in a banned shape (a `(d9rs)`-style parenthesized citation, a `— xu0k`-style suffix — the separator set includes `—`/`*` so a glued `—xu0k` or bolded `**xu0k**` cannot escape — or a bare registered-id token). The same false-positive-free gating `attributeCommit` uses for `log.md`, so `code`/`yaml`/any unregistered 4-char word never trips it. The registry is gathered **once** via `gatherChangeRegistry(fabRoot)` in `Gather` and threaded into `frontmatterWarnings` (the same single-registry-pass `log.md` already uses).
 - **`KindDescriptionOverCap`** — a `description:` value **strictly longer than `DescriptionBlockingLenThreshold = 1000` runes** (2× the 500 soft cap, measured in runes on the quote-stripped value). The 501–1000 range keeps emitting today's advisory length warning.
 
 **Advisory warning kinds (`internal/memoryindex`).** `Gather` also appends, none blocking: `KindDescriptionLength` (the 501–1000 trim nag — `DescriptionLenWarnThreshold = 500`, `>`-strict so 501 warns, 500 does not, measured in runes) and four per-topic-file body debt meters (topic files only — index.md/log.md/log.seed.md excluded) (mxgu): `KindNarrationDensity` (body narration markers reach `NarrationMarkerWarnThreshold = 5` — the transition stems `no longer`/`previously`/`renamed`/`supersed` plus registry-gated change-id tokens in the body that fall **outside** the two §3.3-sanctioned citation positions, so it never blocks — advisory only; a trailing `(change-id)` citation and a change-id on an `*Introduced by*:` field line do NOT count — they are the provenance distillation KEEPS, so a fully-distilled file clears the flag — while a change-id woven into prose still counts, computed by `countNarrationStems(body) + countNonSanctionedChangeIDs(body, reg)`), `KindFileSize` (a topic file over `FileSizeLineWarnThreshold = 400` lines OR `FileSizeByteWarnThreshold = 15360` bytes — line count uses `wc -l` semantics), `KindUnsorted` (per-folder — `docs/memory/_unsorted/` holds ≥ 1 topic file), and `KindBrokenLink` (a `](/...)` bundle-relative link target absent on disk under `docs/memory/`, scanning skips both fenced code blocks and inline code spans). All thresholds are hardcoded consts beside `WidthWarnThreshold`, **not** config-overridable (the shape-bound-const pattern; config promotion would drag in the `internal/config` field registry un-asked). All kinds are sorted into the existing deterministic warning order (by path, then kind), and rendered index output stays byte-identical with and without any of them.
@@ -382,6 +399,16 @@ fab **reads** agent state from the `@rk_pane_agent_state` tmux pane user option 
 The `{stage}.yaml` schema is `internal/dispatch.Dispatch`, written atomically. It stores `spawn_cmd`, `started_at`, and the active mode's identity fields. The optional `cli`, `model`, `effort`, `kind`, and `run` fields identify the worker and correlate the latest attempt with its history. All optional keys use `omitempty`, so older records remain readable without migration. A nonempty `pane` field identifies pane mode. The `delivered` field tracks prompt submission for readiness guards. History is stored in the change folder. [Dispatch state layout](/runtime/dispatch.md#requirement-fab-dispatchid-state-layout)
 
 ## Design Decisions
+
+### Archived Change Metadata Lives in JSONL
+
+**Decision**: The archive uses one structured JSONL record per deleted change, including the historical Git path.
+
+**Why**: The record retains identity, title, summary, and PR data for listing and log attribution. Its path lets restore query Git for either folder layout. JSONL matches the per-change history format.
+
+**Rejected**: A Markdown list, which requires parsing prose for metadata, and a separate archive branch, which introduces cross-worktree conflicts.
+
+*Introduced by*: 261204-jmr3-archive-deletes-into-jsonl-ledger
 
 ### `base_branch` Stores a Plain Branch Name
 **Decision**: `base_branch` holds a plain branch name. Local Git operations use the corresponding `refs/remotes/origin/<name>` ref.

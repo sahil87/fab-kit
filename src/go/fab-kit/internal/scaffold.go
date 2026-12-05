@@ -21,7 +21,6 @@ func scaffoldDirectories(repoRoot, fabDir, kitDir, kitVersion string) error {
 	docsDir := filepath.Join(repoRoot, "docs")
 	dirs := []string{
 		filepath.Join(fabDir, "changes"),
-		filepath.Join(fabDir, "changes", "archive"),
 		filepath.Join(docsDir, "memory"),
 		filepath.Join(docsDir, "specs"),
 	}
@@ -39,7 +38,6 @@ func scaffoldDirectories(repoRoot, fabDir, kitDir, kitVersion string) error {
 	// .gitkeep files
 	for _, name := range []string{
 		filepath.Join(fabDir, "changes", ".gitkeep"),
-		filepath.Join(fabDir, "changes", "archive", ".gitkeep"),
 	} {
 		if _, err := os.Stat(name); os.IsNotExist(err) {
 			if err := os.WriteFile(name, nil, 0644); err != nil {

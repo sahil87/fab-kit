@@ -4,913 +4,326 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
 
-const testStatusYAML = `id: abcd
-name: 260310-abcd-my-change
-created: "2026-03-10T12:00:00Z"
-created_by: test-user
-change_type: feat
-issues: []
-progress:
-  intake: done
-  spec: active
-  apply: pending
-  review: pending
-  hydrate: pending
-  ship: pending
-  review-pr: pending
-plan:
-  generated: false
-  task_count: 0
-  acceptance_count: 0
-  acceptance_completed: 0
-confidence:
-  certain: 0
-  confident: 0
-  tentative: 0
-  unresolved: 0
-  score: 0.0
-stage_metrics: {}
-prs: []
-last_updated: "2026-03-10T12:00:00Z"
-`
+const testName = "261204-ab12-first-change"
+const testStatus = "progress:\n  hydrate: done\nsummary: Original summary\nprs: [https://example.invalid/pull/12]\n"
 
-// setupArchiveFixture creates a fab structure with an active change and symlink.
-func setupArchiveFixture(t *testing.T) string {
+func addTestChange(t *testing.T, g gitWorkTree, path, title string) {
 	t.Helper()
-	dir := t.TempDir()
-	fabRoot := filepath.Join(dir, "fab")
-	folder := "260310-abcd-my-change"
-	changeDir := filepath.Join(fabRoot, "changes", folder)
-	os.MkdirAll(changeDir, 0755)
-	os.WriteFile(filepath.Join(changeDir, ".status.yaml"), []byte(testStatusYAML), 0644)
-
-	// Create active symlink
-	symlinkPath := filepath.Join(dir, ".fab-status.yaml")
-	os.Symlink("fab/changes/"+folder+"/.status.yaml", symlinkPath)
-
-	return fabRoot
-}
-
-func TestArchive(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-	folder := "260310-abcd-my-change"
-
-	result, err := Archive(fabRoot, "abcd", "Completed feature")
-	if err != nil {
-		t.Fatalf("Archive failed: %v", err)
-	}
-
-	if result.Action != "archive" {
-		t.Errorf("Action = %q, want archive", result.Action)
-	}
-	if result.Name != folder {
-		t.Errorf("Name = %q, want %q", result.Name, folder)
-	}
-	if result.Move != "moved" {
-		t.Errorf("Move = %q, want moved", result.Move)
-	}
-
-	// Verify folder moved to archive/2026/03/
-	archivedDir := filepath.Join(fabRoot, "changes", "archive", "2026", "03", folder)
-	if _, err := os.Stat(archivedDir); os.IsNotExist(err) {
-		t.Error("change folder not found in archive directory")
-	}
-
-	// Verify original is gone
-	origDir := filepath.Join(fabRoot, "changes", folder)
-	if _, err := os.Stat(origDir); !os.IsNotExist(err) {
-		t.Error("original change folder should be removed after archive")
-	}
-
-	// Verify index was created/updated
-	indexFile := filepath.Join(fabRoot, "changes", "archive", "index.md")
-	data, err := os.ReadFile(indexFile)
-	if err != nil {
-		t.Fatalf("failed to read index.md: %v", err)
-	}
-	if !strings.Contains(string(data), folder) {
-		t.Error("index.md should contain the archived change name")
-	}
-	if !strings.Contains(string(data), "Completed feature") {
-		t.Error("index.md should contain the description")
-	}
-
-	// Verify symlink was cleared
-	repoRoot := filepath.Dir(fabRoot)
-	symlinkPath := filepath.Join(repoRoot, ".fab-status.yaml")
-	if _, err := os.Lstat(symlinkPath); !os.IsNotExist(err) {
-		t.Error(".fab-status.yaml symlink should be removed after archiving active change")
-	}
-	if result.Pointer != "cleared" {
-		t.Errorf("Pointer = %q, want cleared", result.Pointer)
+	dir := filepath.Join(string(g), path)
+	writeTestFile(t, filepath.Join(dir, ".status.yaml"), testStatus)
+	writeTestFile(t, filepath.Join(dir, "plan.md"), "plan\n")
+	if title != "" {
+		writeTestFile(t, filepath.Join(dir, "intake.md"), "# Intake: "+title+"\n")
 	}
 }
 
-func TestArchive_MissingArgs(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-
-	_, err := Archive(fabRoot, "", "desc")
-	if err == nil {
-		t.Error("expected error for empty changeArg")
-	}
-
-	// Empty description now succeeds: the fixture has no intake.md, so the
-	// description falls back to the humanized slug.
-	result, err := Archive(fabRoot, "abcd", "")
-	if err != nil {
-		t.Fatalf("expected empty description to succeed via slug fallback, got %v", err)
-	}
-	indexFile := filepath.Join(fabRoot, "changes", "archive", "index.md")
-	data, _ := os.ReadFile(indexFile)
-	if !strings.Contains(string(data), "my change") {
-		t.Errorf("index.md should contain humanized slug 'my change', got:\n%s", string(data))
-	}
-	_ = result
-}
-
-func TestRestore(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-	folder := "260310-abcd-my-change"
-
-	// First archive the change
-	_, err := Archive(fabRoot, "abcd", "test archive")
-	if err != nil {
-		t.Fatalf("Archive failed: %v", err)
-	}
-
-	// Restore without switch
-	result, err := Restore(fabRoot, "abcd", false)
-	if err != nil {
-		t.Fatalf("Restore failed: %v", err)
-	}
-
-	if result.Action != "restore" {
-		t.Errorf("Action = %q, want restore", result.Action)
-	}
-	if result.Name != folder {
-		t.Errorf("Name = %q, want %q", result.Name, folder)
-	}
-	if result.Move != "restored" {
-		t.Errorf("Move = %q, want restored", result.Move)
-	}
-	if result.Pointer != "skipped" {
-		t.Errorf("Pointer = %q, want skipped", result.Pointer)
-	}
-
-	// Verify folder is back in changes/
-	restoredDir := filepath.Join(fabRoot, "changes", folder)
-	if _, err := os.Stat(restoredDir); os.IsNotExist(err) {
-		t.Error("change folder not found in changes/ after restore")
-	}
-
-	// Verify index entry was removed
-	indexFile := filepath.Join(fabRoot, "changes", "archive", "index.md")
-	data, err := os.ReadFile(indexFile)
-	if err != nil {
-		t.Fatalf("failed to read index.md: %v", err)
-	}
-	if strings.Contains(string(data), "**"+folder+"**") {
-		t.Error("index.md should not contain the restored change name")
+func requireMissing(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("%s should be absent, got %v", path, err)
 	}
 }
 
-func TestRestore_WithSwitch(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-	folder := "260310-abcd-my-change"
-
-	// Archive first
-	_, err := Archive(fabRoot, "abcd", "test archive")
-	if err != nil {
-		t.Fatalf("Archive failed: %v", err)
-	}
-
-	// Restore with switch
-	result, err := Restore(fabRoot, "abcd", true)
-	if err != nil {
-		t.Fatalf("Restore with switch failed: %v", err)
-	}
-
-	if result.Pointer != "switched" {
-		t.Errorf("Pointer = %q, want switched", result.Pointer)
-	}
-
-	// Verify symlink was created
-	repoRoot := filepath.Dir(fabRoot)
-	symlinkPath := filepath.Join(repoRoot, ".fab-status.yaml")
-	target, err := os.Readlink(symlinkPath)
-	if err != nil {
-		t.Fatalf("failed to read symlink: %v", err)
-	}
-	expectedTarget := "fab/changes/" + folder + "/.status.yaml"
-	if target != expectedTarget {
-		t.Errorf("symlink target = %q, want %q", target, expectedTarget)
-	}
-}
-
-func TestList(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-
-	// Archive the change
-	_, err := Archive(fabRoot, "abcd", "test")
-	if err != nil {
-		t.Fatalf("Archive failed: %v", err)
-	}
-
-	// Create a second change and archive it too
-	folder2 := "260310-efgh-second-change"
-	changeDir2 := filepath.Join(fabRoot, "changes", folder2)
-	os.MkdirAll(changeDir2, 0755)
-	statusYAML2 := strings.Replace(testStatusYAML, "abcd", "efgh", -1)
-	statusYAML2 = strings.Replace(statusYAML2, "260310-abcd-my-change", folder2, -1)
-	os.WriteFile(filepath.Join(changeDir2, ".status.yaml"), []byte(statusYAML2), 0644)
-
-	_, err = Archive(fabRoot, folder2, "second archive")
-	if err != nil {
-		t.Fatalf("Archive second failed: %v", err)
-	}
-
-	// List archived changes
-	list, err := List(fabRoot)
-	if err != nil {
-		t.Fatalf("List failed: %v", err)
-	}
-
-	if len(list) != 2 {
-		t.Errorf("List returned %d entries, want 2", len(list))
-	}
-
-	found := map[string]bool{}
-	for _, name := range list {
-		found[name] = true
-	}
-	if !found["260310-abcd-my-change"] {
-		t.Error("missing 260310-abcd-my-change in list")
-	}
-	if !found[folder2] {
-		t.Error("missing second change in list")
-	}
-}
-
-func TestList_EmptyArchive(t *testing.T) {
-	dir := t.TempDir()
-	fabRoot := filepath.Join(dir, "fab")
-	os.MkdirAll(filepath.Join(fabRoot, "changes"), 0755)
-	// No archive directory
-
-	list, err := List(fabRoot)
-	if err != nil {
-		t.Fatalf("List failed: %v", err)
-	}
-	if list != nil {
-		t.Errorf("List should return nil for no archive, got %v", list)
-	}
-}
-
-func TestFormatArchiveYAML(t *testing.T) {
-	r := &ArchiveResult{
-		Action:  "archive",
-		Name:    "260310-abcd-my-change",
-		Move:    "moved",
-		Index:   "created",
-		Pointer: "cleared",
-		Backlog: "marked",
-	}
-	output := FormatArchiveYAML(r)
-
-	for _, want := range []string{"action: archive", "name: 260310-abcd-my-change", "move: moved", "index: created", "pointer: cleared", "backlog: marked"} {
-		if !strings.Contains(output, want) {
-			t.Errorf("FormatArchiveYAML missing %q", want)
-		}
-	}
-	if strings.Contains(output, "clean:") {
-		t.Error("FormatArchiveYAML should not contain clean: field")
-	}
-}
-
-func TestArchive_DerivesFromIntakeTitle(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-	folder := "260310-abcd-my-change"
-
-	// Add an intake.md to the source folder so the description is derived.
-	intakeBody := "# Intake: Add OAuth support to the login flow\n"
-	os.WriteFile(filepath.Join(fabRoot, "changes", folder, "intake.md"), []byte(intakeBody), 0o644)
-
-	_, err := Archive(fabRoot, "abcd", "")
-	if err != nil {
-		t.Fatalf("Archive failed: %v", err)
-	}
-
-	indexFile := filepath.Join(fabRoot, "changes", "archive", "index.md")
-	data, _ := os.ReadFile(indexFile)
-	if !strings.Contains(string(data), "Add OAuth support to the login flow") {
-		t.Errorf("index.md should contain the derived intake title, got:\n%s", string(data))
-	}
-}
-
-func TestArchive_SlugFallback(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-
-	// No intake.md → description falls back to humanized slug.
-	_, err := Archive(fabRoot, "abcd", "")
-	if err != nil {
-		t.Fatalf("Archive failed: %v", err)
-	}
-
-	indexFile := filepath.Join(fabRoot, "changes", "archive", "index.md")
-	data, _ := os.ReadFile(indexFile)
-	if !strings.Contains(string(data), "my change") {
-		t.Errorf("index.md should contain humanized slug 'my change', got:\n%s", string(data))
-	}
-}
-
-func TestArchiveWithBacklog_MarksDone(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-
-	backlogBody := "# Backlog\n\n- [ ] [abcd] 2026-03-10: make my change\n"
-	os.WriteFile(filepath.Join(fabRoot, "backlog.md"), []byte(backlogBody), 0o644)
-
-	result, err := ArchiveWithBacklog(fabRoot, "abcd", "desc")
-	if err != nil {
-		t.Fatalf("ArchiveWithBacklog failed: %v", err)
-	}
-	if result.Backlog != "marked" {
-		t.Errorf("Backlog = %q, want %q", result.Backlog, "marked")
-	}
-
-	data, _ := os.ReadFile(filepath.Join(fabRoot, "backlog.md"))
-	if !strings.Contains(string(data), "- [x] [abcd]") {
-		t.Errorf("backlog line should be flipped to [x], got:\n%s", string(data))
-	}
-}
-
-func TestArchiveWithBacklog_NoBacklogFile(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-	// No backlog.md exists.
-
-	result, err := ArchiveWithBacklog(fabRoot, "abcd", "desc")
-	if err != nil {
-		t.Fatalf("ArchiveWithBacklog should succeed with no backlog file: %v", err)
-	}
-	if result.Backlog != "not_found" {
-		t.Errorf("Backlog = %q, want %q", result.Backlog, "not_found")
-	}
-}
-
-func TestArchiveWithBacklog_NotFromBacklog(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-
-	// Backlog has no matching ID.
-	backlogBody := "# Backlog\n\n- [ ] [zzzz] 2026-03-10: unrelated item\n"
-	os.WriteFile(filepath.Join(fabRoot, "backlog.md"), []byte(backlogBody), 0o644)
-
-	result, err := ArchiveWithBacklog(fabRoot, "abcd", "desc")
-	if err != nil {
-		t.Fatalf("ArchiveWithBacklog failed: %v", err)
-	}
-	if result.Backlog != "not_found" {
-		t.Errorf("Backlog = %q, want %q", result.Backlog, "not_found")
-	}
-}
-
-func TestArchiveWithBacklog_MarkErrorPropagates(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-
-	// Make backlog.md unreadable by creating it as a directory, so MarkDone's
-	// os.ReadFile fails with a non-IsNotExist error (distinct from the silent
-	// missing-file no-op). The archive move still succeeds first.
-	if err := os.Mkdir(filepath.Join(fabRoot, "backlog.md"), 0o755); err != nil {
-		t.Fatalf("setup: %v", err)
-	}
-
-	result, err := ArchiveWithBacklog(fabRoot, "abcd", "desc")
-	if err == nil {
-		t.Fatal("expected an error when the backlog mark fails, got nil")
-	}
-	// The archive move succeeded, so the result must still be returned.
-	if result == nil {
-		t.Fatal("result should be non-nil — the archive move succeeded before the backlog failure")
-	}
-	if result.Move != "moved" {
-		t.Errorf("Move = %q, want %q (archive should have completed)", result.Move, "moved")
-	}
-	// The folder must actually be in the archive despite the backlog failure.
-	if _, statErr := os.Stat(filepath.Join(fabRoot, "changes", "archive", "2026", "03", "260310-abcd-my-change")); statErr != nil {
-		t.Errorf("archived folder should exist despite backlog failure: %v", statErr)
-	}
-}
-
-// TestArchiveWithBacklog_ReRunRecoversBacklogMark covers the re-run recovery
-// contract: ErrAlreadyArchived must still attempt the backlog mark.
-//
-// Why the test reconstructs the source folder: reaching ErrAlreadyArchived
-// requires Archive to resolve the change first, but on the *natural*
-// archive-ok/mark-failed path the folder has already moved out of
-// fab/changes/, so resolve.ToFolder fails with "No change matches" (exit 1)
-// before Archive can return ErrAlreadyArchived. That resolution gap — making
-// the soft skip CLI-unreachable — is the adjacent defect owned by change k4ge.
-// Recreating the source folder sidesteps it so the package-level contract is
-// testable now; the path becomes CLI-observable once k4ge lands.
-func TestArchiveWithBacklog_ReRunRecoversBacklogMark(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-	folder := "260310-abcd-my-change"
-
-	// First run: archive succeeds but the backlog mark fails (backlog.md is a
-	// directory, so MarkDone's read errors). The folder is moved; the mark is not.
-	if err := os.Mkdir(filepath.Join(fabRoot, "backlog.md"), 0o755); err != nil {
-		t.Fatalf("setup: %v", err)
-	}
-	if _, err := ArchiveWithBacklog(fabRoot, "abcd", "desc"); err == nil {
-		t.Fatal("expected the first run to fail on the backlog mark")
-	}
-
-	// Repair the backlog and recreate the source folder so resolution succeeds
-	// (see the function comment; mirrors TestArchive_ErrAlreadyArchivedOnReArchive).
-	if err := os.Remove(filepath.Join(fabRoot, "backlog.md")); err != nil {
-		t.Fatalf("setup: %v", err)
-	}
-	backlogBody := "# Backlog\n\n- [ ] [abcd] 2026-03-10: make my change\n"
-	os.WriteFile(filepath.Join(fabRoot, "backlog.md"), []byte(backlogBody), 0o644)
-	changeDir := filepath.Join(fabRoot, "changes", folder)
-	os.MkdirAll(changeDir, 0o755)
-	os.WriteFile(filepath.Join(changeDir, ".status.yaml"), []byte(testStatusYAML), 0o644)
-
-	// Re-run: Archive yields ErrAlreadyArchived, which must propagate unchanged
-	// (soft-skip exit semantics untouched) — but the backlog mark must recover.
-	result, err := ArchiveWithBacklog(fabRoot, folder, "desc")
-	if !errors.Is(err, ErrAlreadyArchived) {
-		t.Errorf("expected ErrAlreadyArchived, got %v", err)
-	}
-	if result != nil {
-		t.Errorf("result should remain nil on the already-archived path, got %+v", result)
-	}
-	data, _ := os.ReadFile(filepath.Join(fabRoot, "backlog.md"))
-	if !strings.Contains(string(data), "- [x] [abcd]") {
-		t.Errorf("re-run should recover the backlog mark, got:\n%s", string(data))
-	}
-}
-
-func TestArchive_ErrAlreadyArchivedOnReArchive(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-	folder := "260310-abcd-my-change"
-
-	// First archive moves the folder.
-	if _, err := Archive(fabRoot, "abcd", "desc"); err != nil {
-		t.Fatalf("first archive failed: %v", err)
-	}
-
-	// Recreate the source folder so resolution succeeds, then re-archive.
-	changeDir := filepath.Join(fabRoot, "changes", folder)
-	os.MkdirAll(changeDir, 0o755)
-	os.WriteFile(filepath.Join(changeDir, ".status.yaml"), []byte(testStatusYAML), 0o644)
-
-	_, err := Archive(fabRoot, folder, "desc")
-	if !errors.Is(err, ErrAlreadyArchived) {
-		t.Errorf("expected ErrAlreadyArchived, got %v", err)
-	}
-}
-
-// --- .fab-dispatch/{id}/ cleanup on archive (6sgj) ---
-
-func TestArchive_DeletesDispatchState(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-	repoRoot := filepath.Dir(fabRoot)
-
-	// Seed a .fab-dispatch/abcd/ state dir (the change ID is abcd).
-	dispatchDir := filepath.Join(repoRoot, ".fab-dispatch", "abcd")
-	if err := os.MkdirAll(dispatchDir, 0o755); err != nil {
-		t.Fatalf("setup dispatch dir: %v", err)
-	}
-	os.WriteFile(filepath.Join(dispatchDir, "apply.yaml"), []byte("pid: 1\n"), 0o644)
-
-	if _, err := Archive(fabRoot, "abcd", "desc"); err != nil {
-		t.Fatalf("Archive failed: %v", err)
-	}
-
-	// The dispatch state dir must be gone after archive.
-	if _, err := os.Stat(dispatchDir); !os.IsNotExist(err) {
-		t.Error(".fab-dispatch/abcd/ should be deleted on archive")
-	}
-}
-
-func TestRestore_DoesNotRecreateDispatchState(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-	repoRoot := filepath.Dir(fabRoot)
-
-	dispatchDir := filepath.Join(repoRoot, ".fab-dispatch", "abcd")
-	os.MkdirAll(dispatchDir, 0o755)
-	os.WriteFile(filepath.Join(dispatchDir, "apply.yaml"), []byte("pid: 1\n"), 0o644)
-
-	if _, err := Archive(fabRoot, "abcd", "desc"); err != nil {
-		t.Fatalf("Archive failed: %v", err)
-	}
-	if _, err := Restore(fabRoot, "abcd", false); err != nil {
-		t.Fatalf("Restore failed: %v", err)
-	}
-
-	// Restore must NOT recreate the dispatch state (transient comms, not history).
-	if _, err := os.Stat(dispatchDir); !os.IsNotExist(err) {
-		t.Error(".fab-dispatch/abcd/ must not be recreated on restore")
-	}
-}
-
-func TestArchive_NoDispatchStateIsBenign(t *testing.T) {
-	// Archiving a change with no .fab-dispatch/ dir must succeed (best-effort
-	// deletion is a no-op on an absent dir).
-	fabRoot := setupArchiveFixture(t)
-	if _, err := Archive(fabRoot, "abcd", "desc"); err != nil {
-		t.Fatalf("Archive should succeed with no dispatch state: %v", err)
-	}
-}
-
-func TestFormatRestoreYAML(t *testing.T) {
-	r := &RestoreResult{
-		Action:  "restore",
-		Name:    "260310-abcd-my-change",
-		Move:    "restored",
-		Index:   "removed",
-		Pointer: "skipped",
-	}
-	output := FormatRestoreYAML(r)
-
-	for _, want := range []string{"action: restore", "name: 260310-abcd-my-change", "move: restored"} {
-		if !strings.Contains(output, want) {
-			t.Errorf("FormatRestoreYAML missing %q", want)
-		}
-	}
-}
-
-// --- Human reports (`--report`) ---
-
-const reportTestFolder = "260310-abcd-my-change"
-
-// The full-success archive report is pinned byte-for-byte: header, blank
-// line, the four aligned status lines, blank line, closing line.
-func TestFormatArchiveReport_FullSuccess(t *testing.T) {
-	r := &ArchiveResult{Action: "archive", Name: reportTestFolder, Move: "moved", Index: "updated", Pointer: "cleared", Backlog: "marked"}
-
-	want := "Archive: 260310-abcd-my-change\n" +
-		"\n" +
-		"Moved:    ✓ fab/changes/archive/2026/03/260310-abcd-my-change/\n" +
-		"Index:    ✓ fab/changes/archive/index.md updated\n" +
-		"Backlog:  ✓ [abcd] marked done\n" +
-		"Pointer:  ✓ .fab-status.yaml removed\n" +
-		"\n" +
-		"Archive complete."
-	if got := FormatArchiveReport(r, true); got != want {
-		t.Errorf("archive report mismatch.\n--- got ---\n%s\n--- want ---\n%s", got, want)
-	}
-}
-
-func TestFormatArchiveReport_Lines(t *testing.T) {
-	base := ArchiveResult{Action: "archive", Name: reportTestFolder, Move: "moved", Index: "updated", Pointer: "cleared", Backlog: "marked"}
-	tests := []struct {
-		name string
-		set  func(*ArchiveResult)
-		want string
+func TestArchiveRefusesLocalChanges(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		alter      func(*testing.T, gitWorkTree, string)
 	}{
-		{"index created", func(r *ArchiveResult) { r.Index = "created" }, "Index:    ✓ fab/changes/archive/index.md created"},
-		{"index failed", func(r *ArchiveResult) { r.Index = "failed" }, "Index:    ✗ index update failed — see stderr"},
-		{"backlog already", func(r *ArchiveResult) { r.Backlog = "already" }, "Backlog:  — already done"},
-		{"backlog not found", func(r *ArchiveResult) { r.Backlog = "not_found" }, "Backlog:  — no match"},
-		{"pointer skipped", func(r *ArchiveResult) { r.Pointer = "skipped" }, "Pointer:  — skipped, not active"},
-		{"unrecognised value is printed raw", func(r *ArchiveResult) { r.Index = "rebuilt" }, "Index:    rebuilt"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r := base
-			tt.set(&r)
-			got := FormatArchiveReport(&r, true)
-			if !hasLine(got, tt.want) {
-				t.Errorf("missing line %q in:\n%s", tt.want, got)
+		{"untracked file", "scratch.md", func(t *testing.T, g gitWorkTree, dir string) {
+			writeTestFile(t, filepath.Join(dir, "scratch.md"), "local\n")
+		}},
+		{"modified file", "plan.md", func(t *testing.T, g gitWorkTree, dir string) {
+			writeTestFile(t, filepath.Join(dir, "plan.md"), "local\n")
+		}},
+		{"staged file", "plan.md", func(t *testing.T, g gitWorkTree, dir string) {
+			writeTestFile(t, filepath.Join(dir, "plan.md"), "local\n")
+			runTestGit(t, g, "add", changePath(testName)+"/plan.md")
+		}},
+		{"deleted file", "plan.md", func(t *testing.T, g gitWorkTree, dir string) {
+			if err := os.Remove(filepath.Join(dir, "plan.md")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"untracked folder", "has no tracked files", func(t *testing.T, g gitWorkTree, dir string) {
+			runTestGit(t, g, "rm", "-r", "--cached", "--", changePath(testName))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := initTestGit(t)
+			fabRoot := filepath.Join(string(g), "fab")
+			dir := filepath.Join(string(g), changePath(testName))
+			pointer := filepath.Join(string(g), ".fab-status.yaml")
+			dispatch := filepath.Join(string(g), ".fab-dispatch", "ab12", "apply.yaml")
+			backlog := filepath.Join(fabRoot, "backlog.md")
+			addTestChange(t, g, changePath(testName), "First")
+			writeTestFile(t, backlog, "- [ ] [ab12] First\n")
+			runTestGit(t, g, "add", "fab")
+			runTestGit(t, g, "commit", "-qm", "change")
+			writeTestFile(t, dispatch, "state\n")
+			if err := os.Symlink(changePath(testName)+"/.status.yaml", pointer); err != nil {
+				t.Fatal(err)
+			}
+			tc.alter(t, g, dir)
+			before := runTestGit(t, g, "status", "--porcelain", "-uall")
+			result, err := ArchiveWithBacklog(fabRoot, "ab12", "")
+			if result != nil || !errors.Is(err, ErrArchiveGuard) || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "discard") {
+				t.Fatalf("guard: %+v, %v", result, err)
+			}
+			requireMissing(t, ledgerFile(fabRoot))
+			requireMissing(t, filepath.Join(string(g), ".git", "fab-archive.lock"))
+			if _, err := os.ReadFile(dispatch); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Readlink(pointer); err != nil {
+				t.Fatal(err)
+			}
+			if after := runTestGit(t, g, "status", "--porcelain", "-uall"); after != before {
+				t.Fatalf("guard changed repository:\n%s\n%s", before, after)
 			}
 		})
 	}
 }
 
-// A partial failure (move done, later step errored) prints the report without
-// claiming completion.
-func TestFormatArchiveReport_IncompleteOmitsClosingLine(t *testing.T) {
-	r := &ArchiveResult{Action: "archive", Name: reportTestFolder, Move: "moved", Index: "failed", Pointer: "skipped", Backlog: "not_found"}
-	got := FormatArchiveReport(r, false)
-	if strings.Contains(got, "complete") {
-		t.Errorf("incomplete report must not carry the closing line:\n%s", got)
+func TestArchiveRefusesOutsideGit(t *testing.T) {
+	g := gitWorkTree(t.TempDir())
+	addTestChange(t, g, changePath(testName), "")
+	fabRoot := filepath.Join(string(g), "fab")
+	if _, err := ArchiveWithBacklog(fabRoot, "ab12", ""); !errors.Is(err, ErrArchiveGuard) || !strings.Contains(err.Error(), "not a Git work tree") {
+		t.Fatalf("guard: %v", err)
 	}
-	if !strings.HasSuffix(got, "Pointer:  — skipped, not active") {
-		t.Errorf("incomplete report should end at the last status line:\n%s", got)
+	requireMissing(t, ledgerFile(fabRoot))
+}
+
+func TestArchiveStagesDeletionAndLedger(t *testing.T) {
+	g := initTestGit(t)
+	fabRoot := filepath.Join(string(g), "fab")
+	path := changePath(testName)
+	dir := filepath.Join(string(g), path)
+	pointer := filepath.Join(string(g), ".fab-status.yaml")
+	addTestChange(t, g, path, "First title")
+	writeTestFile(t, filepath.Join(fabRoot, "backlog.md"), "- [ ] [ab12] First\n")
+	writeTestFile(t, filepath.Join(string(g), ".gitignore"), ".status.yaml.lock\n.fab-*\n")
+	runTestGit(t, g, "add", ".")
+	runTestGit(t, g, "commit", "-qm", "change")
+	head := runTestGit(t, g, "rev-parse", "HEAD")
+	if err := os.Symlink(path+"/.status.yaml", pointer); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(dir, ".status.yaml"), strings.Replace(testStatus, "Original summary", "Staged summary", 1))
+	runTestGit(t, g, "add", path+"/.status.yaml")
+	writeTestFile(t, filepath.Join(dir, ".status.yaml"), strings.Replace(testStatus, "Original summary", "New summary", 1))
+	writeTestFile(t, filepath.Join(dir, ".status.yaml.lock"), "")
+	writeTestFile(t, filepath.Join(dir, ".fab-dispatch-history.lock"), "")
+	writeTestFile(t, filepath.Join(string(g), ".fab-dispatch", "ab12", "apply.yaml"), "temporary\n")
+	if err := os.MkdirAll(filepath.Join(dir, "empty", "nested"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := ArchiveWithBacklog(fabRoot, "ab12", "")
+	if err != nil || result.Delete != "deleted" || result.Ledger != "appended" || result.Backlog != "marked" || result.Pointer != "cleared" {
+		t.Fatalf("archive: %+v, %v", result, err)
+	}
+	for _, path := range []string{dir, pointer, filepath.Join(string(g), ".fab-dispatch", "ab12"), filepath.Join(fabRoot, "changes", "archive")} {
+		requireMissing(t, path)
+	}
+	staged := runTestGit(t, g, "diff", "--cached", "--name-status")
+	for _, want := range []string{"M\tfab/backlog.md", "A\t" + ledgerPath, "D\t" + path + "/plan.md"} {
+		if !strings.Contains(staged, want) {
+			t.Errorf("missing %s in staged changes:\n%s", want, staged)
+		}
+	}
+	want := `{"id":"ab12","name":"261204-ab12-first-change","title":"First title","summary":"New summary","prs":["https://example.invalid/pull/12"],"path":"fab/changes/261204-ab12-first-change"}`
+	if got := runTestGit(t, g, "show", ":"+ledgerPath); got != want {
+		t.Errorf("ledger = %s, want %s", got, want)
+	}
+	if got := runTestGit(t, g, "rev-parse", "HEAD"); got != head {
+		t.Fatalf("archive committed: %s, want %s", got, head)
+	}
+	if got, err := List(fabRoot); err != nil || !reflect.DeepEqual(got, []string{testName}) {
+		t.Fatalf("list: %v, %v", got, err)
+	}
+	writeTestFile(t, filepath.Join(fabRoot, "backlog.md"), "- [ ] [ab12] First\n")
+	if result, err := ArchiveWithBacklog(fabRoot, "ab12", ""); result != nil || !errors.Is(err, ErrAlreadyArchived) || err.Error() != "already archived: "+testName {
+		t.Fatalf("re-archive: %+v, %v", result, err)
+	}
+	if got := runTestGit(t, g, "show", ":fab/backlog.md"); got != "- [x] [ab12] First" {
+		t.Fatalf("backlog retry: %q", got)
 	}
 }
 
-func TestFormatRestoreReport_FullSuccess(t *testing.T) {
-	r := &RestoreResult{Action: "restore", Name: reportTestFolder, Move: "restored", Index: "removed", Pointer: "switched"}
-
-	want := "Restore: 260310-abcd-my-change\n" +
-		"\n" +
-		"Moved:    ✓ fab/changes/260310-abcd-my-change/\n" +
-		"Index:    ✓ entry removed from archive/index.md\n" +
-		"Pointer:  ✓ .fab-status.yaml updated\n" +
-		"\n" +
-		"Restore complete."
-	if got := FormatRestoreReport(r, true); got != want {
-		t.Errorf("restore report mismatch.\n--- got ---\n%s\n--- want ---\n%s", got, want)
+func TestArchivePartialFailureStillStagesDeletion(t *testing.T) {
+	g := initTestGit(t)
+	fabRoot := filepath.Join(string(g), "fab")
+	addTestChange(t, g, changePath(testName), "")
+	runTestGit(t, g, "add", ".")
+	runTestGit(t, g, "commit", "-qm", "change")
+	if err := os.Mkdir(filepath.Join(fabRoot, "backlog.md"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	result, err := ArchiveWithBacklog(fabRoot, "ab12", "Custom description")
+	if err == nil || result == nil || result.Delete != "deleted" || result.Ledger != "appended" {
+		t.Fatalf("expected partial result: %+v, %v", result, err)
+	}
+	report := FormatArchiveReport(result, false)
+	if strings.Contains(report, "Archive complete.") || !strings.Contains(report, "Deleted:") {
+		t.Fatalf("partial report: %s", report)
+	}
+	if ledger := runTestGit(t, g, "show", ":"+ledgerPath); !strings.Contains(ledger, "Custom description") {
+		t.Fatalf("ledger: %s", ledger)
 	}
 }
 
-func TestFormatRestoreReport_Lines(t *testing.T) {
-	base := RestoreResult{Action: "restore", Name: reportTestFolder, Move: "restored", Index: "removed", Pointer: "switched"}
-	tests := []struct {
-		name string
-		set  func(*RestoreResult)
-		want string
+func TestRestoreFromGit(t *testing.T) {
+	for _, tc := range []struct {
+		label  string
+		path   string
+		commit bool
 	}{
-		{"already in changes", func(r *RestoreResult) { r.Move = "already_in_changes" }, "Moved:    ✓ already in changes"},
-		{"index not found", func(r *RestoreResult) { r.Index = "not_found" }, "Index:    — entry not found"},
-		{"index failed", func(r *RestoreResult) { r.Index = "failed" }, "Index:    ✗ entry removal failed — see stderr"},
-		{"pointer skipped", func(r *RestoreResult) { r.Pointer = "skipped" }, "Pointer:  — not requested"},
-		{"pointer failed", func(r *RestoreResult) { r.Pointer = "failed" }, "Pointer:  ✗ activation failed — run /fab-switch 260310-abcd-my-change manually"},
-		{"unrecognised value is printed raw", func(r *RestoreResult) { r.Move = "copied" }, "Moved:    copied"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r := base
-			tt.set(&r)
-			got := FormatRestoreReport(&r, true)
-			if !hasLine(got, tt.want) {
-				t.Errorf("missing line %q in:\n%s", tt.want, got)
+		{"staged", changePath(testName), false},
+		{"committed", changePath(testName), true},
+		{"legacy", legacyDir + "/2026/12/" + testName, true},
+		{"legacy staged", legacyDir + "/" + testName, false},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			g := initTestGit(t)
+			fabRoot := filepath.Join(string(g), "fab")
+			addTestChange(t, g, tc.path, "")
+			writeTestFile(t, filepath.Join(string(g), ".gitattributes"), "*.md export-ignore\n")
+			if err := os.Symlink("plan.md", filepath.Join(string(g), tc.path, "plan-link")); err != nil {
+				t.Fatal(err)
+			}
+			runTestGit(t, g, "add", ".")
+			runTestGit(t, g, "commit", "-qm", "original")
+			if tc.path == changePath(testName) {
+				if _, err := Archive(fabRoot, "ab12", ""); err != nil {
+					t.Fatal(err)
+				}
+			} else if result, err := MigrateLegacy(fabRoot); err != nil || result.Deleted != 1 {
+				t.Fatalf("migrate: %+v, %v", result, err)
+			}
+			if tc.commit {
+				runTestGit(t, g, "commit", "-qm", "archive")
+			}
+
+			result, err := Restore(fabRoot, "AB12", true)
+			if err != nil || result.Restore != "restored" || result.Ledger != "removed" || result.Pointer != "switched" {
+				t.Fatalf("restore: %+v, %v", result, err)
+			}
+			path := changePath(testName)
+			if got := runTestGit(t, g, "show", ":"+path+"/plan.md"); got != "plan" {
+				t.Fatalf("restored plan: %s", got)
+			}
+			if link, err := os.Readlink(filepath.Join(string(g), path, "plan-link")); err != nil || link != "plan.md" {
+				t.Fatalf("restored link: %q, %v", link, err)
+			}
+			if pointer, err := os.Readlink(filepath.Join(string(g), ".fab-status.yaml")); err != nil || pointer != path+"/.status.yaml" {
+				t.Fatalf("active pointer: %q, %v", pointer, err)
+			}
+			if !tc.commit && tc.path == path {
+				if got := runTestGit(t, g, "diff", "--cached", "--name-only", "--", path); got != "" {
+					t.Fatalf("undo left staged changes to the folder: %s", got)
+				}
+			}
+			if ledger := runTestGit(t, g, "show", ":"+ledgerPath); ledger != "" {
+				t.Fatalf("record not removed: %q", ledger)
+			}
+			requireMissing(t, filepath.Join(string(g), ".fab-dispatch", "ab12"))
+			retry, err := Restore(fabRoot, "ab12", false)
+			if err != nil || retry.Restore != "already_in_changes" {
+				t.Fatalf("restore retry: %+v, %v", retry, err)
 			}
 		})
 	}
 }
 
-func TestFormatRestoreReport_IncompleteOmitsClosingLine(t *testing.T) {
-	r := &RestoreResult{Action: "restore", Name: reportTestFolder, Move: "restored", Index: "failed", Pointer: "skipped"}
-	if got := FormatRestoreReport(r, false); strings.Contains(got, "complete") {
-		t.Errorf("incomplete report must not carry the closing line:\n%s", got)
+func TestArchiveAmbiguityAndMissingRestoreSource(t *testing.T) {
+	g := initTestGit(t)
+	fabRoot := filepath.Join(string(g), "fab")
+	writeTestFile(t, filepath.Join(string(g), "README.md"), "project\n")
+	runTestGit(t, g, "add", ".")
+	runTestGit(t, g, "commit", "-qm", "begin")
+	if err := os.MkdirAll(filepath.Join(fabRoot, "changes"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// hasLine reports whether report contains want as a whole line.
-func hasLine(report, want string) bool {
-	for _, line := range strings.Split(report, "\n") {
-		if line == want {
-			return true
+	for _, record := range []Record{{Name: testName, ID: "ab12", Path: changePath(testName)}, {Name: "261204-cd34-other-change", ID: "cd34", Path: changePath("261204-cd34-other-change")}} {
+		if _, err := AppendRecord(fabRoot, record); err != nil {
+			t.Fatal(err)
 		}
 	}
-	return false
-}
-
-// --- Re-archive soft skip for genuinely archived changes (k4ge) ---
-
-func TestArchive_GenuinelyArchivedSoftSkips(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-
-	// First archive moves the folder out of fab/changes/ entirely.
-	if _, err := Archive(fabRoot, "abcd", "desc"); err != nil {
-		t.Fatalf("first archive failed: %v", err)
+	if _, err := Archive(fabRoot, "change", ""); err == nil || !strings.Contains(err.Error(), "Multiple archives match") {
+		t.Fatalf("archive ambiguity: %v", err)
 	}
-
-	// Re-archive WITHOUT recreating the source folder — the documented
-	// soft-skip case the binary previously failed with "No change matches".
-	_, err := Archive(fabRoot, "abcd", "desc")
-	if !errors.Is(err, ErrAlreadyArchived) {
-		t.Errorf("expected ErrAlreadyArchived for genuinely archived change, got %v", err)
+	for query, want := range map[string]string{"change": "Multiple archives match", "missing": "No archive matches", "ab12": "no deleting commit found"} {
+		if _, err := Restore(fabRoot, query, false); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("restore %s: %v (want %s)", query, err, want)
+		}
 	}
 }
 
-func TestArchive_UnknownChangePropagatesResolveError(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-
-	_, err := Archive(fabRoot, "zzzz-no-such-change", "desc")
-	if err == nil {
-		t.Fatal("expected an error for an unknown change")
+func TestMigrateLegacyStagesCleanFoldersAndSkipsLocalChanges(t *testing.T) {
+	g := initTestGit(t)
+	fabRoot := filepath.Join(string(g), "fab")
+	flat := legacyDir + "/261204-bb22-flat-change"
+	nested := legacyDir + "/2026/10/261005-aa11-nested-change"
+	third := legacyDir + "/2026/11/261105-cc33-third-change"
+	untracked := legacyDir + "/261204-dd44-untracked-change"
+	dirty := legacyDir + "/261204-ee55-dirty-change"
+	addTestChange(t, g, flat, "Flat title")
+	addTestChange(t, g, nested, "Ignored title")
+	addTestChange(t, g, third, "")
+	addTestChange(t, g, dirty, "")
+	writeTestFile(t, filepath.Join(string(g), legacyDir, "index.md"), "- **261005-aa11-nested-change** — Index title — with dash\n")
+	writeTestFile(t, filepath.Join(string(g), legacyDir, ".gitkeep"), "")
+	runTestGit(t, g, "add", ".")
+	runTestGit(t, g, "commit", "-qm", "legacy")
+	head := runTestGit(t, g, "rev-parse", "HEAD")
+	addTestChange(t, g, untracked, "")
+	writeTestFile(t, filepath.Join(string(g), dirty, "plan.md"), "local edits\n")
+	result, err := MigrateLegacy(fabRoot)
+	if err != nil || result.Appended != 3 || result.Deleted != 3 || len(result.Skipped) != 2 {
+		t.Fatalf("migration: %+v, %v", result, err)
 	}
-	if errors.Is(err, ErrAlreadyArchived) {
-		t.Errorf("unknown change must not soft-skip, got %v", err)
+	for _, path := range []string{flat, nested, third} {
+		requireMissing(t, filepath.Join(string(g), path))
 	}
-}
-
-func TestIsArchived(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-
-	if IsArchived(fabRoot, "abcd") {
-		t.Error("change should not be archived before Archive runs")
+	for _, path := range []string{untracked, dirty, legacyDir + "/index.md", legacyDir + "/.gitkeep"} {
+		if _, err := os.Stat(filepath.Join(string(g), path)); err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	if _, err := Archive(fabRoot, "abcd", "desc"); err != nil {
-		t.Fatalf("archive failed: %v", err)
+	records, err := ReadLedger(fabRoot)
+	if err != nil || len(records) != 3 {
+		t.Fatalf("read ledger: %v, %v", records, err)
 	}
-
-	if !IsArchived(fabRoot, "abcd") {
-		t.Error("change should be detected as archived after Archive")
+	for i, expected := range []struct{ path, title string }{{nested, "Index title — with dash"}, {third, "third change"}, {flat, "Flat title"}} {
+		if r := records[i]; r.Path != expected.path || r.Title != expected.title || r.Summary != "Original summary" {
+			t.Errorf("record %d: %+v, want %+v", i, r, expected)
+		}
 	}
-	if IsArchived(fabRoot, "zzzz-no-such-change") {
-		t.Error("unknown name must not be detected as archived")
+	before := runTestGit(t, g, "status", "--porcelain", "-uall")
+	result, err = MigrateLegacy(fabRoot)
+	if err != nil || result.Appended != 0 || result.Deleted != 0 || len(result.Skipped) != 2 {
+		t.Fatalf("migration retry: %+v, %v", result, err)
 	}
-}
-
-// --- Index truncation-safety and honest error reporting (hv7t) ---
-
-func TestRemoveFromIndex_PreservesEntriesAfterOversizedLine(t *testing.T) {
-	// The old scanner aborted on a >64KB line; with found=true the rewrite
-	// then silently deleted every entry after the abort point. The rewrite
-	// must always derive from the complete file.
-	dir := t.TempDir()
-	indexFile := filepath.Join(dir, "index.md")
-	long := "- **260101-zzzz-long** — " + strings.Repeat("x", 70*1024)
-	content := "# Archive Index\n\n" +
-		"- **260310-abcd-my-change** — target entry\n" +
-		long + "\n" +
-		"- **260311-wxyz-survivor** — must survive\n"
-	os.WriteFile(indexFile, []byte(content), 0o644)
-
-	status, err := removeFromIndex(indexFile, "260310-abcd-my-change")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if got := runTestGit(t, g, "status", "--porcelain", "-uall"); got != before {
+		t.Fatalf("retry changed the repository:\n%s\n%s", before, got)
 	}
-	if status != "removed" {
-		t.Errorf("status = %q, want removed", status)
+	if got := runTestGit(t, g, "rev-parse", "HEAD"); got != head {
+		t.Fatalf("migration committed: %s", got)
 	}
 
-	data, _ := os.ReadFile(indexFile)
-	out := string(data)
-	if strings.Contains(out, "**260310-abcd-my-change**") {
-		t.Error("target entry should be removed")
+	// Once the skipped changes are committed, the next run records and
+	// deletes them and the legacy markers can be removed.
+	runTestGit(t, g, "add", "--", untracked, dirty)
+	runTestGit(t, g, "commit", "-qm", "record remaining legacy changes")
+	result, err = MigrateLegacy(fabRoot)
+	if err != nil || result.Appended != 2 || result.Deleted != 2 || len(result.Skipped) != 0 {
+		t.Fatalf("migration after resolving skips: %+v, %v", result, err)
 	}
-	if !strings.Contains(out, "**260311-wxyz-survivor**") {
-		t.Error("entry after the oversized line must survive the rewrite")
-	}
-	if !strings.Contains(out, "**260101-zzzz-long**") {
-		t.Error("the oversized entry itself must survive the rewrite")
-	}
-}
-
-func TestRemoveFromIndex_MissingFileIsBenign(t *testing.T) {
-	status, err := removeFromIndex(filepath.Join(t.TempDir(), "index.md"), "260310-abcd-my-change")
-	if err != nil {
-		t.Fatalf("missing index must stay a benign not_found, got error: %v", err)
-	}
-	if status != "not_found" {
-		t.Errorf("status = %q, want not_found", status)
-	}
-}
-
-func TestRemoveFromIndex_ReadFailureReturnsError(t *testing.T) {
-	// A directory at the index path makes os.ReadFile fail with a
-	// non-IsNotExist error — previously reported as "not_found".
-	dir := t.TempDir()
-	indexFile := filepath.Join(dir, "index.md")
-	os.Mkdir(indexFile, 0o755)
-
-	status, err := removeFromIndex(indexFile, "260310-abcd-my-change")
-	if err == nil {
-		t.Fatal("expected error for unreadable index, got nil")
-	}
-	if status != "failed" {
-		t.Errorf("status = %q, want failed", status)
-	}
-}
-
-func TestRestore_IndexFailureSurfacedHonestly(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-	folder := "260310-abcd-my-change"
-
-	if _, err := Archive(fabRoot, "abcd", "desc"); err != nil {
-		t.Fatalf("archive failed: %v", err)
-	}
-
-	// Replace the index with a directory: removeFromIndex's read fails.
-	indexFile := filepath.Join(fabRoot, "changes", "archive", "index.md")
-	os.Remove(indexFile)
-	os.Mkdir(indexFile, 0o755)
-
-	result, err := Restore(fabRoot, folder, false)
-	if err == nil {
-		t.Fatal("expected error when the index update fails, got nil")
-	}
-	if result == nil {
-		t.Fatal("result must be non-nil — the restore move succeeded before the index failure")
-	}
-	if result.Move != "restored" {
-		t.Errorf("Move = %q, want restored", result.Move)
-	}
-	if result.Index != "failed" {
-		t.Errorf("Index = %q, want failed", result.Index)
-	}
-}
-
-func TestArchive_IndexFailureSurfacedHonestly(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-
-	// A directory at the index path makes updateIndex's read fail with a
-	// non-IsNotExist error — previously swallowed with an unconditional
-	// "updated" return.
-	archiveDir := filepath.Join(fabRoot, "changes", "archive")
-	os.MkdirAll(archiveDir, 0o755)
-	os.Mkdir(filepath.Join(archiveDir, "index.md"), 0o755)
-
-	result, err := Archive(fabRoot, "abcd", "desc")
-	if err == nil {
-		t.Fatal("expected error when the index update fails, got nil")
-	}
-	if result == nil {
-		t.Fatal("result must be non-nil — the move succeeded before the index failure")
-	}
-	if result.Move != "moved" {
-		t.Errorf("Move = %q, want moved (the move completed)", result.Move)
-	}
-	if result.Index != "failed" {
-		t.Errorf("Index = %q, want failed", result.Index)
-	}
-
-	// The folder must actually be in the archive despite the index failure.
-	if _, statErr := os.Stat(filepath.Join(archiveDir, "2026", "03", "260310-abcd-my-change")); statErr != nil {
-		t.Errorf("archived folder should exist despite index failure: %v", statErr)
-	}
-}
-
-func TestArchiveWithBacklog_IndexFailureStillMarksBacklog(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-
-	backlogBody := "# Backlog\n\n- [ ] [abcd] 2026-03-10: make my change\n"
-	os.WriteFile(filepath.Join(fabRoot, "backlog.md"), []byte(backlogBody), 0o644)
-
-	archiveDir := filepath.Join(fabRoot, "changes", "archive")
-	os.MkdirAll(archiveDir, 0o755)
-	os.Mkdir(filepath.Join(archiveDir, "index.md"), 0o755)
-
-	result, err := ArchiveWithBacklog(fabRoot, "abcd", "desc")
-	if err == nil {
-		t.Fatal("expected the index failure to propagate, got nil")
-	}
-	if result == nil {
-		t.Fatal("result must be non-nil for a partial archive")
-	}
-	// The move is irreversible and a re-run soft-skips, so the backlog mark
-	// must still have happened.
-	if result.Backlog != "marked" {
-		t.Errorf("Backlog = %q, want marked despite the index failure", result.Backlog)
-	}
-	data, _ := os.ReadFile(filepath.Join(fabRoot, "backlog.md"))
-	if !strings.Contains(string(data), "- [x] [abcd]") {
-		t.Errorf("backlog line should be flipped to [x], got:\n%s", string(data))
-	}
-}
-
-func TestUpdateIndex_BackfillDerivesFromWrittenContent(t *testing.T) {
-	// backfillIndex receives the content updateIndex just wrote — verify an
-	// archive op both inserts the new entry and backfills a pre-index folder
-	// in one pass.
-	fabRoot := setupArchiveFixture(t)
-	archiveDir := filepath.Join(fabRoot, "changes", "archive")
-
-	// A pre-index archived folder with no index entry.
-	preIndexed := "260201-old1-pre-index-change"
-	os.MkdirAll(filepath.Join(archiveDir, "2026", "02", preIndexed), 0o755)
-
-	if _, err := Archive(fabRoot, "abcd", "fresh entry"); err != nil {
-		t.Fatalf("archive failed: %v", err)
-	}
-
-	data, _ := os.ReadFile(filepath.Join(archiveDir, "index.md"))
-	out := string(data)
-	if !strings.Contains(out, "**260310-abcd-my-change** — fresh entry") {
-		t.Errorf("new entry missing from index:\n%s", out)
-	}
-	if !strings.Contains(out, "**"+preIndexed+"** — (no description — pre-index archive)") {
-		t.Errorf("pre-index folder not backfilled:\n%s", out)
-	}
-}
-
-// --- Restore --switch surfaces activation failure (k4ge) ---
-
-func TestRestore_WithSwitchActivationFailure(t *testing.T) {
-	fabRoot := setupArchiveFixture(t)
-	folder := "260310-abcd-my-change"
-
-	if _, err := Archive(fabRoot, "abcd", "desc"); err != nil {
-		t.Fatalf("archive failed: %v", err)
-	}
-
-	// Block symlink creation: a non-empty directory at the .fab-status.yaml
-	// path makes change.Switch's os.Remove + os.Symlink fail.
-	repoRoot := filepath.Dir(fabRoot)
-	pointerPath := filepath.Join(repoRoot, ".fab-status.yaml")
-	os.Remove(pointerPath) // drop the fixture's symlink first
-	if err := os.MkdirAll(filepath.Join(pointerPath, "block"), 0o755); err != nil {
-		t.Fatalf("setup: %v", err)
-	}
-
-	result, err := Restore(fabRoot, folder, true)
-	if err != nil {
-		t.Fatalf("Restore failed: %v", err)
-	}
-	if result.Move != "restored" {
-		t.Errorf("Move = %q, want restored", result.Move)
-	}
-	if result.Pointer != "failed" {
-		t.Errorf("Pointer = %q, want failed (activation failure must be surfaced)", result.Pointer)
-	}
+	requireMissing(t, filepath.Join(string(g), legacyDir))
 }

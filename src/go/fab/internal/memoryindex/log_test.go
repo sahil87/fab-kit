@@ -222,7 +222,10 @@ func TestGatherChangeRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reg := gatherChangeRegistry(fabRoot)
+	reg, err := gatherChangeRegistry(fabRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if m, ok := reg["abcd"]; !ok || m.Summary != "did the active thing" || m.Slug != "active-change" {
 		t.Errorf("active change registry entry mismatch: %+v (ok=%v)", reg["abcd"], ok)
 	}
@@ -235,11 +238,30 @@ func TestGatherChangeRegistry(t *testing.T) {
 }
 
 func TestGatherChangeRegistry_MissingFabRoot(t *testing.T) {
-	if reg := gatherChangeRegistry(""); reg == nil || len(reg) != 0 {
+	if reg, err := gatherChangeRegistry(""); err != nil || reg == nil || len(reg) != 0 {
 		t.Errorf("empty fabRoot should yield an empty non-nil registry, got %v", reg)
 	}
-	if reg := gatherChangeRegistry(t.TempDir()); reg == nil || len(reg) != 0 {
+	if reg, err := gatherChangeRegistry(t.TempDir()); err != nil || reg == nil || len(reg) != 0 {
 		t.Errorf("fabRoot with no changes/ should yield an empty registry, got %v", reg)
+	}
+}
+
+func TestGatherChangeRegistryLegacyUsesLastFolderForRepeatedID(t *testing.T) {
+	fabRoot := t.TempDir()
+	writeFile(t, fabRoot, "changes/archive/260301-efgh-earlier/.status.yaml", "summary: Earlier summary\n")
+	writeFile(t, fabRoot, "changes/archive/2026/04/260401-efgh-later/.status.yaml", "summary: Later summary\n")
+	writeFile(t, fabRoot, "changes/archive/2026/04/260401-abcd-legacy/.status.yaml", "summary: Legacy summary\n")
+	writeFile(t, fabRoot, "changes/archive.jsonl", `{"id":"abcd","name":"260301-abcd-ledger","title":"Recorded","summary":"Ledger summary","prs":[],"path":"fab/changes/260301-abcd-ledger"}`+"\n")
+
+	reg, err := gatherChangeRegistry(fabRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reg["efgh"]; got.Folder != "260401-efgh-later" || got.Summary != "Later summary" {
+		t.Errorf("later legacy folder should win: %+v", got)
+	}
+	if got := reg["abcd"]; got.Folder != "260301-abcd-ledger" || got.Summary != "Ledger summary" {
+		t.Errorf("ledger should take precedence over a legacy folder: %+v", got)
 	}
 }
 
@@ -253,9 +275,9 @@ func TestGatherLogs_RealRepo(t *testing.T) {
 	repo := t.TempDir()
 	gitDateRun(t, repo, "init")
 
-	// Registry: one registered change with a summary.
-	writeFile(t, repo, "fab/changes/260301-aaaa-first-change/.status.yaml",
-		"id: aaaa\nname: 260301-aaaa-first-change\nsummary: \"the curated summary line\"\n")
+	// The archived change has a ledger entry and no folder in HEAD.
+	writeFile(t, repo, "fab/changes/archive.jsonl",
+		`{"id":"aaaa","name":"260301-aaaa-first-change","title":"First change","summary":"the curated summary line","prs":[],"path":"fab/changes/260301-aaaa-first-change"}`+"\n")
 
 	// Commit 1: attributable via a merge-style subject naming the folder.
 	writeFile(t, repo, "docs/memory/auth/login.md", "# Login\n")

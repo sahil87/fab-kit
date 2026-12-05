@@ -130,6 +130,10 @@ func TestFabHelp_GroupMapping(t *testing.T) {
 		}
 	}
 
+	if skillToGroupMap["fab-archive"] != "Maintenance" {
+		t.Error("archive should appear in the maintenance catalog")
+	}
+
 	// Verify every mapped group is a known display group
 	knownGroups := make(map[string]bool)
 	for _, g := range groupOrder {
@@ -153,7 +157,7 @@ func TestRenderWorkflow_SixStagePipeline(t *testing.T) {
 	}
 
 	// The retired pre-1.10.0 pipeline must not be rendered.
-	for _, retired := range []string{"Planning stages", "Execution stages", "spec", "tasks"} {
+	for _, retired := range []string{"Planning stages", "Execution stages", "spec", "tasks", "/fab-archive"} {
 		if strings.Contains(out, retired) {
 			t.Errorf("workflow output contains retired pipeline text %q:\n%s", retired, out)
 		}

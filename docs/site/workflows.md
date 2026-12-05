@@ -50,10 +50,11 @@ before the next:
 /git-pr
 # Review-PR — triage and fix PR review comments from humans or bots
 /git-pr-review
-
-# Archive — move the completed change folder out of active changes
-/fab-archive
 ```
+
+After merging the PR, `/fab-archive` is optional housekeeping. It stages the
+change folder deletion and records the change in `fab/changes/archive.jsonl`.
+The restore mode can recover that folder from Git history.
 
 `/fab-continue` always advances exactly one stage from wherever the change currently is, which is
 why it appears three times above (apply, then review, then hydrate). At any point, run

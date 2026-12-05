@@ -177,7 +177,7 @@ func branchExists(branch string) bool {
 	return err == nil && strings.TrimSpace(string(out)) != ""
 }
 
-// listChanges prints available changes (excluding archive).
+// listChanges prints available changes.
 func listChanges(w interface{ Write([]byte) (int, error) }, changesDir string) error {
 	fmt.Fprintln(w, "Available changes:")
 	fmt.Fprintln(w)
@@ -188,22 +188,8 @@ func listChanges(w interface{ Write([]byte) (int, error) }, changesDir string) e
 	return nil
 }
 
-// allChangeNames returns all non-archive change folder names.
+// allChangeNames returns active change folder names.
 func allChangeNames(changesDir string) []string {
-	entries, err := os.ReadDir(changesDir)
-	if err != nil {
-		return nil
-	}
-	var names []string
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		name := e.Name()
-		if name == "archive" {
-			continue
-		}
-		names = append(names, name)
-	}
+	names, _ := resolve.ChangeFolders(changesDir)
 	return names
 }

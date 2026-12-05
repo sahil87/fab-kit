@@ -628,10 +628,10 @@ pane mode's prompt file, which is one more file in the same directory and gains 
 is cleaned at exactly **two** deterministic moments, never on a timer (**no automatic GC** — a deliberate
 rejection of throttled sweeps, matching fab's no-magic-background-work posture):
 
-1. **Archive-time deletion**: `fab change archive` deletes `.fab-dispatch/{id}/` as part of the archive
-   move; `fab change restore` does **not** recreate it.
+1. **Archive-time deletion**: `fab change archive` deletes `.fab-dispatch/{id}/` after staging the
+   change folder deletion. Dispatch state stays absent when Git restores the folder.
 2. **Explicit `fab dispatch clean [<change>] [--orphans]`**: manual cleanup — named change, all dirs, or
-   only orphaned dirs (IDs that no longer resolve to a non-archived change).
+   only orphaned dirs (IDs that no longer resolve to an active change).
 
 `clean` is **mode-blind**: it removes state directories and never inspects a record's mode. As with a live
 headless process, cleaning a live pane dispatch removes the state without killing the worker — `kill` is

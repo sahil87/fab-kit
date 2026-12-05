@@ -27,9 +27,7 @@ project/
 │       │   ├── .history.jsonl      # Append-only event log
 │       │   ├── intake.md
 │       │   └── plan.md             # Co-generated at apply entry — ## Requirements + ## Tasks + ## Acceptance
-│       └── archive/                # Completed changes, date-bucketed
-│           ├── index.md            # Archive index (most-recent-first)
-│           └── 2026/01/250920-m3x1-add-2fa/
+│       └── archive.jsonl           # Archive ledger (created on first archive)
 ├── docs/
 │   ├── memory/                     # Post-implementation source of truth (domain folders + generated indexes)
 │   └── specs/                      # Pre-implementation design intent (human-curated)
@@ -105,7 +103,10 @@ To discard a change that won't be completed:
 2. Remove the symlink (if it's the active change): `rm .fab-status.yaml`
 3. Optionally delete the associated git branch: `git branch -d {branch}`
 
-There is no `/fab-abandon` skill — this is a manual operation. If you want to preserve context about *why* the change was dropped, note the reason in the intake and archive the folder instead of deleting it (`/fab-archive` requires hydrate done; for a truly abandoned change, move the folder under `fab/changes/archive/{yyyy}/{mm}/` by hand).
+For an unfinished change, keep the intake in Git if the reason for abandoning it should remain available.
+Optional post-merge housekeeping uses `/fab-archive` for hydrated changes. It stages the folder
+deletion and records the change in `fab/changes/archive.jsonl`. The recorded path lets Git restore
+the artifacts into the active changes directory.
 
 ---
 
@@ -476,13 +477,13 @@ Three version locations:
 
 ### Batch Operations
 
-Multi-change operations are `fab batch` subcommands (`fab batch <new|switch|archive> [flags] [targets...]` — `new` takes `[--list] [--all]`; `switch` takes `[--list] [--all] [--quiet|-q]`; `archive` takes `[--yes|-y] [--dry-run] [--quiet|-q]`, having diverged to a list-then-confirm-with-`--yes`-escape-hatch model for the one irreversible-within-loop bulk mutation; `--quiet`/`-q` on `switch`/`archive` suppresses per-change progress on stdout while retaining stderr, data, and archive's summary footer — `new` has no `--quiet`):
+Multi-change operations are `fab batch` subcommands (`fab batch <new|switch|archive> [flags] [targets...]` — `new` takes `[--list] [--all]`; `switch` takes `[--list] [--all] [--quiet|-q]`; `archive` takes `[--yes|-y] [--dry-run] [--quiet|-q]`, having diverged to a list-then-confirm-with-`--yes`-escape-hatch model for the bulk operation that stages deletions; `--quiet`/`-q` on `switch`/`archive` suppresses per-change progress on stdout while retaining stderr, data, and archive's summary footer — `new` has no `--quiet`):
 
 | Subcommand | Purpose | Creates per target |
 |------------|---------|--------------------|
 | `fab batch new` | Create changes from pending backlog items | Worktree + tmux tab running rendered `fab-new` with `<description>` |
 | `fab batch switch` | Switch to existing changes | Worktree + tmux tab running rendered `fab-switch` with `<change>` |
-| `fab batch archive` | Archive completed changes (`hydrate: done\|skipped`) | Mechanical in-process archive (move, `.fab-dispatch/{id}/` deletion, index, backlog, pointer) — no worktree, no tmux tab, no spawned agent |
+| `fab batch archive` | Archive completed changes (`hydrate: done\|skipped`) | Optional post-merge housekeeping. Stages folder deletions and ledger entries, updates the backlog and pointer, and clears dispatch state. Guard refusals are reported per change. |
 
 Initial skill prompts are rendered by `internal/agent.SkillPrompt` for the receiving CLI — `$` for Codex, `/` for every other or unknown CLI (`internal/agent.SkillPrefix` owns the rule; `fab dispatch resolve -o yaml` exposes it as `result.skill_prefix`); launch commands quote the complete prompt as one shell argument. The fallback operator launcher shares this renderer.
 
