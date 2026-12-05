@@ -366,11 +366,14 @@ Mechanics, all fixed by this spec:
   hold their space indefinitely, shrinking the panes the user actually watches with every completed
   stage. The adapter therefore permits a **`fab dispatch reap <change> <stage>`** at a deterministic
   moment the protocol already has. Reap occurs at done-read by default, including manual review.
-  For apply, the sequencer defers reap until hydrate finishes or the run stops for good. If hydrate
+  For apply, the sequencer defers reap until hydrate finishes. If hydrate
   reused the apply pane, reap through the hydrate record at done-read satisfies the deferred apply
   reap. While hydrate occupies the shared pane, reaping through the apply record could terminate it.
-  Inside the auto-rework loop, the sequencer also defers review reap until review passes, the loop
-  exhausts, or the run stops for good. Both deferred calls require a pane launch for that stage.
+  Inside the auto-rework loop, the sequencer also defers review reap until review passes. A stop
+  (rework exhaustion, scope escalation, or any other final stop) takes neither deferred reap: both
+  panes stay alive for a same-session continuation or a human, and a later success milestone or the
+  existing-record check before a fresh launch takes the reap still due. Both deferred calls require a
+  pane launch for that stage.
   The sequencer advancing past review takes any deferred review reap still due. On manual takeover,
   the sequencer takes any still-due apply reap before launching hydrate fresh, after checking the
   existing hydrate record.

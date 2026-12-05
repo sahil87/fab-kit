@@ -118,14 +118,16 @@ When `dispatch:` is present:
 
    | Stage | Reap `fab dispatch reap <change> <stage>` |
    |-------|-------------------------------------------|
-   | apply | Defer until **hydrate is done** or the run stops or escalates for good |
-   | review, sequencer with an auto-rework loop | Defer until **review passes**, the loop exhausts, or the run stops for good |
+   | apply | Defer until **hydrate is done** |
+   | review, sequencer with an auto-rework loop | Defer until **review passes** |
    | review, sequencer with no rework loop (manual `/fab-continue`) | Immediately after reading its `done` result |
    | every other stage | Immediately after reading its `done` result |
 
    At **done-read** the call needs no mode or config check: you are inside the `dispatch:`-present branch that just wrote this stage's record, so the record is there. The guard in `_cli-fab-pane.md` § reap handles mode, state, and config.
 
    The sequencer advancing past review takes any deferred **review** reap still due. The sequencer finishing hydrate takes the deferred **apply** reap. Manual `/fab-continue` takes any still-due apply reap before launching hydrate fresh, after the existing-record check.
+
+   A stop never takes a deferred reap. This covers rework exhaustion, a scope escalation, or any other final stop. The pane stays alive and its reap stays due for the milestones above, or for the existing-record check before any fresh launch for that stage.
 
    **Shared pane.** When hydrate reuses the apply pane, the hydrate record's reap at done-read satisfies the deferred apply reap. Never reap the apply record while hydrate occupies the pane, including during takeover or a stop with hydrate still running. On replay, reap a completed shared pane through the hydrate record if its reap is still due.
 
