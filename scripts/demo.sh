@@ -6,13 +6,16 @@ CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 REPO_ROOT="$PWD"
 DEMO_DIR="docs/demos"
 OUTPUT_DIR=".demo"
+PENDING_OUTPUT_TEMPLATE=".demo-pending.XXXXXXXX"
 SYSTEM_PATH="/usr/bin:/bin"
 DEMO_TERM="xterm-256color"
 DEMO_LANG="C.UTF-8"
 COMMAND_LIMIT="10s"
+COMMAND_KILL_GRACE="1s"
 DEMO_CHANGE_ID="dm01"
 DEMO_DATE="2000-01-01T00:00:00Z"
 LOCAL_VERSIONS=".fab-kit/local-versions"
+UNAVAILABLE_CLIS=(claude codex rk wt gh tmux)
 
 usage_error() {
   printf '%s\n' "$1" 'Usage: just demo <name> [--before [<ref>]]' >&2
@@ -46,14 +49,20 @@ select_demo() {
 }
 
 resolve_before() {
-  local branch
+  local branch remote
   if [[ $# -gt 0 ]]; then
     git rev-parse --verify --end-of-options "$1^{commit}" 2>/dev/null
     return
   fi
   if command -v fab >/dev/null && branch="$(fab resolve --base-branch 2>/dev/null)" &&
-    [[ -n "$branch" && "$branch" != -* ]] && git merge-base HEAD "$branch" 2>/dev/null; then
-    return
+    [[ -n "$branch" && "$branch" != -* ]]; then
+    remote="refs/remotes/origin/$branch"
+    if git show-ref --verify --quiet "$remote"; then
+      branch="$remote"
+    fi
+    if git merge-base HEAD "$branch" 2>/dev/null; then
+      return
+    fi
   fi
   git merge-base HEAD refs/remotes/origin/main 2>/dev/null ||
     git merge-base HEAD refs/heads/main 2>/dev/null
@@ -81,7 +90,7 @@ build_fab() (
 )
 
 prepare_rig() {
-  local rig="$1"
+  local rig="$1" cli
   mkdir -p "$rig/home" "$rig/bin" "$rig/work" || return 1
   cat > "$rig/bin/gig" <<'FAKE' || return 1
 #!/bin/bash
@@ -114,7 +123,15 @@ JSON
 fi
 printf 'fake gig: %s\n' "$*"
 FAKE
-  chmod +x "$rig/bin/gig"
+  chmod +x "$rig/bin/gig" || return 1
+  for cli in "${UNAVAILABLE_CLIS[@]}"; do
+    cat > "$rig/bin/$cli" <<'STUB' || return 1
+#!/bin/sh
+printf '%s: not available in the demo rig\n' "${0##*/}" >&2
+exit 127
+STUB
+    chmod +x "$rig/bin/$cli" || return 1
+  done
 }
 
 prepare_fixture() (
@@ -147,9 +164,9 @@ run_command() (
   local rig="$1" command="$2"
   local runner=(env)
   if command -v timeout >/dev/null; then
-    runner=(timeout "$COMMAND_LIMIT" env)
+    runner=(timeout -k "$COMMAND_KILL_GRACE" "$COMMAND_LIMIT" env)
   elif command -v gtimeout >/dev/null; then
-    runner=(gtimeout "$COMMAND_LIMIT" env)
+    runner=(gtimeout -k "$COMMAND_KILL_GRACE" "$COMMAND_LIMIT" env)
   fi
   cd "$rig/work" || return 1
   "${runner[@]}" -i HOME="$rig/home" PATH="$rig/bin:$SYSTEM_PATH" \
@@ -181,43 +198,67 @@ transcript() {
     fi
     printf '[exit %d]\n' "$exit_code" || return 1
   done < "$demo_commands" > "$rig/transcript" || return 1
+  publish_transcript "$rig/transcript" "$output"
+}
+
+publish_transcript() {
+  local source="$1" output="$2"
   if [[ -d "$output" ]]; then
     printf 'Could not write transcript to %s because it is a directory.\n' "$output" >&2
     return 1
   fi
-  mv -f -- "$rig/transcript" "$output"
+  # Stage alongside the destination with a short name for the atomic rename.
+  pending_output="$(mktemp "$OUTPUT_DIR/$PENDING_OUTPUT_TEMPLATE")" || return 1
+  if cp -- "$source" "$pending_output" && mv -f -- "$pending_output" "$output"; then
+    pending_output=''
+    return 0
+  fi
+  rm -f -- "$pending_output" || return 1
+  pending_output=''
+  return 1
 }
 
 print_file() {
   local bytes
-  bytes="$(wc -c < "$1" | tr -d '[:space:]')" || return 1
+  bytes="$(wc -c < "$2" | tr -d '[:space:]')" || return 1
   printf './%s (%s bytes)\n' "$1" "$bytes"
 }
 
 print_section() {
-  printf '\n### %s\n\n```console\n' "$1"
+  local fence
+  # With non-backticks as field separators each field is a run of backticks.
+  fence="$(awk -F '[^`]+' '
+    BEGIN { width = 3 }
+    { for (i = 1; i <= NF; i++) if (length($i) >= width) width = length($i) + 1 }
+    END { for (i = 0; i < width; i++) printf "`" }
+  ' "$2")" || return 1
+  printf '\n### %s\n\n%sconsole\n' "$1" "$fence"
   cat "$2"
-  printf '```\n'
+  printf '%s\n' "$fence"
 }
 
 print_report() {
+  local before="$1/transcript" after="$2/transcript"
   if [[ -n "$before_md" ]]; then
-    print_file "$before_md"
+    print_file "$before_md" "$before"
   fi
-  print_file "$after_md"
+  print_file "$after_md" "$after"
 
   if [[ -n "$before_md" ]]; then
-    print_section "Before ($before_sha)" "$before_md"
+    print_section "Before ($before_sha)" "$before"
   elif [[ -n "$before_problem" ]]; then
     printf '\nBefore was not produced: %s.\n' "$before_problem"
   else
     printf '\nBefore was not produced. Use --before to compare with the base.\n'
   fi
-  print_section 'After (working tree)' "$after_md"
+  print_section 'After (working tree)' "$after"
 }
 
 cleanup() {
   trap '' INT TERM HUP
+  if [[ -n "$pending_output" ]]; then
+    rm -f -- "$pending_output" || printf 'Could not remove %s.\n' "$pending_output" >&2
+  fi
   if [[ -n "$before_tree" && -e "$before_tree/.git" ]]; then
     if ! git worktree remove --force -- "$before_tree" >&2; then
       printf 'Could not remove the temporary Git worktree at %s.\n' "$before_tree" >&2
@@ -263,6 +304,7 @@ main() {
   fi
 
   before_tree=''
+  pending_output=''
   scratch="$(mktemp -d "${TMPDIR:-/tmp}/fab-demo.XXXXXXXX")"
   trap cleanup EXIT
   trap 'exit 130' INT
@@ -295,7 +337,7 @@ main() {
   fi
   after_md="$OUTPUT_DIR/$demo_name-after.md"
   transcript "$after_rig" "$after_md"
-  print_report
+  print_report "$before_rig" "$after_rig"
 }
 
 main "$@"

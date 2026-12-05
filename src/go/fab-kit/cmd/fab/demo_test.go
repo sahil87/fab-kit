@@ -67,8 +67,8 @@ func main() { fmt.Println("fixture fab-kit", version) }
 func demoFixture(t *testing.T, commands string) string {
 	t.Helper()
 	root := t.TempDir()
+	writeDemoFile(t, filepath.Join(root, "scripts", "demo.sh"), readDemoFile(t, findRepoFile(t, "scripts/demo.sh")), 0o755)
 	for path, body := range map[string]string{
-		"scripts/demo.sh":                    readDemoFile(t, findRepoFile(t, "scripts/demo.sh")),
 		"docs/demos/x.demo":                  commands,
 		"src/kit/VERSION":                    demoFixtureVersion + "\n",
 		"src/go/fab/go.mod":                  "module demo.example/fab\n\ngo 1.21\n",
@@ -126,8 +126,8 @@ func commitDemo(t *testing.T, root, message string) string {
 func demoPath(t *testing.T, withTimers bool) string {
 	t.Helper()
 	dir := t.TempDir()
-	names := []string{"bash", "cat", "chmod", "cp", "dirname", "env", "git", "go",
-		"mkdir", "mktemp", "mv", "rm", "tail", "tr", "wc"}
+	names := []string{"awk", "bash", "cat", "chmod", "cp", "dirname", "env", "git", "go",
+		"mkdir", "mktemp", "mv", "rm", "sh", "tail", "tr", "wc"}
 	if withTimers {
 		for _, timer := range []string{"timeout", "gtimeout"} {
 			if _, err := exec.LookPath(timer); err == nil {
@@ -160,6 +160,11 @@ type demoResult struct {
 
 func runDemo(t *testing.T, root string, o demoOptions, args ...string) demoResult {
 	t.Helper()
+	return startDemo(t, root, o, args...)()
+}
+
+func startDemo(t *testing.T, root string, o demoOptions, args ...string) func() demoResult {
+	t.Helper()
 	if o.home == "" {
 		o.home = t.TempDir()
 	}
@@ -178,7 +183,6 @@ func runDemo(t *testing.T, root string, o demoOptions, args ...string) demoResul
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", append([]string{filepath.Join(root, "scripts", "demo.sh")}, args...)...)
 	cmd.Dir = t.TempDir()
 	cmd.WaitDelay = time.Second
@@ -189,19 +193,35 @@ func runDemo(t *testing.T, root string, o demoOptions, args ...string) demoResul
 	cmd.Stdin = o.stdin
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err = cmd.Run()
-	if ctx.Err() != nil {
-		t.Fatalf("demo.sh %v: %v\n%s", args, ctx.Err(), stderr.String())
+	if err := cmd.Start(); err != nil {
+		cancel()
+		t.Fatalf("starting demo.sh %v: %v", args, err)
 	}
-	result := demoResult{stdout: stdout.String(), stderr: stderr.String()}
-	var exitErr *exec.ExitError
-	switch {
-	case errors.As(err, &exitErr):
-		result.exit = exitErr.ExitCode()
-	case err != nil:
-		t.Fatalf("demo.sh %v: %v", args, err)
+	waited := false
+	t.Cleanup(func() {
+		cancel()
+		if !waited {
+			_ = cmd.Wait()
+		}
+	})
+	return func() demoResult {
+		t.Helper()
+		defer cancel()
+		err := cmd.Wait()
+		waited = true
+		if ctx.Err() != nil {
+			t.Fatalf("demo.sh %v: %v\n%s", args, ctx.Err(), stderr.String())
+		}
+		result := demoResult{stdout: stdout.String(), stderr: stderr.String()}
+		var exitErr *exec.ExitError
+		switch {
+		case errors.As(err, &exitErr):
+			result.exit = exitErr.ExitCode()
+		case err != nil:
+			t.Fatalf("demo.sh %v: %v", args, err)
+		}
+		return result
 	}
-	return result
 }
 
 func requireDemoExit(t *testing.T, result demoResult, want int) {
@@ -264,6 +284,33 @@ func TestDemoUsage(t *testing.T) {
 	}
 }
 
+func TestDemoJustArguments(t *testing.T) {
+	just, err := exec.LookPath("just")
+	if err != nil {
+		t.Skip("just is not installed")
+	}
+	root := demoFixture(t, "gig\n")
+	writeDemoFile(t, filepath.Join(root, "justfile"), readDemoFile(t, findRepoFile(t, "justfile")), 0o644)
+	for _, name := range []string{" x ", "x; printf expanded > argv-marker #"} {
+		t.Run(name, func(t *testing.T) {
+			cmd := exec.Command(just, "demo", name)
+			cmd.Dir = root
+			cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=" + demoPath(t, true)}
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			var exitErr *exec.ExitError
+			err := cmd.Run()
+			if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 || stdout.Len() != 0 {
+				t.Fatalf("just demo %q = %v; stdout = %q, stderr = %q", name, err, &stdout, &stderr)
+			}
+			requireDemoText(t, stderr.String(), "Invalid demo name: "+name, demoUsageLine)
+			if _, err := os.Stat(filepath.Join(root, "argv-marker")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("shell metacharacters reached the recipe shell: %v", err)
+			}
+		})
+	}
+}
+
 func TestDemoTranscript(t *testing.T) {
 	const commands = "# skipped comment\n\n  # also skipped\n  \n" +
 		"printf out; printf err >&2; exit 7\nread -r line || echo EOF\nfab resolve --id"
@@ -283,11 +330,72 @@ func TestDemoTranscript(t *testing.T) {
 	requireDemoText(t, result.stderr, "Building fab from the working tree")
 }
 
+func TestDemoLongName(t *testing.T) {
+	const commands = "echo long-name\n"
+	const want = "$ echo long-name\nlong-name\n[exit 0]\n"
+	root := demoFixture(t, commands)
+	// This name yields a 255-byte Before filename and a 254-byte After filename.
+	name := strings.Repeat("x", 245)
+	writeDemoFile(t, filepath.Join(root, "docs", "demos", name+".demo"), commands, 0o644)
+	commitDemo(t, root, "baseline")
+
+	result := runDemo(t, root, demoOptions{}, name, "--before", "HEAD")
+	requireDemoExit(t, result, 0)
+	for _, pass := range []string{"before", "after"} {
+		path := filepath.Join(".demo", name+"-"+pass+".md")
+		if actual := readDemoFile(t, filepath.Join(root, path)); actual != want {
+			t.Errorf("%s transcript = %q, want %q", pass, actual, want)
+		}
+		requireDemoText(t, result.stdout, fmt.Sprintf("./%s (%d bytes)\n", path, len(want)))
+	}
+}
+
 func TestDemoTranscriptWithoutTimeout(t *testing.T) {
 	root := demoFixture(t, "gig --version\n")
 	result := runDemo(t, root, demoOptions{path: demoPath(t, false)}, "x")
 	requireDemoExit(t, result, 0)
 	requireDemoText(t, result.stdout, "$ gig --version\nfake gig: --version\n[exit 0]\n")
+}
+
+func TestDemoHardTimeout(t *testing.T) {
+	if _, err := exec.LookPath("timeout"); err != nil {
+		if _, err := exec.LookPath("gtimeout"); err != nil {
+			t.Skip("timeout and gtimeout are unavailable")
+		}
+	}
+	const command = "trap '' TERM; sleep 15; echo survived"
+	root := demoFixture(t, command+"\necho next command\n")
+	result := runDemo(t, root, demoOptions{}, "x")
+	requireDemoExit(t, result, 0)
+	if strings.Contains(result.stdout, "\nsurvived\n") {
+		t.Errorf("the TERM-ignoring command finished:\n%s", result.stdout)
+	}
+	requireDemoText(t, result.stdout, "[exit 137]\n$ echo next command\nnext command\n[exit 0]\n")
+}
+
+func TestDemoReportFence(t *testing.T) {
+	ticks := strings.Repeat("`", 7)
+	command := "printf '%s\\n' '```' '" + ticks + "'"
+	root := demoFixture(t, command+"\n")
+	result := runDemo(t, root, demoOptions{}, "x")
+	requireDemoExit(t, result, 0)
+	fence := ticks + "`"
+	requireDemoText(t, result.stdout, fence+"console\n$ "+command+"\n```\n"+ticks+"\n[exit 0]\n"+fence+"\n")
+}
+
+func TestDemoShadowsExternalCLIs(t *testing.T) {
+	var commands strings.Builder
+	var want []string
+	for _, cli := range []string{"claude", "codex", "rk", "wt", "gh", "tmux"} {
+		// Check the lookup before executing it so the test never starts a host CLI.
+		line := fmt.Sprintf(`[[ "$(command -v %s)" == "${HOME%%/home}/bin/%s" ]] && %s --version`, cli, cli, cli)
+		fmt.Fprintln(&commands, line)
+		want = append(want, "$ "+line+"\n[stderr]\n"+cli+": not available in the demo rig\n[exit 127]\n")
+	}
+	root := demoFixture(t, commands.String())
+	result := runDemo(t, root, demoOptions{}, "x")
+	requireDemoExit(t, result, 0)
+	requireDemoText(t, result.stdout, want...)
 }
 
 func TestDemoRigIsolation(t *testing.T) {
@@ -382,7 +490,8 @@ func TestDemoBefore(t *testing.T) {
 		{name: "bare with local main", sha: mainSHA, version: demoFixtureVersion},
 		{name: "explicit", sha: featureSHA, version: "2.0.0", ref: []string{"HEAD"}},
 		{name: "bare with origin main", sha: featureSHA, version: "2.0.0", origin: true},
-		{name: "bare with fab branch", sha: mainSHA, version: demoFixtureVersion, origin: true, fabBranch: "main"},
+		{name: "bare with only local fab branch", sha: mainSHA, version: demoFixtureVersion, fabBranch: "main"},
+		{name: "bare with stale local fab branch", sha: featureSHA, version: "2.0.0", origin: true, fabBranch: "main"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.origin {
@@ -423,6 +532,62 @@ func TestDemoBeforeUnresolved(t *testing.T) {
 	}
 }
 
+func TestDemoConcurrentReports(t *testing.T) {
+	// Pause the first run in After so the second run replaces its shared Before
+	// file before the first report renders.
+	const gate = `case "$HOME" in */first/fab-demo.*/after/home) gate="${HOME%/first/*}"; : > "$gate/ready"; for attempt in {1..600}; do [[ -f "$gate/release" ]] && exit 0; sleep 0.1; done; exit 1;; esac`
+	root := demoFixture(t, "fab resolve --id\n"+gate+"\n")
+	firstSHA := commitDemo(t, root, "first baseline")
+	writeDemoFile(t, filepath.Join(root, "src", "kit", "VERSION"), "22.0.0\n", 0o644)
+	secondSHA := commitDemo(t, root, "second baseline")
+	gates := t.TempDir()
+	firstTmp := filepath.Join(gates, "first")
+	if err := os.Mkdir(firstTmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	secondTmp := t.TempDir()
+	firstOptions := demoOptions{path: demoPath(t, false), env: []string{"TMPDIR=" + firstTmp}}
+	waitFirst := startDemo(t, root, firstOptions, "x", "--before", firstSHA)
+	waitForDemoGate(t, filepath.Join(gates, "ready"))
+	writeDemoFile(t, filepath.Join(root, "src", "kit", "VERSION"), "333.0.0\n", 0o644)
+	secondResult := runDemo(t, root, demoOptions{env: []string{"TMPDIR=" + secondTmp}}, "x", "--before", secondSHA)
+	writeDemoFile(t, filepath.Join(gates, "release"), "", 0o644)
+	firstResult := waitFirst()
+
+	for _, run := range []struct {
+		result                           demoResult
+		sha, beforeVersion, afterVersion string
+	}{
+		{firstResult, firstSHA, demoFixtureVersion, "22.0.0"},
+		{secondResult, secondSHA, "22.0.0", "333.0.0"},
+	} {
+		requireDemoExit(t, run.result, 0)
+		before := "$ fab resolve --id\nfixture fab-go " + run.beforeVersion + " resolve --id\n[exit 0]\n$ " + gate + "\n[exit 0]\n"
+		after := "$ fab resolve --id\nfixture fab-go " + run.afterVersion + " resolve --id\n[exit 0]\n$ " + gate + "\n[exit 0]\n"
+		requireDemoText(t, run.result.stdout,
+			fmt.Sprintf("./.demo/x-before.md (%d bytes)\n./.demo/x-after.md (%d bytes)\n", len(before), len(after)),
+			"### Before ("+run.sha+")\n\n```console\n"+before+"```\n",
+			"### After (working tree)\n\n```console\n"+after+"```\n")
+	}
+	checkDemoScratchEmpty(t, firstTmp)
+	checkDemoScratchEmpty(t, secondTmp)
+	checkDemoWorktrees(t, root)
+}
+
+func waitForDemoGate(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(45 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		} else if !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("first demo did not reach its After command")
+}
+
 func TestDemoBeforeBuildFailure(t *testing.T) {
 	root := demoFixture(t, "gig --version\n")
 	main := filepath.Join(root, "src", "go", "fab", "cmd", "fab", "main.go")
@@ -457,58 +622,23 @@ func TestDemoAfterBuildFailure(t *testing.T) {
 	checkDemoScratchEmpty(t, tmp)
 }
 
-func preserveSeedTranscript(t *testing.T, root string) {
-	t.Helper()
-	dir := filepath.Join(root, ".demo")
-	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
-		t.Cleanup(func() {
-			if err := os.Remove(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
-				t.Error(err)
-			}
-		})
-	} else if err != nil {
-		t.Fatal(err)
-	}
-
-	path := filepath.Join(dir, "status-after.md")
-	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-		t.Cleanup(func() {
-			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-				t.Error(err)
-			}
-		})
-		return
-	} else if err != nil {
-		t.Fatal(err)
-	}
-
-	// Keep the existing file intact while the recipe writes its normal output.
-	backup, err := os.CreateTemp(dir, "status-after-backup-*")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := backup.Close(); err != nil {
-		_ = os.Remove(backup.Name())
-		t.Fatal(err)
-	}
-	if err := os.Rename(path, backup.Name()); err != nil {
-		_ = os.Remove(backup.Name())
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.Rename(backup.Name(), path); err != nil {
-			t.Error(err)
-		}
-	})
-}
-
 func TestDemoSeedStatus(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the real Fab binaries")
 	}
 	script := findRepoFile(t, "scripts/demo.sh")
-	root := filepath.Dir(filepath.Dir(script))
-	preserveSeedTranscript(t, root)
+	source := filepath.Dir(filepath.Dir(script))
+	root := t.TempDir()
+	for _, relative := range []string{"scripts", "docs/demos", "src/kit", "src/go"} {
+		dest := filepath.Join(root, relative)
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("cp", "-a", filepath.Join(source, relative), dest)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("copying demo source %s: %v\n%s", relative, err, output)
+		}
+	}
 	result := runDemo(t, root, demoOptions{}, "status")
 	requireDemoExit(t, result, 0)
 	requireDemoText(t, result.stdout, "### After (working tree)",

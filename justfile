@@ -16,8 +16,9 @@ test-v:
     cd src/go/fab-kit && go test ./... -v -count=1
 
 # Generate PR evidence from a demo
+[positional-arguments]
 demo *args:
-    ./scripts/demo.sh {{args}}
+    ./scripts/demo.sh "$@"
 
 local_cache := env("HOME", "") / ".fab-kit/local-versions" / fab_version
 

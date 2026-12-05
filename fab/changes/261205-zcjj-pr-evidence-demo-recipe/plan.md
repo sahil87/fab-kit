@@ -8,7 +8,7 @@
 ### Recipe: Interface and Arguments
 
 #### R1: `just demo` delegates to `scripts/demo.sh`
-The `justfile` SHALL expose `demo *args` that runs `./scripts/demo.sh {{args}}`. `scripts/demo.sh` SHALL be an executable Bash script that resolves the repository root from its own path, so it works from any caller working directory.
+The `justfile` SHALL expose `demo *args` that forwards its original argument vector unchanged to `./scripts/demo.sh` (via `[positional-arguments]` and `"$@"`, never by interpolating `{{args}}` as shell text), so quoting, spaces and shell metacharacters reach the script's validation intact. `scripts/demo.sh` SHALL be an executable Bash script that resolves the repository root from its own path, so it works from any caller working directory.
 
 - **GIVEN** a checkout of fab-kit
 - **WHEN** the author runs `just demo status`
@@ -22,11 +22,12 @@ The script SHALL accept exactly `<name> [--before [<ref>]]`, where `<name>` matc
 - **THEN** stderr lists available demos and `Usage:`, stdout is empty, and the exit code is 2
 
 #### R3: Before-ref resolution
-`--before <ref>` SHALL resolve `<ref>` to a commit. Bare `--before` SHALL use `git merge-base HEAD <branch>` where `<branch>` comes from the caller's `fab resolve --base-branch` (when `fab` is on PATH and prints a non-empty value not starting with `-`), falling back to `refs/remotes/origin/main`, then `refs/heads/main`. An unresolvable baseline SHALL print `Could not resolve the Before commit. Check the base branch or pass a valid --before ref.` on stderr and exit 1.
+`--before <ref>` SHALL resolve `<ref>` to a commit. Bare `--before` SHALL use `git merge-base HEAD <branch>` where `<branch>` comes from the caller's `fab resolve --base-branch` (when `fab` is on PATH and prints a non-empty value not starting with `-`), preferring that branch's remote-tracking ref `refs/remotes/origin/<branch>` when it exists and the plain `<branch>` otherwise; falling back to `refs/remotes/origin/main`, then `refs/heads/main`. A stale local branch SHALL NOT be preferred over its remote-tracking ref. An unresolvable baseline SHALL print `Could not resolve the Before commit. Check the base branch or pass a valid --before ref.` on stderr and exit 1.
 
 - **GIVEN** a repo with `main` and a feature commit and no `fab` on PATH
 - **WHEN** `scripts/demo.sh x --before` runs
 - **THEN** the Before section is headed with the short SHA of `git merge-base HEAD main`
+- **AND GIVEN** `origin/main` is ahead of a stale local `main` **WHEN** bare `--before` resolves `main` **THEN** the merge base is computed against `refs/remotes/origin/main`
 
 ### Recipe: Isolated Rig
 
@@ -45,14 +46,15 @@ Each pass SHALL generate (not copy from the repo) a fixture project at `<rig>/wo
 - **THEN** it prints `dm01` and exits 0
 
 #### R6: Fake gig, absent CLIs
-The rig's `bin/` SHALL contain a fake `gig` that answers `gig who <role> … --json` with a valid schema-1 JSON envelope naming the requested role (so `fab dispatch resolve` works offline and deterministically) and prints `fake gig: <args>` for any other call. No other external agent CLIs (`claude`, `codex`, `rk`, `wt`, `gh`, `tmux`) SHALL be placed in the rig.
+The rig's `bin/` SHALL contain a fake `gig` that answers `gig who <role> … --json` with a valid schema-1 JSON envelope naming the requested role (so `fab dispatch resolve` works offline and deterministically) and prints `fake gig: <args>` for any other call. The other external CLIs fab may call (`claude`, `codex`, `rk`, `wt`, `gh`, `tmux`) SHALL be unavailable inside the rig even when the host has them under `/usr/bin` or `/bin`: the rig's `bin/` shadows each with a stub that prints `<name>: not available in the demo rig` on stderr and exits 127.
 
 - **GIVEN** an After pass
 - **WHEN** a demo command `fab dispatch resolve review -o yaml` runs
 - **THEN** it exits 0 and its output names the fake gig's canned cli/model
+- **AND WHEN** a demo command runs `tmux -V` or `gh --version` **THEN** it exits 127 with the stub message, even if the host has the real tool
 
 #### R7: Command isolation and capture
-Each demo command SHALL run via `bash -c` in `<rig>/work`, with stdin from `/dev/null`, under `env -i HOME=<rig>/home PATH=<rig>/bin:/usr/bin:/bin TERM=xterm-256color LANG=C.UTF-8 NO_COLOR=1`, wrapped in `timeout 10s` (else `gtimeout 10s`, else no limit). Stdout, stderr and the exit code SHALL be captured separately; a non-zero exit is transcript data and later commands still run.
+Each demo command SHALL run via `bash -c` in `<rig>/work`, with stdin from `/dev/null`, under `env -i HOME=<rig>/home PATH=<rig>/bin:/usr/bin:/bin TERM=xterm-256color LANG=C.UTF-8 NO_COLOR=1`, wrapped in `timeout -k <grace> 10s` (else `gtimeout -k <grace> 10s`, else no limit), with a short named kill grace so a command that ignores TERM is killed and cannot stall the recipe. Stdout, stderr and the exit code SHALL be captured separately; a non-zero exit is transcript data and later commands still run.
 
 - **GIVEN** caller env var `FAKE_API_KEY=secret` and a caller `$HOME` sentinel file
 - **WHEN** a demo runs `env` and checks the sentinel
@@ -68,7 +70,7 @@ Each demo command SHALL run via `bash -c` in `<rig>/work`, with stdin from `/dev
 - **THEN** the transcript holds `$ echo out; echo err >&2; exit 7\nout\n[stderr]\nerr\n[exit 7]\n`
 
 #### R9: Report on stdout, diagnostics on stderr
-On completion stdout SHALL list each produced file as `./<path> (<bytes> bytes)`, then a Markdown block with `### Before (<short-sha>)` (when produced) and `### After (working tree)`, each holding a ```` ```console ```` fence with the transcript. No `gh pr edit --attach` line is ever printed. Progress and build diagnostics SHALL go to stderr only.
+On completion stdout SHALL list each produced file as `./<path> (<bytes> bytes)`, then a Markdown block with `### Before (<short-sha>)` (when produced) and `### After (working tree)`, each holding a `console` code fence with the transcript; the fence SHALL be longer than the longest backtick run in that transcript so captured output can never close it early. The report and byte counts SHALL be rendered from this invocation's own transcripts (written in the scratch dir and then copied into `.demo/`), never by re-reading the shared `.demo/` file, so overlapping runs cannot mix passes. No `gh pr edit --attach` line is ever printed. Progress and build diagnostics SHALL go to stderr only.
 
 - **GIVEN** `scripts/demo.sh x --before`
 - **WHEN** both passes succeed
@@ -98,7 +100,7 @@ All temporary state (scratch dir under `${TMPDIR:-/tmp}/fab-demo.XXXXXXXX`, rigs
 - **THEN** the two `.demo/status-after.md` files are byte-identical
 
 #### R13: Go tests drive the script
-Go tests in the `src/go/fab-kit` module (run by `just test`) SHALL execute `scripts/demo.sh` against small fixture repositories with a tiny fake source layout and cover: usage errors, transcript format and stdin, operation without `timeout`/`gtimeout`, rig isolation and environment, scratch/worktree cleanup, bare and explicit `--before`, base build failure, option-as-ref rejection, After build failure, and a seed test running the real repo's `status` demo. Tests SHALL never invoke the real `gig` and SHALL not leave changes in the real repo's tree.
+Go tests in the `src/go/fab-kit` module (run by `just test`) SHALL execute `scripts/demo.sh` against small fixture repositories with a tiny fake source layout and cover: usage errors, transcript format and stdin, operation without `timeout`/`gtimeout`, rig isolation and environment, scratch/worktree cleanup, bare and explicit `--before`, base build failure, option-as-ref rejection, After build failure, and a seed test running the real repo's `status` demo from a disposable copy of the needed sources (`scripts/`, `docs/demos/`, `src/kit/`, `src/go/`) so its `.demo/` output never lands in the real checkout. Tests SHALL never invoke the real `gig` and SHALL not read or write the real repo's `.demo/` or tree.
 
 - **GIVEN** `cd src/go/fab-kit && go test ./...`
 - **WHEN** the suite runs
@@ -143,75 +145,79 @@ Go tests in the `src/go/fab-kit` module (run by `just test`) SHALL execute `scri
 
 ### Phase 1: Setup
 
-- [x] T001 Add `/.demo/` to `.gitignore` and a `demo *args` recipe (with a comment line) to the Development section of `justfile` running `./scripts/demo.sh {{args}}` <!-- R1 -->
+- [x] T001 Add `/.demo/` to `.gitignore` and a `demo *args` recipe (with a comment line) to the Development section of `justfile` running `./scripts/demo.sh {{args}}` <!-- R1 --> <!-- rework: forward argv via [positional-arguments] (review cycle 1) -->
 
 ### Phase 2: Core Implementation
 
-- [x] T002 Write `scripts/demo.sh` (executable): constants, `usage_error`, `list_demos`, `select_demo`, `resolve_before` mirroring gig's script without any VHS/tape code <!-- R2 R3 -->
-- [x] T003 In `scripts/demo.sh`, implement `build_fab <src> <rig>` (three binaries + local-versions install of fab-go and `src/kit/` via `cp -a`) and `prepare_rig` (home/bin/work dirs, fake `gig` emitting a schema-1 `gig who` JSON envelope matching `src/go/fab/internal/gig/gig.go`) <!-- R4 R6 -->
+- [x] T002 Write `scripts/demo.sh` (executable): constants, `usage_error`, `list_demos`, `select_demo`, `resolve_before` mirroring gig's script without any VHS/tape code <!-- R2 R3 --> <!-- rework: prefer origin/<branch> in resolve_before (review cycle 1) -->
+- [x] T003 In `scripts/demo.sh`, implement `build_fab <src> <rig>` (three binaries + local-versions install of fab-go and `src/kit/` via `cp -a`) and `prepare_rig` (home/bin/work dirs, fake `gig` emitting a schema-1 `gig who` JSON envelope matching `src/go/fab/internal/gig/gig.go`) <!-- R4 R6 --> <!-- rework: shadow claude/codex/rk/wt/gh/tmux with exit-127 stubs (review cycle 1) -->
 - [x] T004 In `scripts/demo.sh`, implement `prepare_fixture <rig> <version>`: git init with fixed identity/dates and isolated git config, minimal `fab/project/config.yaml` + `constitution.md` + `fab/.fab-version`, `fab change new --slug demo-change --change-id dm01` + `fab change switch` using the rig's build inside `env -i`, initial commit; output to stderr/null <!-- R5 -->
-- [x] T005 In `scripts/demo.sh`, implement `run_command`, `print_stream`, `transcript`, `print_file`, `print_section`, `print_report`, `cleanup`/traps, `prepare_before`, `transcript_before`, and `main` per R7–R11 <!-- R7 R8 R9 R10 R11 -->
+- [x] T005 In `scripts/demo.sh`, implement `run_command`, `print_stream`, `transcript`, `print_file`, `print_section`, `print_report`, `cleanup`/traps, `prepare_before`, `transcript_before`, and `main` per R7–R11 <!-- R7 R8 R9 R10 R11 --> <!-- rework: timeout -k grace, dynamic fence length, report from invocation-private transcripts (review cycle 1) --> <!-- rework: short fixed mktemp prefix for the .demo/ staging file so long valid demo names do not exceed the filename limit (review cycle 2) -->
 - [x] T006 Write `docs/demos/status.demo` and verify by running `just demo status` and `just demo status --before` that the transcript is stable and covers resolve/status/dispatch resolve/usage error <!-- R12 -->
 
 ### Phase 3: Integration & Edge Cases
 
-- [x] T007 Write `src/go/fab-kit/cmd/fab/demo_test.go` with fixture-repo helpers and tests: usage, transcript, no-timeout, isolation/environment, cleanup, before (bare + ref), base build failure, option-as-ref, after build failure <!-- R13 R2 R3 R7 R8 R10 R11 -->
-- [x] T008 Add the seed test (`TestDemoSeedStatus`) running the real repo's `scripts/demo.sh status`, preserving any pre-existing `.demo/status-after.md`; run `cd src/go/fab-kit && go test ./... -count=1` and `cd src/go/fab && go test ./... -count=1` <!-- R12 R13 -->
+- [x] T007 Write `src/go/fab-kit/cmd/fab/demo_test.go` with fixture-repo helpers and tests: usage, transcript, no-timeout, isolation/environment, cleanup, before (bare + ref), base build failure, option-as-ref, after build failure <!-- R13 R2 R3 R7 R8 R10 R11 --> <!-- rework: tests for stale local base branch, just entry-point argv, shadowed CLIs, TERM-ignoring command, backtick fence, overlapping-run isolation (review cycle 1) -->
+- [x] T008 Add the seed test (`TestDemoSeedStatus`) running the real repo's `scripts/demo.sh status`, preserving any pre-existing `.demo/status-after.md`; run `cd src/go/fab-kit && go test ./... -count=1` and `cd src/go/fab && go test ./... -count=1` <!-- R12 R13 --> <!-- rework: seed test runs from a disposable source copy, not the real checkout (review cycle 1) -->
 
 ### Phase 4: Polish
 
-- [x] T009 Add `## Commands` to `fab/project/context.md` with usage, the PR-evidence paragraph, and the "The diff… → Evidence" table including the skill-prose uncapturable-surface row <!-- R14 -->
+- [x] T009 Add `## Commands` to `fab/project/context.md` with usage, the PR-evidence paragraph, and the "The diff… → Evidence" table including the skill-prose uncapturable-surface row <!-- R14 --> <!-- rework: add the kit templates/scaffold/migrations row from the intake to the evidence table (review cycle 1 should-fix) -->
 
 ## Acceptance
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `justfile` has a `demo *args` recipe calling `./scripts/demo.sh`, and the script is executable and resolves the repo root from its own path
-- [ ] A-002 R2: Invalid argument shapes exit 2 with `Usage:` on stderr and empty stdout; unknown demo lists available demos
-- [ ] A-003 R3: Bare `--before` resolves the merge base via `fab resolve --base-branch` → `origin/main` → `main`; `--before <ref>` honors the ref; unresolvable exits 1 with the specified message
-- [ ] A-004 R4: Each pass builds fab, fab-kit and fab-go from its own tree with VERSION ldflags and installs fab-go + kit into the rig HOME's `local-versions/<VERSION>/`
-- [ ] A-005 R5: The fixture project is generated per pass with `.fab-version`, minimal config/constitution, and change `dm01` created by the pass's own build
-- [ ] A-006 R6: A fake `gig` answers `gig who … --json` with a schema-1 envelope; no other agent CLIs are in the rig
-- [ ] A-007 R7: Commands run under `env -i` with only HOME/PATH/TERM/LANG/NO_COLOR, stdin `/dev/null`, a 10s timeout when available, and separate stdout/stderr/exit capture
-- [ ] A-008 R8: Transcripts follow the `$`/`[stderr]`/`[exit N]` shape, skip comments/blank lines, and land in `.demo/<name>-{before,after}.md`
-- [ ] A-009 R9: Stdout lists produced files with byte sizes and the `### Before (<short-sha>)` / `### After (working tree)` console blocks; no attach line; diagnostics on stderr
-- [ ] A-010 R10: Missing or failed Before is reported in stdout with a reason; After build failure exits 1
-- [ ] A-011 R11: Scratch, rigs and the temporary worktree are removed on every exit path; `/.demo/` is gitignored
-- [ ] A-012 R12: `docs/demos/status.demo` exists with resolve, status, dispatch-resolve and usage-error lines and yields a byte-stable transcript
-- [ ] A-013 R13: `src/go/fab-kit` tests drive `scripts/demo.sh` and cover every listed case, never touching the real gig or the real repo tree
-- [ ] A-014 R14: `fab/project/context.md` has `## Commands` with usage, the PR-evidence paragraph and the evidence table naming skill-prose-only changes as uncapturable
-- [ ] A-015 R15: `docs/memory/distribution/pr-evidence.md` exists in memory format and the distribution index lists it
+- [x] A-001 R1: `justfile` has a `demo *args` recipe calling `./scripts/demo.sh`, and the script is executable and resolves the repo root from its own path <!-- Review: justfile:19 enables positional arguments and line 21 forwards "$@". TestDemoJustArguments passed. -->
+- [x] A-002 R2: Invalid argument shapes exit 2 with `Usage:` on stderr and empty stdout; unknown demo lists available demos <!-- Review: Both an omitted name and a space-padded name exited 2 with empty stdout through just. TestDemoJustArguments also passed its shell-metacharacter case. -->
+- [x] A-003 R3: Bare `--before` resolves the merge base via `fab resolve --base-branch` → `origin/main` → `main`; `--before <ref>` honors the ref; unresolvable exits 1 with the specified message <!-- Review: scripts/demo.sh:58 prefers the selected remote-tracking ref. TestDemoBefore passed for a stale local main and for a local-only branch. -->
+- [x] A-004 R4: Each pass builds fab, fab-kit and fab-go from its own tree with VERSION ldflags and installs fab-go + kit into the rig HOME's `local-versions/<VERSION>/`
+- [x] A-005 R5: The fixture project is generated per pass with `.fab-version`, minimal config/constitution, and change `dm01` created by the pass's own build
+- [x] A-006 R6: A fake `gig` answers `gig who … --json` with a schema-1 envelope; no other agent CLIs are in the rig <!-- Review: scripts/demo.sh:126 installs the six exclusion stubs. TestDemoShadowsExternalCLIs checked each resolved path, stderr message, and exit 127. -->
+- [x] A-007 R7: Commands run under `env -i` with only HOME/PATH/TERM/LANG/NO_COLOR, stdin `/dev/null`, a 10s timeout when available, and separate stdout/stderr/exit capture <!-- Review: scripts/demo.sh:166 applies the one-second kill grace. TestDemoHardTimeout observed exit 137 for the TERM-ignoring command and exit 0 for the following command. -->
+- [x] A-008 R8: Transcripts follow the `$`/`[stderr]`/`[exit N]` shape, skip comments/blank lines, and land in `.demo/<name>-{before,after}.md` <!-- Review: scripts/demo.sh:211 stages each transcript under a short fixed prefix. A just demo run in a disposable checkout published both transcripts for a 245-byte name, verified their contents and reported sizes, and left no staging file. The Before filename was 255 bytes and the After filename was 254 bytes. -->
+- [x] A-009 R9: Stdout lists produced files with byte sizes and the `### Before (<short-sha>)` / `### After (working tree)` console blocks; no attach line; diagnostics on stderr <!-- Review: scripts/demo.sh:229 sizes each console fence from the captured text. Line 240 selects private transcripts for the report and byte counts. TestDemoReportFence and TestDemoConcurrentReports passed. -->
+- [x] A-010 R10: Missing or failed Before is reported in stdout with a reason; After build failure exits 1
+- [x] A-011 R11: Scratch, rigs and the temporary worktree are removed on every exit path; `/.demo/` is gitignored <!-- Review: Success and build-failure cleanup passed. Isolated INT, TERM, and HUP runs exited 130, 143, and 129, with zero scratch entries and only the original worktree left. -->
+- [x] A-012 R12: `docs/demos/status.demo` exists with resolve, status, dispatch-resolve and usage-error lines and yields a byte-stable transcript <!-- Review: The After-only and comparison runs both produced the same 741-byte After transcript (SHA-256 521de82546437b1c35918c42d4f698959564d4b591c6dd1df3783b9552b33256). -->
+- [x] A-013 R13: `src/go/fab-kit` tests drive `scripts/demo.sh` and cover every listed case, never touching the real gig or the real repo tree <!-- Review: TestDemoSeedStatus at demo_test.go:605 builds and runs from a disposable source copy. The checkout backup/restore code was removed. All fab-kit module tests passed. -->
+- [x] A-014 R14: `fab/project/context.md` has `## Commands` with usage, the PR-evidence paragraph and the evidence table naming skill-prose-only changes as uncapturable <!-- Review: fab/project/context.md:47 covers templates, scaffold, and migrations and names fab sync and fab init as consuming commands. -->
+- [x] A-015 **N/A**: R15 applies after hydrate. The memory page and index entry are pending. — R15: `docs/memory/distribution/pr-evidence.md` exists in memory format and the distribution index lists it
 
 ### Scenario Coverage
 
-- [ ] A-016 R10: A test exercises a baseline that fails to build and asserts the reported reason plus After output and exit 0
-- [ ] A-017 R7: A test asserts caller env/HOME sentinels never reach the transcript
-- [ ] A-018 R12: Running `just demo status --before` on this branch produces Before and After sections (evidence for the PR body)
+- [x] A-016 R10: A test exercises a baseline that fails to build and asserts the reported reason plus After output and exit 0
+- [x] A-017 R7: A test asserts caller env/HOME sentinels never reach the transcript
+- [x] A-018 R12: Running `just demo status --before` on this branch produces Before and After sections (evidence for the PR body) <!-- Review: just demo status --before reported Before (4bd8b7c5), matching the merge base with origin/main, and After (working tree). Both transcripts were 741 bytes and byte-identical. -->
 
 ### Edge Cases & Error Handling
 
-- [ ] A-019 R2: `--before -x` is rejected with exit 2
-- [ ] A-020 R7: The script works when neither `timeout` nor `gtimeout` is on PATH
-- [ ] A-021 R4: A Before baseline whose VERSION differs from the working tree's still resolves its own build (each pass has its own HOME and `.fab-version`)
+- [x] A-019 R2: `--before -x` is rejected with exit 2
+- [x] A-020 R7: The script works when neither `timeout` nor `gtimeout` is on PATH
+- [x] A-021 R4: A Before baseline whose VERSION differs from the working tree's still resolves its own build (each pass has its own HOME and `.fab-version`)
 
 ### Code Quality
 
-- [ ] A-022 Pattern consistency: `scripts/demo.sh` follows gig's function layout and naming; the Go test follows existing `src/go/fab-kit/cmd/fab` test conventions
-- [ ] A-023 No unnecessary duplication: build flags mirror the justfile's `build-target`; no copy of logic that could reuse an existing helper
-- [ ] A-024 Readability over cleverness: no function in `scripts/demo.sh` exceeds ~50 lines without reason
-- [ ] A-025 Magic strings/numbers: limits, paths and fixed IDs (`10s`, `dm01`, `.demo`) are named constants in the script
-- [ ] A-026 Go changes ship tests: the only Go change is the new test file itself
-- [ ] A-027 No deployed-content edits: nothing under `src/kit/`, `.agents/skills/` or `.claude/skills/` changes
+- [x] A-022 Pattern consistency: `scripts/demo.sh` follows gig's function layout and naming; the Go test follows existing `src/go/fab-kit/cmd/fab` test conventions
+- [x] A-023 No unnecessary duplication: build flags mirror the justfile's `build-target`; no copy of logic that could reuse an existing helper
+- [x] A-024 Readability over cleverness: no function in `scripts/demo.sh` exceeds ~50 lines without reason
+- [x] A-025 Magic strings/numbers: limits, paths and fixed IDs (`10s`, `dm01`, `.demo`) are named constants in the script
+- [x] A-026 Go changes ship tests: the only Go change is the new test file itself
+- [x] A-027 No deployed-content edits: nothing under `src/kit/`, `.agents/skills/` or `.claude/skills/` changes
 
 ### Security
 
-- [ ] A-028 R7: The rig never reads the caller's HOME, git config, or env beyond the Go caches; transcripts carry no credentials
+- [x] A-028 R7: The rig never reads the caller's HOME, git config, or env beyond the Go caches; transcripts carry no credentials <!-- Review: TestDemoRigIsolation passed its caller HOME, Git, and environment sentinel checks. TestDemoShadowsExternalCLIs passed for all six external commands. The seed transcripts contained only fixture output. -->
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant.
 
 ## Assumptions
 

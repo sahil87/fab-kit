@@ -44,5 +44,6 @@ See `docs/memory/distribution/migrations.md` for the format and versioning model
 | The diff… | Evidence |
 |---|---|
 | Changes observable CLI behavior, including output, help, exit codes, or files a command writes | Run `just demo <name> --before` with a command list in `docs/demos/<name>.demo` that exercises the change. |
+| Changes kit content a command consumes, such as templates, scaffold, or migrations | Run `just demo <name> --before` with a demo that exercises the consuming command in the fixture, such as `fab sync` or `fab init`. |
 | Changes only skill prose in `src/kit/skills/` | Write `No evidence: <reason>` and describe how you validated the agent behavior. A deterministic CLI transcript cannot capture this surface. |
 | Has no observable effect | Write `No evidence: <reason>` and describe how you validated the change. |
