@@ -119,7 +119,8 @@ When `dispatch:` is present:
    | Stage | Reap `fab dispatch reap <change> <stage>` |
    |-------|-------------------------------------------|
    | apply | Defer until **hydrate is done** |
-   | review, sequencer with an auto-rework loop | Defer until **review passes** |
+   | review, sequencer with an auto-rework loop (`/fab-ff`, `/fab-fff`, and `/fab-adopt` in either mode) | Defer until **review passes** |
+   | hydrate, in a pane reused from apply | Defer until **`finish hydrate`** succeeds |
    | review, sequencer with no rework loop (manual `/fab-continue`) | Immediately after reading its `done` result |
    | every other stage | Immediately after reading its `done` result |
 
@@ -129,7 +130,7 @@ When `dispatch:` is present:
 
    A stop never takes a deferred reap. This covers rework exhaustion, a scope escalation, or any other final stop. The pane stays alive and its reap stays due for the milestones above, or for the existing-record check before any fresh launch for that stage.
 
-   **Shared pane.** When hydrate reuses the apply pane, the hydrate record's reap at done-read satisfies the deferred apply reap. Never reap the apply record while hydrate occupies the pane, including during takeover or a stop with hydrate still running. On replay, reap a completed shared pane through the hydrate record if its reap is still due.
+   **Shared pane.** When hydrate reuses the apply pane, the hydrate record's reap after `finish hydrate` satisfies the deferred apply reap. A hydrate result with `status: failure` still reads `done`, but it is a stop: reap nothing, and leave the shared pane alive. Never reap the apply record while hydrate occupies the pane, including during takeover or a stop with hydrate still running. On replay, reap the shared pane through the hydrate record only when hydrate progress is `done` and its reap is still due.
 
    **Arm gate.** For either deferred reap, call `fab dispatch reap <change> <stage>` only for a pane launch. If the landing is no longer in context, require an existing `.fab-dispatch/{id}/<stage>.yaml` with `pane:` for that launch. See `_cli-fab-pane.md` § reap for the runtime guard and re-reap behavior.
 

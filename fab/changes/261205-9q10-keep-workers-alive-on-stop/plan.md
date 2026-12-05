@@ -40,7 +40,11 @@ No new reaper SHALL be introduced. A kept worker's deferred reap stays due and i
 - `finish hydrate` takes the apply reap; manual `/fab-continue` takes a still-due apply reap before launching hydrate fresh
 - the existing-record check reaps a terminal record before any fresh launch for that stage
 
-The shared-pane rule (never reap the apply record while hydrate occupies the pane) SHALL remain in force.
+The shared-pane rule (never reap the apply record while hydrate occupies the pane) SHALL remain in force. When hydrate reuses the apply pane, its reap SHALL wait until `finish hydrate` succeeds. A hydrate result with `status: failure` (which still reads dispatch-state `done`) is a stop and SHALL reap nothing. On replay, the shared pane is reaped only when hydrate progress is `done`.
+
+- **GIVEN** hydrate running in the reused apply pane returns a result with `status: failure`
+- **WHEN** the sequencer reads the `done` result
+- **THEN** it reaps neither the hydrate nor the apply record, and the shared pane stays alive
 
 - **GIVEN** a stopped run with the review pane still alive
 - **WHEN** the user later runs manual `/fab-continue` and its review passes
@@ -78,40 +82,48 @@ Every restatement of apply and auto-rework review reap timing outside the canoni
 
 ### Phase 3: Integration & Edge Cases
 
+- [x] T006 Update `src/kit/skills/_dispatch.md` step 3: add a reap-timing row deferring a hydrate reap in a pane reused from apply until `finish hydrate` succeeds; rewrite the Shared pane paragraph so a `status: failure` hydrate result reaps nothing and replay reaps only on hydrate `done`; mirror the rule in `docs/specs/harness-adapters.md` <!-- R4 --> <!-- rework: review cycle 1 must-fix — a failed hydrate closed the shared apply pane -->
+- [x] T007 Name `/fab-ff`, `/fab-fff`, and `/fab-adopt` in either mode on the auto-rework review row of the `src/kit/skills/_dispatch.md` reap-timing table <!-- R2 --> <!-- rework: review cycle 1 should-fix -->
 - [x] T005 Sibling sweep: grep `src/` and `docs/` (excluding logs and `fab/changes/`) for `stops for good`, `escalates for good`, `loop exhausts`, `release both`, `releases the workers` and `final stop`. Fix every remaining canonical-source or spec occurrence, and verify `src/kit/skills/fab-adopt.md` Worker release references need no change. Memory files are left to hydrate <!-- R5 -->
 
 ## Acceptance
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `_pipeline.md` **Worker release** names only `finish review` (review) and `finish hydrate` (apply) as release points
-- [ ] A-002 R2: `_pipeline.md` final-stop rule and § Stop both say the workers stay alive (no reap, native handles kept) on exhaustion, scope escalation, or any final stop
-- [ ] A-003 R3: § Stop summary block includes a `Workers kept:` line naming pane IDs or native handle names
-- [ ] A-004 R4: `_dispatch.md` reap-timing table defers apply until hydrate is done and auto-rework review until review passes, with no stop, exhaustion or escalation triggers
-- [ ] A-005 R5: `docs/specs/harness-adapters.md` reap-timing paragraph matches the new timing
+- [x] A-001 R1: `_pipeline.md` **Worker release** names only `finish review` (review) and `finish hydrate` (apply) as release points
+- [x] A-002 R2: `_pipeline.md` final-stop rule and § Stop both say the workers stay alive (no reap, native handles kept) on exhaustion, scope escalation, or any final stop
+- [x] A-003 R3: § Stop summary block includes a `Workers kept:` line naming pane IDs or native handle names
+- [x] A-004 R4: `_dispatch.md` reap-timing table defers apply until hydrate is done and auto-rework review until review passes, with no stop, exhaustion or escalation triggers
+- [x] A-005 R5: `docs/specs/harness-adapters.md` reap-timing paragraph matches the new timing
 
 ### Behavioral Correctness
 
-- [ ] A-006 R2: No skill text instructs the sequencer to run `fab dispatch reap` or retire a native handle as part of a stop
-- [ ] A-007 R4: The existing downstream reaps (manual `/fab-continue` review pass, hydrate done, existing-record check) are unchanged and still cover a kept worker; the shared-pane rule stays intact
+- [x] A-006 R2: No skill text instructs the sequencer to run `fab dispatch reap` or retire a native handle as part of a stop
+- [x] A-007 R4: The existing downstream reaps (manual `/fab-continue` review pass, hydrate done, existing-record check) are unchanged and still cover a kept worker; the shared-pane rule stays intact
 
 ### Edge Cases & Error Handling
 
-- [ ] A-008 R4: A stop with hydrate running in the shared apply pane still never reaps the apply record
+- [x] A-008 R4: A stop with hydrate running in the shared apply pane still never reaps the apply record
+- [x] A-014 R4: A hydrate result with `status: failure` in a pane reused from apply reaps nothing; the shared pane is reaped through the hydrate record only after `finish hydrate` succeeds (including on replay)
+- [x] A-015 R2: The `_dispatch.md` auto-rework review row names `/fab-adopt` in either mode, so an interactive adopt review failure defers the reap
 
 ### Code Quality
 
-- [ ] A-009 Pattern consistency: Edits follow the surrounding terse imperative skill-prose style and existing section structure
-- [ ] A-010 No unnecessary duplication: The rule is owned in `_pipeline.md` **Worker release** and `_dispatch.md` step 3 timing; other sites point at it rather than restating (owner-or-pointer)
-- [ ] A-011 Canonical source only: Kit edits land in `src/kit/skills/`, not in `.agents/skills/` or `.claude/skills/`
-- [ ] A-012 Deployed content cites no fab-kit-only paths: No `docs/specs/*`, `docs/memory/*` or `src/go/*` citations are added to `src/kit/**`
-- [ ] A-013 Sibling sweep: No stale stop-release wording remains in `src/` or `docs/specs/` (memory updated at hydrate)
+- [x] A-009 Pattern consistency: Edits follow the surrounding terse imperative skill-prose style and existing section structure
+- [x] A-010 No unnecessary duplication: The rule is owned in `_pipeline.md` **Worker release** and `_dispatch.md` step 3 timing; other sites point at it rather than restating (owner-or-pointer)
+- [x] A-011 Canonical source only: Kit edits land in `src/kit/skills/`, not in `.agents/skills/` or `.claude/skills/`
+- [x] A-012 Deployed content cites no fab-kit-only paths: No `docs/specs/*`, `docs/memory/*` or `src/go/*` citations are added to `src/kit/**`
+- [x] A-013 Sibling sweep: No stale stop-release wording remains in `src/` or `docs/specs/` (memory updated at hydrate)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None. The change revises release timing and leaves the existing cleanup paths in use.
 
 ## Assumptions
 
