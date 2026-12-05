@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-05T04:49:29Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T04:50:19Z"}
     review: {started_at: "2026-12-05T04:50:19Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-05T04:51:37Z"}
     hydrate: {started_at: "2026-12-05T04:51:37Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T04:52:38Z"}
-    ship: {started_at: "2026-12-05T04:52:38Z", driver: fab-fff, iterations: 1}
-prs: []
+    ship: {started_at: "2026-12-05T04:52:38Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T04:52:55Z"}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/749
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 355
-    deleted: 11
-    net: 344
+    added: 372
+    deleted: 15
+    net: 357
     excluding:
         added: 10
         deleted: 6
@@ -49,9 +50,9 @@ true_impact:
         added: 0
         deleted: 0
         net: 0
-    computed_at: "2026-12-05T04:52:38Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-05T04:52:55Z"
+    computed_at_stage: ship
 summary: Apply and review dispatch workers stay alive on any pipeline stop; released only when review passes (review) and hydrate finishes (apply); a failed hydrate in the shared pane reaps nothing
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-05T04:52:38Z
+last_updated: 2026-12-05T04:52:55Z
