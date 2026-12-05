@@ -82,3 +82,26 @@ func TestMalformedLedgerReportsLine(t *testing.T) {
 		t.Fatalf("malformed ledger was modified: %q, %v", got, err)
 	}
 }
+
+func TestLedgerKeepsHTMLCharactersReadable(t *testing.T) {
+	fabRoot := filepath.Join(t.TempDir(), "fab")
+	if err := os.MkdirAll(filepath.Join(fabRoot, "changes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	record := Record{ID: "ab12", Name: "261204-ab12-first-change", Title: "Use <angle> & ampersand", Path: "fab/changes/261204-ab12-first-change"}
+	if _, err := AppendRecord(fabRoot, record); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(ledgerFile(fabRoot))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"id":"ab12","name":"261204-ab12-first-change","title":"Use <angle> & ampersand","summary":"","prs":[],"path":"fab/changes/261204-ab12-first-change"}` + "\n"
+	if string(data) != want {
+		t.Fatalf("ledger line:\n got %s\nwant %s", data, want)
+	}
+	records, err := ReadLedger(fabRoot)
+	if err != nil || len(records) != 1 || records[0].Title != record.Title {
+		t.Fatalf("round trip: %+v, %v", records, err)
+	}
+}
