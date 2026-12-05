@@ -80,7 +80,7 @@ Follow `_preamble.md` § Context Loading, layers 1–3.
 
 All `.status.yaml` mutations in this bracket use the `fab status` event commands shown below rather than direct file edits. The bracket passes `{driver}` wherever a command shows it; the Resumability recovery intentionally passes none.
 
-On a final stop after apply or review has been dispatched, follow **Worker release** before reporting the stop.
+On a final stop after apply or review has been dispatched, leave the workers alive per **Worker release** and name them in the stop report.
 
 ### Stage Dispatch Procedure
 
@@ -192,7 +192,7 @@ Run these steps for each failed verdict that starts a new cycle:
 4. **Re-review (resume-first)** — **both lanes**: keep the OID captured for the previous review as `<prev-snap>` and capture `<cur-snap>` per § Review Snapshots. Supply both OIDs and the previous findings adjusted by § Review Result Handling. Target `_review.md`'s `pass: re-review` with the original mode (`full` for `/fab-ff` and `/fab-fff`, `diff-only` for `/fab-adopt`). Continue the review worker whenever reachable, for every rework action, per `_dispatch.md` § Worker Continuation. Use the same inputs on both continuation arms and in every fresh fallback. A fallback for this attempt reuses its snapshot pair. Keep `<cur-snap>` as the baseline for the next cycle after the review completes.
 5. Follow § Review Result Handling before taking the verdict. On a **pass**, follow Step 2 Pass for `/fab-ff` and `/fab-fff` or `fab-adopt.md` Step 3 Pass for `/fab-adopt`. On a **fail**, check escalation before starting the next cycle if fewer than `{max_cycles}` cycles have run. After the `{max_cycles}`-th failed cycle, follow § Stop.
 
-**Worker release.** After `finish review`, release the review worker in both lanes before the review-pass PR boundary. Release the apply worker after `finish hydrate` if one was dispatched. On exhaustion or a final stop, release both before returning. Retire native handles by ceasing to message them. For panes, follow `_dispatch.md` § CLI-Adapter Dispatch step 3 for deferred reaps, the shared-pane rule, and the arm gate. On replay, use the record check for any release still due even if the lane changed.
+**Worker release.** After `finish review`, release the review worker in both lanes before the review-pass PR boundary. Release the apply worker after `finish hydrate` if one was dispatched. Release at no other point. On exhaustion, a scope escalation, or any other final stop, leave both workers alive: reap no pane and keep native handles, so a same-session continuation the user authorizes, or a human, can reuse them. Their reaps stay due for a later review pass, `finish hydrate`, or the existing-record check before a fresh launch. Retire native handles by ceasing to message them. For panes, follow `_dispatch.md` § CLI-Adapter Dispatch step 3 for deferred reaps, the shared-pane rule, and the arm gate. On replay, use the record check for any release still due even if the lane changed.
 
 **Decision heuristics** (applied at item 2 of each cycle):
 
@@ -215,7 +215,7 @@ Track every added `R#`, `T###`, and `A-###` ID and the covering intake section. 
 
 #### Stop
 
-On exhaustion or an escalation that needs scope beyond the intake, run `fab status fail <change> review` without a reset. The review rests at `failed`. Follow **Worker release** and stop with the count of cycles actually completed and the per-cycle summary:
+On exhaustion or an escalation that needs scope beyond the intake, run `fab status fail <change> review` without a reset. The review rests at `failed`. Leave both workers alive per **Worker release** and stop with the count of cycles actually completed and the per-cycle summary:
 
 ```
 Review failed after {cycles_run} rework attempts.
@@ -223,6 +223,7 @@ Review failed after {cycles_run} rework attempts.
   ...
   Cycle {cycles_run}: {action} — {what was done and any added IDs with intake section}
   Scope additions: {total items added}
+  Workers kept: {apply {pane %N | handle apply-{id}}, review {pane %N | handle review-{id}} — each worker still alive}
   {on scope escalation only: Scope decision needed — {specific question for the user}}
 Run /fab-continue <change> for manual rework options.
 ```
