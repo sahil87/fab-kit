@@ -95,7 +95,7 @@ Follow `_dispatch.md` § Stage Dispatch Procedure for each fresh apply, review, 
 0. If `gh pr view` shows an OPEN PR for the branch, skip creation (step 3) and run steps 1, 2, and 4.
 1. Commit the apply output per `git-pr.md` Step 3a (expected-area guard included). Clean tree → no commit.
 2. Rebase + push per `git-pr.md` Steps 3a-ter/3b. Apply those steps' lease and remote-divergence guards. Only the apply-exit open and ship rebase.
-3. Create the draft PR per `git-pr.md` Step 3c (`gh pr create --draft --base "$base_branch"` with the `fab pr-meta` body assembly; `$base_branch` resolved per `git-pr.md` Step 1).
+3. Create the draft PR per `git-pr.md` Step 3c (`gh pr create --draft --base "$base_branch"` with the `fab pr-meta` body assembly; `$base_branch` resolved per `git-pr.md` Step 1). Skip `git-pr.md` Step 3b-bis and omit `{EVIDENCE}`.
 4. Sync the Meta block: `fab pr-sync {name} --type {type} [--issues …]` (`_cli-fab-pr.md` § fab pr-sync) — immediately after create this is normally a no-op.
 
 **Review-pass / hydrate boundaries** (after the stage's `finish` transition):
@@ -112,6 +112,7 @@ Follow `_dispatch.md` § Stage Dispatch Procedure for each fresh apply, review, 
 - Sequencer-owned in both lanes. Full lane: the sequencer commits, pushes, and syncs AFTER reading the dispatched worker's result, before the next dispatch. Light lane: the same steps run inline. Stage workers gain no git/`gh`/`fab pr-sync` obligation — dispatch prompts never name them.
 - Fail fast: a failed commit, rebase-guard STOP, push, or PR create aborts the run with the git/gh error (mirroring `git-pr.md` § Rules).
 - Intermediate CI runs triggered by these pushes are deliberate signal — never suppress them.
+- PR evidence is ship-time only: no boundary runs `git-pr.md` Step 3b-bis, because review rework can still change behavior after apply exit. `/git-pr` adds the evidence when it finalizes the PR.
 
 ### Resumability
 

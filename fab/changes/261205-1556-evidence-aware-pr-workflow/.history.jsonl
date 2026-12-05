@@ -1,0 +1,14 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-05T21:18:10Z"}
+{"args":"Make fab's PR workflow evidence-aware per the shll pr-evidence standard (git-pr + PR Boundary Procedure / ship write labeled Before/After evidence or a No evidence: line; drive just demo \u003cname\u003e --before when the host exposes it; restate operative rules in deployed skills; sweep twins)","cmd":"fab-new","event":"command","ts":"2026-12-05T21:18:10Z"}
+{"delta":"+3.8","event":"confidence","score":3.8,"trigger":"calc-score","ts":"2026-12-05T21:22:00Z"}
+{"delta":"+0.0","event":"confidence","score":3.8,"trigger":"calc-score","ts":"2026-12-05T21:22:10Z"}
+{"action":"exit","duration_s":240,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-05T21:22:10Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-05T21:23:46Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T21:23:50Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-05T21:25:33Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-05T21:25:57Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-05T21:26:05Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-05T21:26:18Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-05T21:26:40Z"}
+{"action":"exit","driver":"fab-fff","duration_s":214,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-05T21:27:24Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T21:27:24Z"}
