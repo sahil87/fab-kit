@@ -150,18 +150,31 @@ func appendedLedger(data []byte, lines []ledgerLine, records []Record) ([]byte, 
 		if record.PRs == nil {
 			record.PRs = []string{}
 		}
-		encoded, err := json.Marshal(record)
+		encoded, err := encodeRecord(record)
 		if err != nil {
 			return nil, 0, err
 		}
 		if len(data) != 0 && data[len(data)-1] != '\n' {
 			data = append(data, '\n')
 		}
-		data = append(append(data, encoded...), '\n')
+		data = append(data, encoded...)
 		names[record.Name] = true
 		count++
 	}
 	return data, count, nil
+}
+
+// encodeRecord renders one compact, newline-terminated ledger line. HTML
+// escaping is off so titles keep a literal <, > and & instead of <,
+// > and &; people read the ledger as well as fab.
+func encodeRecord(record Record) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(record); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // RemoveRecord removes the named record without re-encoding any other line.
