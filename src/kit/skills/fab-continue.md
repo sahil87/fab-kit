@@ -112,7 +112,7 @@ Before the first task, read neighboring source to identify naming, error handlin
 
 1. Read `## Tasks` and optional `## Execution Order` in `plan.md`, each through the next top-level `##` heading. Leave `## Acceptance` to review.
 2. Skip checked tasks. Run unchecked tasks in phase order and obey the Execution Order. Within each phase, run unmarked tasks sequentially. `[P]` tasks may run in parallel.
-3. For each unchecked task, read its source files and implement against the requirements, constitution, and extracted patterns. Reuse utilities and keep functions focused. Write tests per the strategy in § Pattern Extraction, run them, fix failures, and mark the task `[x]` immediately.
+3. For each unchecked task, read its source files and implement against the requirements, constitution, and extracted patterns. Reuse utilities and keep functions focused. Write tests per the strategy in § Pattern Extraction, run them, fix failures, and mark the task `[x]` immediately. Then run `fab log task <id> <task-id> done` using the change ID and the completed task's ID.
 4. Return completion once all tasks are checked or return failure with the task ID and reason.
 
 ### Resumability

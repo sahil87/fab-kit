@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/lockfile"
 	sf "github.com/sahil87/fab-kit/src/go/fab/internal/statusfile"
@@ -370,7 +372,7 @@ func TestAdvanceShip_RejectedAndFileUntouched(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 
-	err := Advance(statusFile, path, "ship", "test")
+	err := Advance(statusFile, path, filepath.Dir(path), "ship", "test")
 	if err == nil {
 		t.Fatal("expected advance ship to be rejected")
 	}
@@ -474,6 +476,67 @@ func TestResetCascade_DeletesZeroIterationEntries(t *testing.T) {
 	}
 	if _, ok := statusFile.StageMetrics["hydrate"]; ok {
 		t.Error("zero-iteration stage_metrics entry should be deleted by the cascade")
+	}
+}
+
+func TestStageTiming_ResetAndSkip(t *testing.T) {
+	for _, target := range []string{"pending", "skipped"} {
+		t.Run(target, func(t *testing.T) {
+			st, path, fabRoot, changeDir := loadFixtureInFabRoot(t)
+			now := useTestClock(t)
+			firstStart := now.Add(-time.Minute).Format(time.RFC3339)
+			st.StageMetrics["review"] = &sf.StageMetric{
+				StartedAt: now.Add(-12 * time.Second).Format(time.RFC3339),
+				Driver:    "prior", Iterations: 2, FirstStartedAt: firstStart, ActiveS: 23,
+			}
+			st.StageMetrics["hydrate"] = &sf.StageMetric{
+				StartedAt: firstStart, Driver: "prior", CompletedAt: firstStart,
+				Iterations: 1, FirstStartedAt: firstStart, ActiveS: 8,
+			}
+			st.StageMetrics["ship"] = &sf.StageMetric{FirstStartedAt: firstStart}
+			for stage, state := range map[string]string{"intake": "done", "apply": "done", "review": "active"} {
+				if err := st.SetProgress(stage, state); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			want := []transitionEntry{{Stage: "review", Action: "exit", State: target, DurationS: new(12)}}
+			wantDrivers := []string{"test"}
+			if target == "pending" {
+				if err := Reset(st, path, fabRoot, "apply", "test", "", ""); err != nil {
+					t.Fatal(err)
+				}
+				want = append([]transitionEntry{{Stage: "apply", Action: "enter"}}, want...)
+				wantDrivers = append(wantDrivers, "test")
+			} else {
+				if err := Skip(st, path, fabRoot, "review", "test"); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			saved, err := sf.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if saved.GetProgress("review") != target || saved.GetProgress("hydrate") != target {
+				t.Fatalf("review and hydrate should both be %q", target)
+			}
+			for stage, expected := range map[string]sf.StageMetric{
+				"review":  {Iterations: 2, FirstStartedAt: firstStart, ActiveS: 35},
+				"hydrate": {Iterations: 1, FirstStartedAt: firstStart, ActiveS: 8},
+			} {
+				if got := saved.StageMetrics[stage]; got == nil || *got != expected {
+					t.Errorf("%s metric = %+v, want %+v", stage, got, expected)
+				}
+			}
+			if _, ok := saved.StageMetrics["ship"]; ok {
+				t.Error("zero-iteration ship metric should be deleted")
+			}
+			entries, drivers := readTransitions(t, changeDir)
+			if !reflect.DeepEqual(entries, want) || !reflect.DeepEqual(drivers, wantDrivers) {
+				t.Errorf("history entries = %+v, drivers = %v, want %+v with drivers %v", entries, drivers, want, wantDrivers)
+			}
+		})
 	}
 }
 

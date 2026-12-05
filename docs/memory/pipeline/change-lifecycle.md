@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Change naming and folders, the six-stage status lifecycle and atomic writes, active change tracking, stage hooks, append-only event and worker run history, Git and branch guards, utility skills, backlog scanning, Git-based archive, restore, and legacy conversion, generated FKF logs, and off-pipeline adoption."
+description: "Change naming and folders, the six-stage status lifecycle and atomic writes, active change tracking, stage hooks and timing, append-only event and worker run history, Git and branch guards, utility skills, backlog scanning, Git-based archive, restore, and legacy conversion, generated FKF logs, and off-pipeline adoption."
 ---
 # Change Lifecycle
 
@@ -73,7 +73,10 @@ Every change folder SHALL contain a `.status.yaml` manifest with these fields:
 - `progress` — map of 6 stages to their state (`intake`, `apply`, `review`, `hydrate`, `ship`, `review-pr`). The stage marked `active` is the current stage (single source of truth for where the change is). There is no separate `stage:` field — current stage is derived from the `active` entry in the progress map. There is no `tasks` key (qszh) and no `spec` key (j6cs) — requirement capture lives at apply entry as `plan.md`'s `## Requirements` section. The binary tolerates an orphan `progress.spec` key on an un-migrated `.status.yaml` (`Validate()` skips it; `GetProgressMap()` omits it); only the `1.9.7-to-1.10.0` migration removes it.
 - `plan` — generation status and counts: `generated: bool`, `task_count: int`, `acceptance_count: int`, `acceptance_completed: int`. Location is fixed at change root; a legacy `checklist:` block upgrades to `plan:` on load (see [schemas.md](/pipeline/schemas.md)) (qszh). Counts are recomputed by `fab status refresh`/`internal/refresh.Refresh` (heading-bounded section parse of `plan.md`), self-healed at the transition seams (`fab status advance`/`finish`, `fab preflight`) (y022). The legacy `set-checklist` CLI command errors with a pointer to `set-acceptance`.
 - `confidence` — SRAD confidence scoring: `certain`, `confident`, `tentative`, `unresolved` counts, and derived `score` (0.0-5.0). Initialized to 0.0 (no assessed confidence). Computed by `fab score`, which reads `intake.md` only (the sole scoring source (j6cs)) — invoked at the intake stage by `/fab-new` and `/fab-clarify`. No code path writes a `confidence.indicative` flag (j6cs); the binary keeps a decode-tolerant `Indicative *bool` field so a legacy `indicative: true` key on an un-migrated/archived file round-trips harmlessly, but `encodeConfidence` never emits it. Used as the **single intake gate** by `/fab-ff` and `/fab-fff` (flat threshold 3.0 for all change types via `fab score --check-gate --stage intake`, obtained through `getGateThreshold`; there is no separate spec gate) (j6cs). Displayed as `{score} of 5.0`. Consumers (`/fab-status`, `/fab-switch`, `fab change list`) read uniformly from `.status.yaml`
-- `stage_metrics` — per-stage operational data map. Each stage that has been activated gets a flow-style YAML entry limited to `started_at`, `driver`, `iterations`, and `completed_at`. The optional `driver` field is a YAML string. The serializer double-quotes ambiguous names such as `on` and `123`. See [schemas.md](/pipeline/schemas.md) § Stage Driver Encoding. Event commands manage the map (`start`, `advance`, `finish`, `reset`, `skip`, `fail`) via `applyMetricsSideEffect` (`internal/status/status.go`). On `start` (`active`): creates entry with `started_at`, `driver`, `iterations` (incremented, not reset — tracks rework cycles); also emits a `stage-transition` event via `log.Transition` (best-effort). On `finish` (`done`): sets `completed_at`. On `advance` (`ready`): no-op (preserves existing metrics from active phase). On `reset`: transitions the target stage back to `active` and cascades all downstream stages to `pending`; when stages are set to `pending` or `skipped` during this cascade, an entry with `iterations > 0` keeps only its `iterations` counter — the timing fields (`started_at`, `driver`, `completed_at`) are cleared and rewritten on the next activation — while zero-iteration entries are removed entirely (keeps the review cycle counter `fab pr-meta` reports truthful across rework) (k4ge). On `fail` (`failed`): no-op (preserves timing data). Initialized as empty `stage_metrics: {}` in the template. **`iterations` semantics**: counts per-stage activations — each time a stage transitions to `active`, `iterations` is incremented by 1. First activation = 1, each rework re-entry increments by 1. It is NOT the count of apply→review pairs. The `iterations` value determines the `stage-transition` event's `action` field: `iterations == 1` → `"enter"`, `iterations > 1` → `"re-entry"`
+- `stage_metrics` — per-stage operational data, initialized as an empty map. Flow-style entries emit the optional fields in order: `started_at`, `driver`, `iterations`, `completed_at`, `first_started_at`, `active_s`. The encoder double-quotes timestamps and omits empty or zero values. Existing entries can omit cumulative timing fields. [Stage Driver Encoding](/pipeline/schemas.md#statusyaml-stage-driver-encoding)
+  - Entering `active` starts an interval. It stamps `started_at` and `driver` for the latest pass, clears `completed_at`, increments `iterations`, and sets `first_started_at` if empty. `iterations` counts activations, including the first entry and each re-entry.
+  - Leaving `active` closes the interval, including transitions to `ready`, `done`, `failed`, `pending`, or `skipped`. `active_s` sums the whole seconds in closed intervals and excludes time spent waiting in `ready` or `failed`. A missing or invalid `started_at` leaves the sum unchanged. `finish` stamps `completed_at` for an existing entry. `fail` closes the interval and leaves `completed_at` empty.
+  - Reset and skip clear the latest pass fields (`started_at`, `driver`, `completed_at`) when a stage is set to `pending` or `skipped`. Entries with positive `iterations` preserve that counter, `first_started_at`, and `active_s`. Zero-iteration entries are removed. [Stage transitions](/pipeline/schemas.md#what-the-state-machine-defines)
 - `summary` — optional per-change one-line log summary (5943), the FKF C-lite source line `fab docs-index docs/memory` joins with git history to generate per-folder `log.md` (see [fkf.md](../../specs/fkf.md) §6.3, **Generated Memory Artifacts (FKF)** below, and [schemas.md](/pipeline/schemas.md) § `log.md` C-lite Schema). Modeled exactly on `change_type_source` (`yaml:"summary,omitempty"`, drop-when-empty in `syncToRaw`, insert-when-absent before `last_updated`): an empty/absent summary serializes to nothing and a change with no summary degrades gracefully (the generator falls back to the change slug). Written/read via `fab status set-summary <change> <text>` / `get-summary <change>` — the conflict-free write path (each change touches only its own `.status.yaml`). It is authored **once during the change** — hydrate records it via `fab status set-summary` (8fr5), or it is carried from the intake (§6.3); the generator reads the field, never writes it (bmzo). The template seeds `summary: ""`; migration `2.4.2-to-2.5.0` adds it to in-flight changes (idempotent, skips `archive/**`)
 - `base_branch` stores the optional plain branch name used to select the change’s diff base and PR target (vy27). It uses sparse insertion before `last_updated` and is omitted when empty. `fab status get-base-branch <change> [--json]` reads the raw field. `fab resolve --base-branch [<change>]` resolves the effective name for review and shipping. See [schemas.md](/pipeline/schemas.md) § `.status.yaml` `base_branch` Field.
 - `last_updated` — refreshed on every status change. Skills use the CLI for all status writes. `fab status` write commands handle validation and `last_updated` refresh automatically
@@ -122,17 +125,19 @@ Every change folder SHALL contain a `.status.yaml` manifest with these fields:
 
 ### Event History (`.history.jsonl`)
 
-Each change folder can contain `.history.jsonl`, an append-only workflow event log created on the first append. It records five event types.
+Each change folder can contain `.history.jsonl`, an append-only workflow event log created on the first append. Its six event types carry an RFC 3339 UTC `ts`.
 
 - **`command`** — skill invocation: `{"ts":"...", "event":"command", "cmd":"fab-ff", "args":"..."}`
 - **`confidence`** — score change: `{"ts":"...", "event":"confidence", "score":4.2, "delta":"+0.3", "trigger":"calc-score"}`
 - **`review`** — review outcome: `{"ts":"...", "event":"review", "result":"passed"}` (or `"failed"` with optional `"rework":"..."`). Canonical `result` values are `"passed"` and `"failed"`. Validation is permissive — non-canonical values (e.g., `"smoke-test"`, `"test-pass"`) are accepted for ad-hoc debugging in archived changes.
-- **`stage-transition`** — stage activation: `{"ts":"...", "event":"stage-transition", "stage":"apply", "action":"enter", "driver":"fab-ff"}` (first entry) or `{"ts":"...", "event":"stage-transition", "stage":"apply", "action":"re-entry", "from":"review", "reason":"fix-code", "driver":"fab-ff"}` (rework re-entry). The `action` field is `"enter"` when `iterations == 1` (first activation) and `"re-entry"` when `iterations > 1` (rework). `from` and `reason` are present only on re-entries.
+- **`stage-transition`** records activation and exit for a `stage`. An activation uses `action: enter` on the first iteration and `action: re-entry` on later iterations. It shares its timestamp with `started_at` and includes `from` and `reason` when supplied. The transition includes `driver` when the caller supplies one.
+  - Leaving `active` records `action: exit` and the destination `state`. `duration_s` is the elapsed whole seconds since `started_at`, clamped at zero. A missing or invalid start timestamp omits `duration_s` while still recording the exit. `advance` closes the active interval at `ready`. A later `ready` → `done` leaves the interval closed and emits no second exit.
+- **`task`** records a completed plan task with `task` and `action: done`. A repeated completion appends another event. Readers can derive task timing from the gap since the previous completion or the apply interval's start.
 - **`dispatch`** records a worker run as a `start` and an `end`. An open start represents a run whose end has yet to be recorded. The log stays with the change through resets, restarts, and archive.
 
 `fab change new` writes the first `command` event when `--log-args` is non-empty. It uses `--skill` for `cmd` and the supplied description for `args`. An omitted or empty skill name defaults to `fab-new`. Skills operating on an existing change log their invocation by calling `fab log command "<skill>" "<id>"` directly after preflight (`_preamble.md` §2 step 4).
 
-`fab status finish` and `fab status fail` append `review` outcomes for `review` and `review-pr` via `log.Review`. `applyMetricsSideEffect` emits a `stage-transition` event via `log.Transition` on every activation. `fab score` appends a `confidence` event through `score.ComputeWithStatus` and `log.ConfidenceLog`.
+`fab status finish` and `fab status fail` append `review` outcomes for `review` and `review-pr` via `log.Review`. `applyMetricsSideEffect` updates metrics and prepares stage-transition events. The state machine saves status before attempting the event append and treats a history write failure as best-effort. `fab score` appends a `confidence` event through `score.ComputeWithStatus` and `log.ConfidenceLog`. [Event logging and write permissions](/pipeline/schemas.md#best-effort-event-logging)
 
 #### Dispatch events
 
@@ -324,6 +329,36 @@ Skills will tolerate old-format files — the preflight script infers `intake: d
 `.status.yaml` files created before the merge (qszh) contain a `progress.tasks` key and a `checklist:` block. The `1.8.0-to-1.9.0.md` migration handles this automatically (idempotent on `plan.md` presence): drops `progress.tasks` (preserving `progress.apply` state, advancing if it was `tasks: active|ready`), replaces `checklist:` with `plan:` (`generated: true`, `task_count = count(- [ ]/- [x]) under ## Tasks`, `acceptance_count = old checklist.total`, `acceptance_completed = old checklist.completed`), and concatenates legacy `tasks.md` + `checklist.md` into a single `plan.md` with `## Tasks` and `## Acceptance` headings (acceptance IDs preserved verbatim — `CHK-NNN` survives the merge for in-flight changes; only newly-generated plans use `A-NNN`). The legacy files are left on disk with a `<!-- Migrated to plan.md on {DATE} — safe to delete. -->` note. `Load()` is also tolerant of legacy files when reading directly: it upgrades a `checklist:` block to a `plan:` raw mapping with field migration (`completed → acceptance_completed`, `total → acceptance_count`) and drops `checklist:` when both blocks coexist. The status migration targets in-flight changes.
 
 ## Design Decisions
+
+### Prior Progress State Identifies an Active Interval
+
+**Decision**: Pass the prior stage state into the metrics side effect and close an interval when the stage leaves `active`.
+
+**Why**: The transition already has the exact prior state. It identifies the interval even when a legacy metrics entry lacks a usable timestamp.
+
+**Rejected**: Treating a populated `started_at` and empty `completed_at` as an open interval also matches `ready` and `failed` entries.
+
+*Introduced by*: 261205-myjj-stage-task-timing-history
+
+### Ready Closes the Active Interval
+
+**Decision**: Close the interval when `advance` moves a stage from `active` to `ready`.
+
+**Why**: `ready` marks the end of the stage's active work. An intake can wait in that state for a human to proceed.
+
+**Rejected**: Closing only at `done` would add the wait before `finish` to active time.
+
+*Introduced by*: 261205-myjj-stage-task-timing-history
+
+### Completion Timestamp Marks Done
+
+**Decision**: Record a failed interval's end in the exit event and keep `completed_at` reserved for `done`.
+
+**Why**: The exit records the failure time and active duration. Readers can use `completed_at` as the successful completion timestamp.
+
+**Rejected**: Stamping `completed_at` on failure would give the same timestamp field two meanings.
+
+*Introduced by*: 261205-myjj-stage-task-timing-history
 
 ### Worker Runs Use Paired History Events
 

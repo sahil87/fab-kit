@@ -921,6 +921,54 @@ func TestSparseFile_StageMetricsAndPlanPersist(t *testing.T) {
 	}
 }
 
+func TestStageMetricTimingRoundTrip(t *testing.T) {
+	const legacyLine = `    apply: {started_at: "2026-03-10T13:00:00Z", driver: fab-continue, iterations: 2, completed_at: "2026-03-10T13:30:00Z"}`
+	const firstStart = "2026-03-10T12:00:00Z"
+	for _, tc := range []struct {
+		name    string
+		line    string
+		first   string
+		activeS int
+	}{
+		{name: "legacy", line: legacyLine},
+		{
+			name:    "cumulative timing",
+			line:    strings.TrimSuffix(legacyLine, "}") + `, first_started_at: "` + firstStart + `", active_s: 4310}`,
+			first:   firstStart,
+			activeS: 4310,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), ".status.yaml")
+			block := "stage_metrics:\n" + tc.line + "\n"
+			if err := os.WriteFile(path, []byte(sparseYAML+block), 0644); err != nil {
+				t.Fatal(err)
+			}
+			status, err := Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := status.Save(path); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(data), block) {
+				t.Errorf("expected exact stage_metrics block %q in:\n%s", block, data)
+			}
+			reloaded, err := Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if metric := reloaded.StageMetrics["apply"]; metric == nil || metric.FirstStartedAt != tc.first || metric.ActiveS != tc.activeS {
+				t.Errorf("reloaded metric = %+v, want first_started_at %q and active_s %d", metric, tc.first, tc.activeS)
+			}
+		})
+	}
+}
+
 func TestStageMetricDriverRoundTrip(t *testing.T) {
 	for _, tc := range []struct {
 		driver string

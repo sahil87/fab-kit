@@ -5,10 +5,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/lockfile"
@@ -16,11 +19,25 @@ import (
 )
 
 const (
-	historyName         = ".history.jsonl"
-	dispatchEvent       = "dispatch"
-	dispatchNativeRung  = "native"
-	DispatchActionStart = "start"
-	DispatchActionEnd   = "end"
+	historyName          = ".history.jsonl"
+	stageTransitionEvent = "stage-transition"
+	transitionActionExit = "exit"
+	taskEvent            = "task"
+	taskActionDone       = "done"
+	taskIDPattern        = `^T\d{3,}$`
+	dispatchEvent        = "dispatch"
+	dispatchNativeRung   = "native"
+	DispatchActionStart  = "start"
+	DispatchActionEnd    = "end"
+)
+
+var taskIDRE = regexp.MustCompile(taskIDPattern)
+
+type boundaryPolicy bool
+
+const (
+	allowWriteOnly  boundaryPolicy = false
+	requireBoundary boundaryPolicy = true
 )
 
 // DispatchRun describes the worker profile and dispatch rung for a stage run.
@@ -64,7 +81,7 @@ func Command(fabRoot, cmd, changeArg, args string) error {
 		entry["args"] = args
 	}
 
-	return appendJSON(changeDir, entry)
+	return appendJSON(changeDir, entry, allowWriteOnly)
 }
 
 // ConfidenceLog logs a confidence score change. changeDir is the
@@ -80,7 +97,7 @@ func ConfidenceLog(changeDir string, score float64, delta, trigger string) error
 		"trigger": trigger,
 	}
 
-	return appendJSON(changeDir, entry)
+	return appendJSON(changeDir, entry, allowWriteOnly)
 }
 
 // Review logs a review outcome.
@@ -99,19 +116,19 @@ func Review(fabRoot, changeArg, result, rework string) error {
 		entry["rework"] = rework
 	}
 
-	return appendJSON(changeDir, entry)
+	return appendJSON(changeDir, entry, allowWriteOnly)
 }
 
-// Transition logs a stage transition.
-func Transition(fabRoot, changeArg, stage, action, from, reason, driver string) error {
+// Transition logs a stage transition at the supplied time.
+func Transition(fabRoot, changeArg, stage, action, from, reason, driver string, at time.Time) error {
 	changeDir, err := resolve.ToAbsDir(fabRoot, changeArg)
 	if err != nil {
 		return err
 	}
 
 	entry := map[string]interface{}{
-		"ts":     nowISO(),
-		"event":  "stage-transition",
+		"ts":     at.UTC().Format(time.RFC3339),
+		"event":  stageTransitionEvent,
 		"stage":  stage,
 		"action": action,
 	}
@@ -125,7 +142,56 @@ func Transition(fabRoot, changeArg, stage, action, from, reason, driver string) 
 		entry["driver"] = driver
 	}
 
-	return appendJSON(changeDir, entry)
+	return appendJSON(changeDir, entry, allowWriteOnly)
+}
+
+// TransitionExit logs the end of a stage's active interval. A nil duration
+// means the interval had no usable start timestamp.
+func TransitionExit(fabRoot, changeArg, stage, state, driver string, durationS *int, at time.Time) error {
+	changeDir, err := resolve.ToAbsDir(fabRoot, changeArg)
+	if err != nil {
+		return err
+	}
+
+	entry := map[string]interface{}{
+		"ts":     at.UTC().Format(time.RFC3339),
+		"event":  stageTransitionEvent,
+		"stage":  stage,
+		"action": transitionActionExit,
+		"state":  state,
+	}
+	if durationS != nil {
+		entry["duration_s"] = *durationS
+	}
+	if driver != "" {
+		entry["driver"] = driver
+	}
+
+	return appendJSON(changeDir, entry, requireBoundary)
+}
+
+// Task logs a completed plan task for an explicitly named change.
+func Task(fabRoot, changeArg, taskID, action string) error {
+	if changeArg == "" {
+		return fmt.Errorf("a change reference is required")
+	}
+	if !taskIDRE.MatchString(taskID) {
+		return fmt.Errorf("invalid task ID %q (expected T followed by at least three digits)", taskID)
+	}
+	if action != taskActionDone {
+		return fmt.Errorf("invalid action %q (expected %s)", action, taskActionDone)
+	}
+	changeDir, err := resolve.ToAbsDir(fabRoot, changeArg)
+	if err != nil {
+		return err
+	}
+
+	return appendJSON(changeDir, map[string]interface{}{
+		"ts":     nowISO(),
+		"event":  taskEvent,
+		"task":   taskID,
+		"action": action,
+	}, requireBoundary)
 }
 
 // DispatchStart assigns a run token and appends the start event. If supplied,
@@ -143,7 +209,7 @@ func DispatchStart(changeDir string, run DispatchRun, publish func(string) error
 				return err
 			}
 		}
-		return appendJSON(changeDir, run.entry(DispatchActionStart, nowISO(), token))
+		return appendJSON(changeDir, run.entry(DispatchActionStart, nowISO(), token), requireBoundary)
 	})
 	return token, err
 }
@@ -173,7 +239,7 @@ func DispatchStartWithToken(changeDir string, run DispatchRun, token string) err
 				return fmt.Errorf("dispatch run token %q already exists", token)
 			}
 		}
-		return appendJSON(changeDir, run.entry(DispatchActionStart, nowISO(), token))
+		return appendJSON(changeDir, run.entry(DispatchActionStart, nowISO(), token), requireBoundary)
 	})
 }
 
@@ -197,7 +263,7 @@ func DispatchEnd(changeDir string, run DispatchRun, token, state string, endTS t
 		entry := start.DispatchRun.entry(DispatchActionEnd, end.Format(time.RFC3339), start.Run)
 		entry["state"] = state
 		entry["duration_s"] = max(0, int64(end.Sub(start.Ts)/time.Second))
-		if err := appendJSON(changeDir, entry); err != nil {
+		if err := appendJSON(changeDir, entry, requireBoundary); err != nil {
 			return err
 		}
 		appended = true
@@ -285,7 +351,7 @@ func openDispatchStart(events []dispatchHistoryEvent, run DispatchRun, token str
 	return dispatchHistoryEvent{}, false
 }
 
-func appendJSON(changeDir string, entry map[string]interface{}) error {
+func appendJSON(changeDir string, entry map[string]interface{}, policy boundaryPolicy) error {
 	historyFile := filepath.Join(changeDir, historyName)
 
 	data, err := json.Marshal(entry)
@@ -293,20 +359,23 @@ func appendJSON(changeDir string, entry map[string]interface{}) error {
 		return fmt.Errorf("marshal json: %w", err)
 	}
 
-	flags := os.O_APPEND | os.O_CREATE | os.O_WRONLY
-	isDispatch := entry["event"] == dispatchEvent
-	if isDispatch {
-		flags = os.O_APPEND | os.O_CREATE | os.O_RDWR
+	const appendFlags = os.O_APPEND | os.O_CREATE
+	f, err := os.OpenFile(historyFile, appendFlags|os.O_RDWR, 0644)
+	readable := true
+	if policy == allowWriteOnly && errors.Is(err, fs.ErrPermission) {
+		f, err = os.OpenFile(historyFile, appendFlags|os.O_WRONLY, 0644)
+		readable = false
 	}
-	f, err := os.OpenFile(historyFile, flags, 0644)
 	if err != nil {
 		return fmt.Errorf("open history file: %w", err)
 	}
 	defer f.Close()
 
+	// Write the separator and record in one O_APPEND write so concurrent
+	// records never interleave. Racing checks of an unterminated tail can
+	// produce a blank line, which history readers skip.
 	separator := ""
-	if isDispatch {
-		// A truncated final line must not consume the next valid event.
+	if readable {
 		separator, err = historyLineSeparator(f)
 		if err != nil {
 			return fmt.Errorf("read history file boundary: %w", err)

@@ -96,11 +96,11 @@ Use `fab status <subcommand> --help` for positional forms. Transition refusals l
 | `finish <change> <stage> [driver]` | Marks the stage done and activates the next pending stage through `ship`. `finish ship` leaves `review-pr` pending for manual start. After `finish`, proceed with the stage it activated. |
 | `start <change> <stage> [driver] [from] [reason]` | Pending → active. Also accepts failed → active for review and review-pr. |
 | `advance <change> <stage> [driver]` | Active → ready. Ship and review-pr refuse this event. |
-| `reset <change> <stage> [driver] [from] [reason]` | Done, ready, or skipped → active. Resets downstream stages to pending and clears their timing while retaining non-zero iteration counts. |
+| `reset <change> <stage> [driver] [from] [reason]` | Done, ready, or skipped → active. Resets downstream stages to pending. Entries with non-zero iterations retain their iteration count, first start, and cumulative active time while clearing the latest pass's timestamps and driver. |
 | `skip <change> <stage> [driver]` | Pending or active → skipped and cascades to pending downstream stages. Intake refuses this event. |
 | `fail <change> <stage> [driver] [rework]` | Review and review-pr only, active → failed. |
 
-Every active transition is logged best-effort. Finish and fail on review or review-pr auto-log `passed` and `failed`. Skills leave transition and review logging to those commands.
+See § fab log (extended) for automatic stage-transition events. Finish and fail on review or review-pr auto-log `passed` and `failed`. Skills leave transition and review logging to those commands.
 
 `fab status refresh [<change>]` recomputes inferred `change_type` and `confidence` from intake and `plan.generated`, `task_count`, `acceptance_count`, and `acceptance_completed` from the plan. Missing artifacts are safe. Without a change argument it uses normal active-change resolution. Unresolvable changes and unreadable status files fail. `advance`, `finish`, and `preflight` also refresh artifact-derived fields.
 
@@ -206,6 +206,7 @@ fab log review <change> <result> [rework]
 fab log transition <change> <stage> <action> [from] [reason] [driver]
 fab log dispatch <change> <stage> start [--rung native] [--kind <fresh|continuation>] [--cli <cli>] [--model <model>] [--effort <effort>]
 fab log dispatch <change> <stage> end [--rung native] --state <done|failed>
+fab log task <change> <task-id> done
 ```
 
 `command` appends telemetry to `.history.jsonl` and exits `0` on valid usage even if the root, explicit change, or log is unavailable. Such failures produce one `Warning: fab log command: …` line on stderr. With no change argument, an absent or dangling active pointer is a silent no-op. Usage errors still exit `2`.
@@ -216,7 +217,11 @@ Both events carry `event: dispatch`, an RFC3339 UTC `ts`, `stage`, `action` (`st
 
 `dispatch` always exits 0 with valid Cobra usage. An unknown stage, action, or start kind, a rung other than `native`, a missing or invalid end state, an end with no matching open start, or an internal failure produces one `Warning: fab log dispatch: …` line on stderr and appends nothing. Cobra usage errors exit 2.
 
-`confidence`, `review`, and `transition` fail non-zero on errors. Status transitions and score calls log their own events. Change creation and rename log themselves. Pipeline skills call `fab log dispatch` only on the native arm per `_dispatch.md` § Worker Run History.
+`task` appends a completion event to the resolved change's `.history.jsonl` with `event: task`, an RFC 3339 UTC `ts`, the `task` ID, and `action: done`. Valid Cobra usage exits 0 with empty stdout. Task IDs must match `^T\d{3,}$` and the action must be `done`. Invalid values, resolution failures, and history read or append failures produce one `Warning: fab log task: …` line on stderr without an event. Wrong argument counts exit 2.
+
+Status transitions record their own `stage-transition` events best-effort. When a stage enters `active`, they record `enter` or `re-entry`. When a stage leaves `active`, they record `exit` with the destination `state`, `duration_s` (whole seconds clamped at zero), and the caller's `driver` when supplied. An unavailable start timestamp omits `duration_s`.
+
+`command`, `dispatch`, and `task` use best-effort logging. `confidence`, `review`, and `transition` fail non-zero on errors. Score calls, change creation, and rename log their own events. Pipeline skills call `fab log dispatch` only on the native arm per `_dispatch.md` § Worker Run History.
 
 ---
 
