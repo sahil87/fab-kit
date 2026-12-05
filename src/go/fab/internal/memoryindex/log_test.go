@@ -246,6 +246,25 @@ func TestGatherChangeRegistry_MissingFabRoot(t *testing.T) {
 	}
 }
 
+func TestGatherChangeRegistryLegacyUsesLastFolderForRepeatedID(t *testing.T) {
+	fabRoot := t.TempDir()
+	writeFile(t, fabRoot, "changes/archive/260301-efgh-earlier/.status.yaml", "summary: Earlier summary\n")
+	writeFile(t, fabRoot, "changes/archive/2026/04/260401-efgh-later/.status.yaml", "summary: Later summary\n")
+	writeFile(t, fabRoot, "changes/archive/2026/04/260401-abcd-legacy/.status.yaml", "summary: Legacy summary\n")
+	writeFile(t, fabRoot, "changes/archive.jsonl", `{"id":"abcd","name":"260301-abcd-ledger","title":"Recorded","summary":"Ledger summary","prs":[],"path":"fab/changes/260301-abcd-ledger"}`+"\n")
+
+	reg, err := gatherChangeRegistry(fabRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reg["efgh"]; got.Folder != "260401-efgh-later" || got.Summary != "Later summary" {
+		t.Errorf("later legacy folder should win: %+v", got)
+	}
+	if got := reg["abcd"]; got.Folder != "260301-abcd-ledger" || got.Summary != "Ledger summary" {
+		t.Errorf("ledger should take precedence over a legacy folder: %+v", got)
+	}
+}
+
 // --- GatherLogs integration on a real git repo -----------------------------
 
 // TestGatherLogs_RealRepo exercises the full C-lite join end-to-end: a merge

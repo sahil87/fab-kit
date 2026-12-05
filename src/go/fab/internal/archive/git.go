@@ -55,37 +55,53 @@ func (g gitWorkTree) tracked(path string) (bool, error) {
 	return len(out) > 0, err
 }
 
-func (g gitWorkTree) dirtyPaths(path string) (tracked, others []string, err error) {
-	// Ask ls-files for all untracked paths, including ignored files. A forced
-	// archive must account for local content even when git status hides it.
-	untracked, err := g.run("ls-files", "--others", "-z", "--", path)
-	if err != nil {
-		return nil, nil, err
+// archiveIndexState detects entries Git may omit from status and diff output.
+func (g gitWorkTree) archiveIndexState(path string) (tracked bool, hidden []string, err error) {
+	out, err := g.run("ls-files", "-v", "-z", "--", path)
+	for entry := range bytes.SplitSeq(out, []byte{0}) {
+		if len(entry) > 2 && (entry[0] == 'S' || (entry[0] >= 'a' && entry[0] <= 'z')) {
+			hidden = append(hidden, string(entry[2:]))
+		}
 	}
-	tracked, err = g.statusPaths(path, "no")
-	return tracked, decodeGitPaths(untracked, 0), err
+	return len(out) > 0, hidden, err
 }
 
-func (g gitWorkTree) statusPaths(path, untracked string) ([]string, error) {
-	out, err := g.run("--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files="+untracked, "--no-renames", "--ignore-submodules=none", "--", path)
-	return decodeGitPaths(out, 3), err
+func hiddenPathsMessage(paths []string) string {
+	return "clear Git's assume-unchanged or skip-worktree flags on these paths first: " + strings.Join(paths, ", ")
 }
 
-func (g gitWorkTree) ignored(path string) bool {
+type gitStatus struct {
+	index, worktree byte
+	path            string
+}
+
+func (s gitStatus) modifiedOnly() bool {
+	return (s.index == 'M' && (s.worktree == ' ' || s.worktree == 'M')) || (s.index == ' ' && s.worktree == 'M')
+}
+
+func (g gitWorkTree) statusEntries(path string) ([]gitStatus, error) {
+	out, err := g.run("--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored", "--no-renames", "--ignore-submodules=none", "--", path)
+	var entries []gitStatus
+	for field := range bytes.SplitSeq(out, []byte{0}) {
+		if len(field) > 3 {
+			entries = append(entries, gitStatus{field[0], field[1], string(field[3:])})
+		}
+	}
+	return entries, err
+}
+
+func (g gitWorkTree) ignored(path string) (bool, error) {
 	// check-ignore accepts literal paths and rejects pathspec magic.
 	cmd := exec.Command("git", "check-ignore", "-q", "--", path)
 	cmd.Dir = string(g)
-	return cmd.Run() == nil
-}
-
-func decodeGitPaths(data []byte, prefixLen int) []string {
-	var paths []string
-	for field := range bytes.SplitSeq(data, []byte{0}) {
-		if len(field) > prefixLen {
-			paths = append(paths, string(field[prefixLen:]))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+			return false, nil
 		}
+		return false, fmt.Errorf("git check-ignore %s: %w %s", path, err, strings.TrimSpace(string(out)))
 	}
-	return paths
+	return true, nil
 }
 
 func (g gitWorkTree) remove(path string, force bool) error {
@@ -102,10 +118,82 @@ func (g gitWorkTree) stage(path string) error {
 	return err
 }
 
-func (g gitWorkTree) restoreSource(path string) (string, error) {
-	// Prefer HEAD when it still contains the path. An earlier archive/restore
-	// cycle may already have a deleting commit even though this one is staged.
-	if _, err := g.run("cat-file", "-e", "HEAD:"+path+"/.status.yaml"); err == nil {
+func (g gitWorkTree) checkLedgerStageable() error {
+	unmergedErr := g.checkLedgerUnmerged()
+	ignored, ignoreErr := g.ignored(ledgerPath)
+	if ignored {
+		ignoreErr = fmt.Errorf("cannot stage archive ledger: %s is ignored by Git. Update the ignore rules and retry", ledgerPath)
+	}
+	_, hidden, indexErr := g.archiveIndexState(ledgerPath)
+	if len(hidden) > 0 {
+		indexErr = errors.New(hiddenPathsMessage(hidden))
+	}
+	return errors.Join(unmergedErr, ignoreErr, indexErr)
+}
+
+func (g gitWorkTree) checkLedgerUnmerged() error {
+	return g.checkUnmerged(ledgerPath)
+}
+
+func (g gitWorkTree) checkUnmerged(path string) error {
+	out, err := g.run("ls-files", "-u", "-z", "--", path)
+	if err != nil {
+		return err
+	}
+	if len(out) > 0 {
+		return fmt.Errorf("%w: %s has unmerged index entries. Resolve the Git conflict before retrying", ErrArchiveGuard, path)
+	}
+	return nil
+}
+
+func (g gitWorkTree) stageLedger(fabRoot string) error {
+	if err := g.checkLedgerStageable(); err != nil {
+		return err
+	}
+	if _, err := ReadLedger(fabRoot); err != nil {
+		return err
+	}
+	if err := g.stage(ledgerPath); err != nil {
+		return fmt.Errorf("stage archive ledger: %w", err)
+	}
+	return nil
+}
+
+// modeChanged reports an unstaged file-mode change between the index and the
+// worktree. git diff --raw honors core.filemode, so a disabled filemode never
+// reports one.
+func (g gitWorkTree) modeChanged(path string) (bool, error) {
+	out, err := g.run("diff", "--raw", "--", path)
+	if err != nil {
+		return false, err
+	}
+	fields := strings.Fields(string(out))
+	return len(fields) >= 2 && fields[1] != "000000" && strings.TrimPrefix(fields[0], ":") != fields[1], nil
+}
+
+func (g gitWorkTree) headContains(path string) bool {
+	_, err := g.run("cat-file", "-e", "HEAD:"+path)
+	return err == nil
+}
+
+func (g gitWorkTree) hasStatus(source, path string) bool {
+	out, err := g.run("cat-file", "-t", source+":"+path+"/.status.yaml")
+	return err == nil && string(out) == "blob\n"
+}
+
+func (g gitWorkTree) restoreSource(path, target string) (string, error) {
+	// Prefer HEAD for a staged deletion, even after an earlier archive cycle.
+	if g.headContains(path) {
+		if !g.hasStatus("HEAD", path) {
+			return "", fmt.Errorf("cannot restore %s: %s/.status.yaml is absent from HEAD", path, path)
+		}
+		tracked, err := g.tracked(path)
+		if err != nil {
+			return "", err
+		}
+		if tracked && (path != target || !g.matchesTree("HEAD", path, target)) {
+			return "", fmt.Errorf("cannot restore %s: its deletion is not staged and the path is still in HEAD", path)
+		}
 		return "HEAD", nil
 	}
 	out, err := g.run("log", "-1", "--format=%H", "--diff-filter=D", "--", path+"/.status.yaml")
@@ -113,7 +201,11 @@ func (g gitWorkTree) restoreSource(path string) (string, error) {
 		return "", err
 	}
 	if sha := strings.TrimSpace(string(out)); sha != "" {
-		return sha + "^", nil
+		source := sha + "^"
+		if !g.hasStatus(source, path) {
+			return "", fmt.Errorf("cannot restore %s: %s/.status.yaml is absent from %s", path, path, source)
+		}
+		return source, nil
 	}
 	return "", fmt.Errorf("cannot restore %s: no deleting commit found and .status.yaml is absent from HEAD", path)
 }
@@ -155,6 +247,10 @@ func (g gitWorkTree) restoreLegacy(source, oldPath, newPath string) error {
 }
 
 func (g gitWorkTree) matchesTree(source, oldPath, newPath string) bool {
+	_, hidden, err := g.archiveIndexState(newPath)
+	if err != nil || len(hidden) > 0 {
+		return false
+	}
 	expected, err := g.run("rev-parse", source+":"+oldPath)
 	if err != nil {
 		return false
@@ -166,6 +262,14 @@ func (g gitWorkTree) matchesTree(source, oldPath, newPath string) bool {
 	if _, err := g.run("diff", "--quiet", "--", newPath); err != nil {
 		return false
 	}
-	untracked, err := g.run("ls-files", "--others", "-z", "--", newPath)
-	return err == nil && len(untracked) == 0
+	entries, err := g.statusEntries(newPath)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if (entry.index == '?' || entry.index == '!') && !(entry.index == '!' && g.isFabSidecar(newPath, entry.path)) {
+			return false
+		}
+	}
+	return true
 }

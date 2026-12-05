@@ -582,6 +582,7 @@ func gatherChangeRegistry(fabRoot string) (map[string]changeMeta, error) {
 		}
 	}
 	// Preserve summaries from projects that have yet to migrate the legacy tree.
+	var legacy []string
 	_ = filepath.WalkDir(filepath.Join(changesDir, "archive"), func(p string, entry os.DirEntry, err error) error {
 		if err != nil || !entry.IsDir() {
 			return nil
@@ -591,11 +592,17 @@ func gatherChangeRegistry(fabRoot string) (map[string]changeMeta, error) {
 			return nil
 		}
 		if _, err := os.Stat(filepath.Join(p, ".status.yaml")); err == nil {
-			registerChange(reg, filepath.Dir(p), entry.Name())
+			legacy = append(legacy, p)
 			return filepath.SkipDir
 		}
 		return nil
 	})
+	// Migration appends records in folder-name order, so repeated IDs use
+	// the same last record even when their folders have different layouts.
+	sort.SliceStable(legacy, func(i, j int) bool { return filepath.Base(legacy[i]) < filepath.Base(legacy[j]) })
+	for _, path := range legacy {
+		registerChange(reg, filepath.Dir(path), filepath.Base(path))
+	}
 	return reg, nil
 }
 

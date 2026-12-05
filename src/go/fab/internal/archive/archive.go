@@ -1,6 +1,7 @@
 package archive
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -19,6 +20,11 @@ import (
 var (
 	ErrAlreadyArchived = errors.New("change already archived")
 	ErrArchiveGuard    = errors.New("archive refused")
+)
+
+const (
+	backlogGitPath      = "fab/backlog.md"
+	BacklogDoneUnstaged = "done (not staged — fab/backlog.md has other changes)"
 )
 
 type alreadyArchivedError struct{ name string }
@@ -53,34 +59,25 @@ func archiveChange(fabRoot, query, description string, markBacklog bool) (*Archi
 	if !g.inWorkTree() {
 		return nil, fmt.Errorf("%w: %s is not a Git work tree. Run archive from the change's Git work tree", ErrArchiveGuard, g)
 	}
-	// Refuse dirty folders before creating the archive lock. Recheck under
-	// the lock so concurrent archive commands see current paths and records.
-	if name, err := resolve.ToFolder(fabRoot, query); err == nil {
-		if _, err := g.checkArchivePath(changePath(name)); err != nil {
-			return nil, err
-		}
-	} else if !errors.Is(err, resolve.ErrNotFound) {
+	// Check before creating the archive lock, then repeat under the lock so
+	// concurrent archive commands see current paths and records.
+	if _, _, err := g.archiveTarget(fabRoot, query); err != nil && !errors.Is(err, resolve.ErrNotFound) {
 		return nil, err
 	}
-
 	unlock, err := g.lockArchive()
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
 
-	name, err := resolve.ToFolder(fabRoot, query)
+	name, sidecars, err := g.archiveTarget(fabRoot, query)
 	if errors.Is(err, resolve.ErrNotFound) {
-		return nil, handleArchived(g, fabRoot, query, markBacklog, err)
+		return handleArchived(g, fabRoot, query, markBacklog, err)
 	}
 	if err != nil {
 		return nil, err
 	}
 	path := changePath(name)
-	sidecars, err := g.checkArchivePath(path)
-	if err != nil {
-		return nil, err
-	}
 	if description == "" {
 		description = intake.DescriptionFor(fabRoot, name)
 	}
@@ -109,21 +106,59 @@ func archiveChange(fabRoot, query, description string, markBacklog bool) (*Archi
 	return result, finishArchive(g, fabRoot, result, markBacklog)
 }
 
-func handleArchived(g gitWorkTree, fabRoot, query string, markBacklog bool, activeErr error) error {
+func (g gitWorkTree) archiveTarget(fabRoot, query string) (string, []string, error) {
+	name, resolveErr := resolve.ToFolder(fabRoot, query)
+	var sidecars, reasons []string
+	var folderErr error
+	if resolveErr == nil {
+		sidecars, reasons, folderErr = g.archiveFolderIssues(changePath(name), true)
+	}
+	ledgerErr := g.checkLedgerStageable()
+	backlogErr := g.checkUnmerged(backlogGitPath)
+	if err := errors.Join(folderErr, ledgerErr, backlogErr); err != nil {
+		if len(reasons) > 0 {
+			err = errors.Join(fmt.Errorf("%w: %s", ErrArchiveGuard, strings.Join(reasons, ". ")), err)
+		}
+		return "", nil, err
+	}
+	if len(reasons) > 0 {
+		return "", nil, fmt.Errorf("%w: %s", ErrArchiveGuard, strings.Join(reasons, ". "))
+	}
+	return name, sidecars, resolveErr
+}
+
+func handleArchived(g gitWorkTree, fabRoot, query string, markBacklog bool, activeErr error) (*ArchiveResult, error) {
 	records, err := ReadLedger(fabRoot)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	matches := FindRecords(records, query)
 	switch len(matches) {
 	case 0:
-		return activeErr
+		return nil, activeErr
 	case 1:
 		name := matches[0].Name
-		_ = finishArchive(g, fabRoot, &ArchiveResult{Name: name, Pointer: "skipped", Ledger: "appended"}, markBacklog)
-		return &alreadyArchivedError{name}
+		if err := g.stageLedger(fabRoot); err != nil {
+			return nil, err
+		}
+		if markBacklog {
+			if err := g.checkUnmerged(backlogGitPath); err != nil {
+				return nil, err
+			}
+			id := resolve.ExtractID(name)
+			if status, err := backlog.MarkDone(backlog.Path(fabRoot), id); err == nil {
+				outcome, err := g.stageBacklogMark(fabRoot, id, status)
+				if err != nil {
+					return nil, err
+				}
+				if outcome == BacklogDoneUnstaged {
+					return &ArchiveResult{Name: name, Backlog: outcome}, &alreadyArchivedError{name}
+				}
+			}
+		}
+		return nil, &alreadyArchivedError{name}
 	default:
-		return ambiguousArchive(query, matches)
+		return nil, ambiguousArchive(query, matches)
 	}
 }
 
@@ -132,7 +167,10 @@ func finishArchive(g gitWorkTree, fabRoot string, result *ArchiveResult, markBac
 	id := resolve.ExtractID(name)
 	var markErr error
 	if markBacklog {
-		result.Backlog, markErr = backlog.MarkDone(backlog.Path(fabRoot), id)
+		markErr = g.checkUnmerged(backlogGitPath)
+		if markErr == nil {
+			result.Backlog, markErr = backlog.MarkDone(backlog.Path(fabRoot), id)
+		}
 		if markErr != nil {
 			result.Backlog = "failed"
 			markErr = fmt.Errorf("mark backlog item %q done: %w", id, markErr)
@@ -150,24 +188,59 @@ func finishArchive(g gitWorkTree, fabRoot string, result *ArchiveResult, markBac
 	if len(id) == 4 {
 		_ = os.RemoveAll(dispatch.DirFor(string(g), id))
 	}
-	ledgerErr := g.stage(ledgerPath)
+	ledgerErr := g.stageLedger(fabRoot)
 	if ledgerErr != nil {
 		result.Ledger = "failed"
 	}
 
 	var backlogErr error
 	if markBacklog && markErr == nil {
-		const backlogPath = "fab/backlog.md"
-		var tracked bool
-		tracked, backlogErr = g.tracked(backlogPath)
-		if backlogErr == nil && tracked {
-			backlogErr = g.stage(backlogPath)
-		}
+		result.Backlog, backlogErr = g.stageBacklogMark(fabRoot, id, result.Backlog)
 		if backlogErr != nil {
 			result.Backlog = "failed"
 		}
 	}
 	return errors.Join(markErr, pointerErr, ledgerErr, backlogErr)
+}
+
+func (g gitWorkTree) stageBacklogMark(fabRoot, id, status string) (string, error) {
+	if status == "not_found" {
+		return status, nil
+	}
+	if err := g.checkUnmerged(backlogGitPath); err != nil {
+		return status, err
+	}
+	tracked, hidden, err := g.archiveIndexState(backlogGitPath)
+	if err != nil || !tracked {
+		return status, err
+	}
+	staged, err := g.run("show", ":"+backlogGitPath)
+	if err != nil {
+		return status, err
+	}
+	expected, _ := backlog.MarkDoneContent(staged, id)
+	actual, err := os.ReadFile(backlog.Path(fabRoot))
+	if os.IsNotExist(err) {
+		return BacklogDoneUnstaged, nil
+	}
+	if err != nil {
+		return status, err
+	}
+	if !bytes.Equal(actual, expected) {
+		return BacklogDoneUnstaged, nil
+	}
+	if changed, err := g.modeChanged(backlogGitPath); err != nil {
+		return status, err
+	} else if changed {
+		return BacklogDoneUnstaged, nil
+	}
+	if len(hidden) > 0 {
+		return status, fmt.Errorf("stage backlog update: %s", hiddenPathsMessage(hidden))
+	}
+	if err := g.stage(backlogGitPath); err != nil {
+		return status, fmt.Errorf("stage backlog update: %w", err)
+	}
+	return status, nil
 }
 
 func changePath(name string) string { return "fab/changes/" + name }
@@ -191,31 +264,52 @@ func makeRecord(g gitWorkTree, path, title string) (Record, error) {
 	return record, nil
 }
 
-func (g gitWorkTree) checkArchivePath(path string) ([]string, error) {
-	tracked, err := g.tracked(path)
-	if err != nil {
-		return nil, err
+func (g gitWorkTree) archiveFolderIssues(path string, allowStatusChanges bool) (sidecars, reasons []string, err error) {
+	tracked, hidden, indexErr := g.archiveIndexState(path)
+	status, statusErr := g.statusEntries(path)
+	committedStatus := g.hasStatus("HEAD", path)
+	if err := errors.Join(indexErr, statusErr); err != nil {
+		return nil, nil, err
 	}
-	if !tracked {
-		return nil, fmt.Errorf("%w: %s has no tracked files. Commit the change folder or discard it first", ErrArchiveGuard, path)
-	}
-	changed, untracked, err := g.dirtyPaths(path)
-	if err != nil {
-		return nil, err
-	}
-	changed = slices.DeleteFunc(changed, func(file string) bool { return file == path+"/.status.yaml" })
-	var sidecars []string
-	for _, file := range untracked {
-		if g.isFabSidecar(path, file) {
-			sidecars = append(sidecars, file)
-		} else {
-			changed = append(changed, file)
+
+	var changed, untracked, ignored []string
+	for _, entry := range status {
+		switch entry.index {
+		case '!':
+			if g.isFabSidecar(path, entry.path) {
+				sidecars = append(sidecars, entry.path)
+			} else {
+				ignored = append(ignored, entry.path)
+			}
+		case '?':
+			untracked = append(untracked, entry.path)
+		default:
+			if allowStatusChanges && committedStatus && entry.path == path+"/.status.yaml" && entry.modifiedOnly() {
+				continue
+			}
+			changed = append(changed, entry.path)
 		}
 	}
+
 	if len(changed) > 0 {
-		return nil, fmt.Errorf("%w: commit or discard these paths first: %s", ErrArchiveGuard, strings.Join(changed, ", "))
+		reasons = append(reasons, "modified, staged, or deleted paths (commit or discard first): "+strings.Join(changed, ", "))
 	}
-	return sidecars, nil
+	if len(untracked) > 0 {
+		reasons = append(reasons, "untracked paths (commit or discard first): "+strings.Join(untracked, ", "))
+	}
+	if len(ignored) > 0 {
+		reasons = append(reasons, "move these ignored files out of the change folder first: "+strings.Join(ignored, ", "))
+	}
+	if len(hidden) > 0 {
+		reasons = append(reasons, hiddenPathsMessage(hidden))
+	}
+	if !tracked {
+		reasons = append(reasons, path+" has no tracked files. Commit the change folder or discard it first")
+	}
+	if !committedStatus {
+		reasons = append(reasons, path+"/.status.yaml is not tracked in HEAD. Commit it first")
+	}
+	return sidecars, reasons, nil
 }
 
 // isFabSidecar recognizes only empty, ignored lock files generated by Fab.
@@ -227,7 +321,8 @@ func (g gitWorkTree) isFabSidecar(dir, file string) bool {
 	if err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
 		return false
 	}
-	return g.ignored(file)
+	ignored, _ := g.ignored(file)
+	return ignored
 }
 
 func (g gitWorkTree) pruneChangeDir(path string, sidecars []string) {

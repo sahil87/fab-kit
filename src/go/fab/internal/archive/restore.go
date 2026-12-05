@@ -33,6 +33,9 @@ func Restore(fabRoot, query string, doSwitch bool) (*RestoreResult, error) {
 		return nil, err
 	}
 	defer unlock()
+	if err := g.checkLedgerUnmerged(); err != nil {
+		return nil, err
+	}
 
 	records, err := ReadLedger(fabRoot)
 	if err != nil {
@@ -68,11 +71,11 @@ func restoreRecord(g gitWorkTree, fabRoot string, record Record, doSwitch bool) 
 	if !fs.ValidPath(record.Path) || record.Path == "." || strings.Contains(record.Path, "\\") {
 		return nil, fmt.Errorf("invalid archive path for %q: %q", record.Name, record.Path)
 	}
-	source, err := g.restoreSource(record.Path)
+	target := changePath(record.Name)
+	source, err := g.restoreSource(record.Path, target)
 	if err != nil {
 		return nil, err
 	}
-	target := changePath(record.Name)
 	if err := g.recoverFolder(source, record.Path, target); err != nil {
 		return nil, fmt.Errorf("restore %s: %w", record.Name, err)
 	}
@@ -117,7 +120,7 @@ func stageLedgerRemoval(g gitWorkTree, fabRoot, name string) error {
 	if _, err := RemoveRecord(fabRoot, name); err != nil {
 		return err
 	}
-	if err := g.stage(ledgerPath); err != nil {
+	if err := g.stageLedger(fabRoot); err != nil {
 		return errors.Join(err, writeLedger(fabRoot, previous))
 	}
 	return nil

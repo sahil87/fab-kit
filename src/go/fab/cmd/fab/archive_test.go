@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -81,5 +82,36 @@ func TestChangeArchiveMigrateLegacy(t *testing.T) {
 	}
 	if out, stderr, code := runFabCLI(t, "change", "archive", "--migrate-legacy"); code != 0 || !strings.Contains(out, "Skipping legacy archive migration") {
 		t.Fatalf("migrate retry: exit %d, stdout %q, stderr %q", code, out, stderr)
+	}
+}
+
+func TestChangeArchiveReportsUnstagedBacklogMark(t *testing.T) {
+	root := t.TempDir()
+	makeArchivable(t, root, "261204-ab12-first-change")
+	backlog := filepath.Join(root, "fab", "backlog.md")
+	const pending = "- [ ] [ab12] Pending mark\n"
+	const otherEdit = "Unrelated edit\n"
+	mustWrite(t, backlog, pending)
+	commitArchiveFixture(t, root)
+	chdirTestEnv(t, root, nil)
+	mustWrite(t, backlog, pending+otherEdit)
+
+	const note = "done (not staged — fab/backlog.md has other changes)"
+	for _, tc := range []struct{ flag, prefix string }{{"--report", "Archive:"}, {"", "already archived:"}} {
+		args := []string{"change", "archive", "ab12"}
+		if tc.flag != "" {
+			args = append(args, tc.flag)
+		}
+		if out, stderr, code := runFabCLI(t, args...); code != 0 || !strings.HasPrefix(out, tc.prefix) || !strings.Contains(out, note) {
+			t.Fatalf("archive with unrelated backlog edits: exit %d, stdout %q, stderr %q", code, out, stderr)
+		}
+	}
+	if got, err := os.ReadFile(backlog); err != nil || string(got) != strings.Replace(pending, "[ ]", "[x]", 1)+otherEdit {
+		t.Errorf("backlog contents: %q, %v", got, err)
+	}
+	cmd := exec.Command("git", "show", ":fab/backlog.md")
+	cmd.Dir = root
+	if got, err := cmd.CombinedOutput(); err != nil || string(got) != pending {
+		t.Errorf("backlog index changed: %q, %v", got, err)
 	}
 }

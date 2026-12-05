@@ -31,7 +31,8 @@ func changeArchiveCmd() *cobra.Command {
 		Use:   "archive <change> | archive --migrate-legacy",
 		Short: "Stage a change folder deletion and record it in the archive ledger",
 		Long: "Stage a change folder deletion and record it in the archive ledger. " +
-			"Archive refuses folders with untracked files or local changes outside .status.yaml. " +
+			"Archive requires a valid, stageable ledger and a .status.yaml in HEAD. It reports all offending paths together, " +
+			"including unmerged ledger or backlog entries and local change files that cannot be archived safely. " +
 			"Use --migrate-legacy without a change to convert the legacy archive tree.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if migrateLegacy {
@@ -54,6 +55,9 @@ func changeArchiveCmd() *cobra.Command {
 			if err != nil {
 				if errors.Is(err, archivePkg.ErrAlreadyArchived) {
 					fmt.Fprintln(cmd.OutOrStdout(), err)
+					if result != nil && result.Backlog == archivePkg.BacklogDoneUnstaged {
+						fmt.Fprintln(cmd.OutOrStdout(), "backlog:", result.Backlog)
+					}
 					return nil
 				}
 				if result != nil {

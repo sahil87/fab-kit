@@ -201,6 +201,13 @@ func TestBatchArchiveCmd_Structure(t *testing.T) {
 	}
 }
 
+func TestBatchArchiveHelpDescribesStagedDeletions(t *testing.T) {
+	out, stderr, code := runFabCLI(t, "batch", "archive", "--help")
+	if code != 0 || !strings.Contains(out, "Stage folder deletions and archive ledger entries") {
+		t.Fatalf("batch archive help: exit %d, stdout %q, stderr %q", code, out, stderr)
+	}
+}
+
 // forceTTY overrides the package-level isStdinTTY seam for the duration of a
 // test so the prompt / non-TTY-guard branches are exercised deterministically.
 func forceTTY(t *testing.T, tty bool) {

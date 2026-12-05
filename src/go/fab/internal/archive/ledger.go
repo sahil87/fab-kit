@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/atomicfile"
@@ -35,16 +36,23 @@ func ledgerFile(fabRoot string) string {
 // ReadLedger returns records in file order. A missing ledger is empty.
 func ReadLedger(fabRoot string) ([]Record, error) {
 	_, lines, err := readLedger(fabRoot)
-	if err != nil {
-		return nil, err
-	}
+	return recordsOf(lines), err
+}
+
+// parseLedger validates ledger bytes from any source (e.g. the staged blob).
+func parseLedger(data []byte, source string) ([]Record, error) {
+	lines, err := parseLedgerLines(data, source)
+	return recordsOf(lines), err
+}
+
+func recordsOf(lines []ledgerLine) []Record {
 	var records []Record
 	for _, line := range lines {
 		if line.record.Name != "" {
 			records = append(records, line.record)
 		}
 	}
-	return records, nil
+	return records
 }
 
 func readLedger(fabRoot string) ([]byte, []ledgerLine, error) {
@@ -56,20 +64,25 @@ func readLedger(fabRoot string) ([]byte, []ledgerLine, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("read archive ledger: %w", err)
 	}
+	lines, err := parseLedgerLines(data, file)
+	return data, lines, err
+}
+
+func parseLedgerLines(data []byte, file string) ([]ledgerLine, error) {
 	var lines []ledgerLine
 	for i, raw := range bytes.SplitAfter(data, []byte("\n")) {
 		line := ledgerLine{raw: raw}
 		if len(bytes.TrimSpace(raw)) != 0 {
 			if err := json.Unmarshal(raw, &line.record); err != nil {
-				return nil, nil, fmt.Errorf("%s line %d: %w", file, i+1, err)
+				return nil, fmt.Errorf("%s line %d: %w", file, i+1, err)
 			}
 			if !validRecordName(line.record.Name) {
-				return nil, nil, fmt.Errorf("%s line %d: invalid record name %q", file, i+1, line.record.Name)
+				return nil, fmt.Errorf("%s line %d: invalid record name %q", file, i+1, line.record.Name)
 			}
 		}
 		lines = append(lines, line)
 	}
-	return data, lines, nil
+	return lines, nil
 }
 
 // FindRecords gives exact IDs and full names precedence over partial names.
@@ -107,6 +120,20 @@ func appendRecords(fabRoot string, records []Record) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	data, count, err := appendedLedger(data, lines, records)
+	if err != nil || count == 0 {
+		return 0, err
+	}
+	if err := writeLedger(fabRoot, data); err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
+// appendedLedger returns data with each new record appended once, without
+// re-encoding existing lines.
+func appendedLedger(data []byte, lines []ledgerLine, records []Record) ([]byte, int, error) {
+	data = slices.Clone(data)
 	names := make(map[string]bool, len(lines))
 	for _, line := range lines {
 		names[line.record.Name] = true
@@ -115,7 +142,7 @@ func appendRecords(fabRoot string, records []Record) (int, error) {
 	count := 0
 	for _, record := range records {
 		if !validRecordName(record.Name) {
-			return 0, fmt.Errorf("invalid archive record name %q", record.Name)
+			return nil, 0, fmt.Errorf("invalid archive record name %q", record.Name)
 		}
 		if names[record.Name] {
 			continue
@@ -125,7 +152,7 @@ func appendRecords(fabRoot string, records []Record) (int, error) {
 		}
 		encoded, err := json.Marshal(record)
 		if err != nil {
-			return 0, err
+			return nil, 0, err
 		}
 		if len(data) != 0 && data[len(data)-1] != '\n' {
 			data = append(data, '\n')
@@ -134,13 +161,7 @@ func appendRecords(fabRoot string, records []Record) (int, error) {
 		names[record.Name] = true
 		count++
 	}
-	if count == 0 {
-		return 0, nil
-	}
-	if err := writeLedger(fabRoot, data); err != nil {
-		return 0, err
-	}
-	return count, nil
+	return data, count, nil
 }
 
 // RemoveRecord removes the named record without re-encoding any other line.

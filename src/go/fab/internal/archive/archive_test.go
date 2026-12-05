@@ -114,6 +114,8 @@ func TestArchiveStagesDeletionAndLedger(t *testing.T) {
 	if err := os.Symlink(path+"/.status.yaml", pointer); err != nil {
 		t.Fatal(err)
 	}
+	writeTestFile(t, filepath.Join(dir, ".status.yaml"), strings.Replace(testStatus, "Original summary", "Staged summary", 1))
+	runTestGit(t, g, "add", path+"/.status.yaml")
 	writeTestFile(t, filepath.Join(dir, ".status.yaml"), strings.Replace(testStatus, "Original summary", "New summary", 1))
 	writeTestFile(t, filepath.Join(dir, ".status.yaml.lock"), "")
 	writeTestFile(t, filepath.Join(dir, ".fab-dispatch-history.lock"), "")
@@ -283,22 +285,22 @@ func TestMigrateLegacyStagesCleanFoldersAndSkipsLocalChanges(t *testing.T) {
 	addTestChange(t, g, untracked, "")
 	writeTestFile(t, filepath.Join(string(g), dirty, "plan.md"), "local edits\n")
 	result, err := MigrateLegacy(fabRoot)
-	if err != nil || result.Appended != 5 || result.Deleted != 3 || len(result.Skipped) != 2 {
+	if err != nil || result.Appended != 3 || result.Deleted != 3 || len(result.Skipped) != 2 {
 		t.Fatalf("migration: %+v, %v", result, err)
 	}
-	for _, path := range []string{flat, nested, third, legacyDir + "/index.md", legacyDir + "/.gitkeep"} {
+	for _, path := range []string{flat, nested, third} {
 		requireMissing(t, filepath.Join(string(g), path))
 	}
-	for _, path := range []string{untracked, dirty} {
+	for _, path := range []string{untracked, dirty, legacyDir + "/index.md", legacyDir + "/.gitkeep"} {
 		if _, err := os.Stat(filepath.Join(string(g), path)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	records, err := ReadLedger(fabRoot)
-	if err != nil || len(records) != 5 {
+	if err != nil || len(records) != 3 {
 		t.Fatalf("read ledger: %v, %v", records, err)
 	}
-	for i, expected := range []struct{ path, title string }{{nested, "Index title — with dash"}, {third, "third change"}, {flat, "Flat title"}, {untracked, "untracked change"}, {dirty, "dirty change"}} {
+	for i, expected := range []struct{ path, title string }{{nested, "Index title — with dash"}, {third, "third change"}, {flat, "Flat title"}} {
 		if r := records[i]; r.Path != expected.path || r.Title != expected.title || r.Summary != "Original summary" {
 			t.Errorf("record %d: %+v, want %+v", i, r, expected)
 		}
@@ -314,4 +316,14 @@ func TestMigrateLegacyStagesCleanFoldersAndSkipsLocalChanges(t *testing.T) {
 	if got := runTestGit(t, g, "rev-parse", "HEAD"); got != head {
 		t.Fatalf("migration committed: %s", got)
 	}
+
+	// Once the skipped changes are committed, the next run records and
+	// deletes them and the legacy markers can be removed.
+	runTestGit(t, g, "add", "--", untracked, dirty)
+	runTestGit(t, g, "commit", "-qm", "record remaining legacy changes")
+	result, err = MigrateLegacy(fabRoot)
+	if err != nil || result.Appended != 2 || result.Deleted != 2 || len(result.Skipped) != 0 {
+		t.Fatalf("migration after resolving skips: %+v, %v", result, err)
+	}
+	requireMissing(t, filepath.Join(string(g), legacyDir))
 }
