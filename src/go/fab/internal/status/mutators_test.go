@@ -491,6 +491,51 @@ func useTestClock(t *testing.T) *time.Time {
 	return &now
 }
 
+func TestStageHistory_UsesActivationTimestamp(t *testing.T) {
+	st, path, fabRoot, changeDir := loadFixtureInFabRoot(t)
+	now := useTestClock(t)
+	if err := Finish(st, path, fabRoot, "intake", "initial"); err != nil {
+		t.Fatal(err)
+	}
+	firstStart := st.StageMetrics["apply"].StartedAt
+	*now = now.Add(time.Minute)
+	if err := Advance(st, path, fabRoot, "apply", "initial"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Reset(st, path, fabRoot, "apply", "rework", "", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(changeDir, ".history.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type activation struct {
+		Action string `json:"action"`
+		At     string `json:"ts"`
+	}
+	var got []activation
+	for _, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+		var event struct {
+			activation
+			Stage string `json:"stage"`
+		}
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Stage == "apply" && (event.Action == "enter" || event.Action == "re-entry") {
+			got = append(got, event.activation)
+		}
+	}
+	want := []activation{
+		{Action: "enter", At: firstStart},
+		{Action: "re-entry", At: st.StageMetrics["apply"].StartedAt},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("apply activation events = %+v, want %+v", got, want)
+	}
+}
+
 func TestStageMetrics_ActiveTimeAcrossRework(t *testing.T) {
 	st, path, fabRoot, changeDir := loadFixtureInFabRoot(t)
 	now := useTestClock(t)

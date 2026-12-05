@@ -75,6 +75,28 @@ The `fab log` family SHALL gain `fab log task <change> <task-id> <action>` (`cob
 - **WHEN** it looks up how to record a task completion
 - **THEN** it finds `fab log task <change> <task-id> done` and its exit-0/warn contract
 
+### Pipeline: History Record Boundaries
+
+#### R7: Appended history events never merge into a prior record
+Every event `internal/log` appends to `.history.jsonl` SHALL begin on its own line: when the existing file is non-empty and its last byte is not `\n`, the writer SHALL prepend `\n`. Writers are split by whether they may append without verifying the tail:
+- **Boundary-required writers** — `dispatch` start/end, `task`, and stage-transition `exit` events — SHALL open the history read-write; when the file exists but cannot be read (read permission denied), they SHALL return an error and write nothing (callers keep their best-effort posture: `fab log task` warns and exits 0, status transitions ignore it).
+- **Legacy writers** — `command`, `confidence`, `review`, and stage-transition `enter`/`re-entry` (including the `fab log transition` CLI) — SHALL keep their pre-change ability to append to a write-only history: when read access is denied they append write-only without the boundary check, exactly as before this change; when readable they apply the boundary check.
+No extra lock is taken for the boundary check; each record (separator + JSON + `\n`) is one `O_APPEND` write, and a race of two writers on an unterminated tail yields at most one blank line, which readers skip.
+<!-- clarified: rework cycle 3 (revise requirements) — writer split resolves the conflict between R6 CLI compatibility and record-boundary safety -->
+
+- **GIVEN** a write-only (mode 0200) history whose last record lacks a trailing newline
+- **WHEN** `fab log task <change> T003 done` runs, or a status transition emits an `exit` event
+- **THEN** nothing is appended (the task CLI prints one `Warning: fab log task: …` line and exits 0; the transition succeeds)
+- **AND** the existing record is byte-identical afterwards
+
+- **GIVEN** a write-only history (empty, or ending in a newline-terminated record)
+- **WHEN** `fab log transition <change> apply enter` runs
+- **THEN** exactly one event is appended, as before this change
+
+- **GIVEN** a readable history whose last record lacks a trailing newline
+- **WHEN** any writer appends an event
+- **THEN** the old and new records are on separate lines and both decode
+
 ### Non-Goals
 
 - Halt events, pane worker-state sampling (`@rk_pane_agent_state`), and the rework-ordering fix — deferred tier 3
@@ -111,10 +133,10 @@ The `fab log` family SHALL gain `fab log task <change> <task-id> <action>` (`cob
 
 ### Phase 2: Core Implementation
 
-- [x] T002 [P] Add an exit-event writer in `src/go/fab/internal/log/log.go` (e.g. `TransitionExit(fabRoot, changeArg, stage, state, driver string, durationS *int)` reusing `appendJSON`; `duration_s` omitted when nil), leaving `Transition`'s entry shape untouched; cover it in `src/go/fab/internal/log/log_test.go` <!-- R1 -->
-- [x] T003 In `src/go/fab/internal/status/status.go`, add a package-level injectable clock (e.g. `var nowFunc = time.Now`), pass each stage's prior state into `applyMetricsSideEffect`, and on activation set `first_started_at` when empty; when the prior state was `active`, compute duration from `started_at`, add it to `active_s`, and emit the exit event via T002 (best-effort). Wire `Advance` and `Fail` (neither calls the side-effect today) and the `Reset`/`Skip` cascades; keep `iterations`, `completed_at` (done-only) and the cascade's clear/preserve/delete rules otherwise unchanged <!-- R1 R2 -->
+- [x] T002 [P] Add an exit-event writer in `src/go/fab/internal/log/log.go` (e.g. `TransitionExit(fabRoot, changeArg, stage, state, driver string, durationS *int)` reusing `appendJSON`; `duration_s` omitted when nil), leaving `Transition`'s entry shape untouched; cover it in `src/go/fab/internal/log/log_test.go` <!-- R1 --> <!-- rework: appendJSON only guards the record boundary for dispatch events — exit events written after a history line lacking a trailing newline merge into one invalid JSONL line; apply the separator to every appended event and test old+new events decode independently --> <!-- rework: cycle 2 — O_RDWR open broke append on a write-only history file (R6 CLI compatibility) and the added history-file lock doubles lock waits inside the dispatch-history lock; fall back to write-only append without the boundary check when read access is denied, and drop the new lock (a concurrent double separator only yields a blank line that readers skip) -->
+- [x] T003 In `src/go/fab/internal/status/status.go`, add a package-level injectable clock (e.g. `var nowFunc = time.Now`), pass each stage's prior state into `applyMetricsSideEffect`, and on activation set `first_started_at` when empty; when the prior state was `active`, compute duration from `started_at`, add it to `active_s`, and emit the exit event via T002 (best-effort). Wire `Advance` and `Fail` (neither calls the side-effect today) and the `Reset`/`Skip` cascades; keep `iterations`, `completed_at` (done-only) and the cascade's clear/preserve/delete rules otherwise unchanged <!-- R1 R2 --> <!-- rework: enter/re-entry history ts is sampled after the status save while started_at is captured before it; pass the captured activation time into the enter/re-entry event as the exit writer already does -->
 - [x] T004 Add tests in `src/go/fab/internal/status/mutators_test.go` (and `status_test.go` where cascade tests live): exit on active→ready/done/failed/pending/skipped; no exit on ready→done or failed→pending; `active_s` across a rework choreography with controlled clock (R2 scenario numbers); idle `failed` time excluded; `first_started_at` set once and preserved through cascades; legacy empty `started_at` → exit without `duration_s`, `active_s` unchanged; update `TestHistoryShape_IdenticalRegardlessOfDriver` so exit events are part of the driver-blind shape <!-- R1 R2 -->
-- [x] T005 [P] Add `log.Task(fabRoot, changeArg, taskID, action string) error` in `src/go/fab/internal/log/log.go` validating `^T\d{3,}$` and `action == "done"` before appending; tests in `src/go/fab/internal/log/log_test.go` <!-- R4 -->
+- [x] T005 [P] Add `log.Task(fabRoot, changeArg, taskID, action string) error` in `src/go/fab/internal/log/log.go` validating `^T\d{3,}$` and `action == "done"` before appending; tests in `src/go/fab/internal/log/log_test.go` <!-- R4 --> <!-- rework: same record-boundary corruption for task events (fixed by the shared appendJSON change in T002); add a log.Task test with a newline-less history -->
 - [x] T006 Add the `task` subcommand to `logCmd()` in `src/go/fab/cmd/fab/log.go` (`cobra.ExactArgs(3)`, always-exit-0 wrapper printing `Warning: fab log task: %v`, extracted `runLogTask`), with tests in `src/go/fab/cmd/fab/log_test.go` for success, invalid id, invalid action, unresolvable change, and arg-count usage error <!-- R4 -->
 
 ### Phase 3: Integration & Edge Cases
@@ -122,6 +144,7 @@ The `fab log` family SHALL gain `fab log task <change> <task-id> <action>` (`cob
 - [x] T007 Update `src/kit/skills/fab-continue.md` § Task Execution step 3 to run `fab log task <id> <task-id> done` right after marking a task `[x]`; grep `src/kit/skills/` (`fab-ff.md`, `fab-fff.md`, `_pipeline.md`, `_dispatch.md`, `_generation.md`) for restated "mark … `[x]`" apply instructions and convert any restatement into a pointer instead of adding a copy <!-- R5 -->
 - [x] T008 Update `src/kit/skills/_cli-fab.md` § fab log (extended): add the `fab log task <change> <task-id> done` signature and best-effort paragraph, add `task` to the best-effort set in the closing paragraph, and note that status transitions also log `exit` stage-transition events with `state` and `duration_s` <!-- R6 -->
 - [x] T009 Run `go test ./internal/status/... ./internal/statusfile/... ./internal/log/... ./cmd/fab/...` from `src/go/fab`, then the full `go test ./...` since `applyMetricsSideEffect` is shared by every transition; fix failures per Constitution VII <!-- R1 R2 R3 R4 -->
+- [x] T010 In `src/go/fab/internal/log/log.go`, give `appendJSON` an explicit boundary policy per writer (e.g. a `requireBoundary bool` parameter or two named helpers): `dispatch`, `Task`, and `TransitionExit` require a verified tail and return an error on read-permission denial without writing; `Command`, `ConfidenceLog`, `Review`, and `Transition` keep the write-only fallback. Add tests in `src/go/fab/internal/log/log_test.go` (and `cmd/fab/log_test.go` for the CLIs) covering mode-0200 history × {empty, newline-terminated, unterminated} for both writer classes, skipping permission tests when running as root; keep the readable unterminated-tail and concurrency tests <!-- R7 --> <!-- rework: cycle 3 — write-only fallback dropped the boundary for new task/exit events, merging them into an unterminated prior record -->
 
 ## Execution Order
 
@@ -130,54 +153,72 @@ The `fab log` family SHALL gain `fab log task <change> <task-id> <action>` (`cob
 - T003 blocks T004
 - T005 blocks T006
 - T009 runs last
+- T010 (added in rework cycle 3) runs after T009; rerun T009's test commands once T010 is done
 
 ## Acceptance
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Closing an active interval appends exactly one `stage-transition` `action: "exit"` event carrying `state`, `duration_s` and (when non-empty) `driver`; enter/re-entry shapes are unchanged
-- [ ] A-002 R2: `StageMetric` carries `first_started_at` (set once on first activation) and `active_s` (sum of closed-interval durations)
-- [ ] A-003 R3: The stage-metrics encoder emits the new fields last in the specified order and omits them when empty/zero
-- [ ] A-004 R4: `fab log task <change> T003 done` appends `{"event":"task","task":"T003","action":"done","ts":…}` and exits 0 with empty stdout
-- [ ] A-005 R5: `fab-continue.md` Task Execution step 3 instructs running `fab log task <id> <task-id> done` after each tick, and no sibling skill restates it
-- [ ] A-006 R6: `_cli-fab.md` § fab log (extended) documents `fab log task` and the exit event
+- [x] A-001 R1: Closing an active interval appends exactly one `stage-transition` `action: "exit"` event carrying `state`, `duration_s` and (when non-empty) `driver`; enter/re-entry shapes are unchanged
+  - The exit writer produced a separate event on a readable unterminated history. With mode 0200 it returned a permission error before writing. An intake advance still reached ready and preserved the prior bytes.
+- [x] A-002 R2: `StageMetric` carries `first_started_at` (set once on first activation) and `active_s` (sum of closed-interval durations)
+- [x] A-003 R3: The stage-metrics encoder emits the new fields last in the specified order and omits them when empty/zero
+- [x] A-004 R4: `fab log task <change> T003 done` appends `{"event":"task","task":"T003","action":"done","ts":…}` and exits 0 with empty stdout
+  - The built CLI appended T003 on readable history. With mode 0200 it exited 0 with empty stdout, gave one warning, and preserved the prior dispatch start.
+- [x] A-005 R5: `fab-continue.md` Task Execution step 3 instructs running `fab log task <id> <task-id> done` after each tick, and no sibling skill restates it
+- [x] A-006 R6: `_cli-fab.md` § fab log (extended) documents `fab log task` and the exit event
 
 ### Behavioral Correctness
 
-- [ ] A-007 R2: `failed` closes the interval but does not stamp `completed_at`; `started_at`/`completed_at`/`driver` keep latest-pass semantics
-- [ ] A-008 R2: Reset/skip cascades preserve `first_started_at` and `active_s` together with `iterations`; zero-iteration entries are still deleted
+- [x] A-007 R2: `failed` closes the interval but does not stamp `completed_at`; `started_at`/`completed_at`/`driver` keep latest-pass semantics
+- [x] A-008 R2: Reset/skip cascades preserve `first_started_at` and `active_s` together with `iterations`; zero-iteration entries are still deleted
 
 ### Scenario Coverage
 
-- [ ] A-009 R2: A test drives the R2 rework scenario with a controlled clock and asserts `apply.active_s == 130`, `review.active_s == 90`, `review.iterations == 2`
-- [ ] A-010 R2: A test shows time spent in `failed` before `start review` is excluded from `active_s`
-- [ ] A-011 R1: A test shows `advance intake` emits an exit with `state: ready` and the subsequent `finish intake` emits no second exit
-- [ ] A-012 R1: `TestHistoryShape_IdenticalRegardlessOfDriver` includes exit events and still passes driver-blind
-- [ ] A-013 R3: A test shows a legacy stage_metrics block round-trips byte-identically and the new fields round-trip
+- [x] A-009 R2: A test drives the R2 rework scenario with a controlled clock and asserts `apply.active_s == 130`, `review.active_s == 90`, `review.iterations == 2`
+- [x] A-010 R2: A test shows time spent in `failed` before `start review` is excluded from `active_s`
+- [x] A-011 R1: A test shows `advance intake` emits an exit with `state: ready` and the subsequent `finish intake` emits no second exit
+- [x] A-012 R1: `TestHistoryShape_IdenticalRegardlessOfDriver` includes exit events and still passes driver-blind
+- [x] A-013 R3: A test shows a legacy stage_metrics block round-trips byte-identically and the new fields round-trip
 
 ### Edge Cases & Error Handling
 
-- [ ] A-014 R1: A stage with empty/unparseable `started_at` still gets an exit event without `duration_s`, and `active_s` is unchanged
-- [ ] A-015 R1: A history write failure during a transition does not fail the transition
-- [ ] A-016 R4: Invalid task-id, non-`done` action, or unresolvable change each print one `Warning: fab log task: …` line, append nothing, and exit 0; a wrong arg count exits 2
+- [x] A-014 R1: A stage with empty/unparseable `started_at` still gets an exit event without `duration_s`, and `active_s` is unchanged
+- [x] A-015 R1: A history write failure during a transition does not fail the transition
+- [x] A-016 R4: Invalid task-id, non-`done` action, or unresolvable change each print one `Warning: fab log task: …` line, append nothing, and exit 0; a wrong arg count exits 2
+- [x] A-026 R7: On a write-only history with an unterminated last record, `task`, `exit` and `dispatch` writers append nothing and the existing record is unchanged
+  - The mode-0200 writer tests returned a permission error and preserved the original bytes for task, stage exit, and all three dispatch write paths.
+- [x] A-027 R7: On a write-only history (empty or newline-terminated), `command`, `confidence`, `review` and `enter`/`re-entry` (incl. `fab log transition`) append exactly one event, as before the change
+  - The non-root writer matrix covered command, confidence, review, and re-entry. The CLI matrix covered enter. Each appended one event to empty and newline-terminated write-only histories.
+- [x] A-028 R7: On a readable history with an unterminated last record, every writer starts a new line and both records decode
+  - All nine readable unterminated-history writer cases preserved the first record and produced a separately decodable second record.
 
 ### Code Quality
 
-- [ ] A-017 Pattern consistency: New Go code follows the surrounding `internal/log`, `internal/status`, `internal/statusfile` and `cmd/fab/log.go` patterns (appendJSON, best-effort wrapper with extracted run function, flow-map encoding)
-- [ ] A-018 No unnecessary duplication: Duration computation and interval closing live in one helper; the exit writer reuses `appendJSON`
-- [ ] A-019 Readability over cleverness: `applyMetricsSideEffect` stays focused (helpers extracted rather than a >50-line god function)
-- [ ] A-020 No magic strings: the `exit` action, `task` event name and task-id pattern are named constants
-- [ ] A-021 Canonical source only: skill edits are under `src/kit/skills/`, none under `.agents/skills/` or `.claude/skills/`
-- [ ] A-022 CLI ⇒ docs + tests: the new `fab log task` subcommand ships with `_cli-fab.md` updates and tests
-- [ ] A-023 Go changes ship tests: every changed Go package has accompanying test updates
-- [ ] A-024 No migration needed: no restructuring of existing `.status.yaml`/history data; legacy files remain valid
-- [ ] A-025 Deployed content cites no fab-kit-only paths: edited `src/kit/**` files reference no `docs/specs/*`, `docs/memory/*`, `docs/site/*`, or `src/go/*`
+- [x] A-017 Pattern consistency: New Go code follows the surrounding `internal/log`, `internal/status`, `internal/statusfile` and `cmd/fab/log.go` patterns (appendJSON, best-effort wrapper with extracted run function, flow-map encoding)
+- [x] A-018 No unnecessary duplication: Duration computation and interval closing live in one helper; the exit writer reuses `appendJSON`
+- [x] A-019 Readability over cleverness: `applyMetricsSideEffect` stays focused (helpers extracted rather than a >50-line god function)
+- [x] A-020 No magic strings: the `exit` action, `task` event name and task-id pattern are named constants
+- [x] A-021 Canonical source only: skill edits are under `src/kit/skills/`, none under `.agents/skills/` or `.claude/skills/`
+- [x] A-022 CLI ⇒ docs + tests: the new `fab log task` subcommand ships with `_cli-fab.md` updates and tests
+- [x] A-023 Go changes ship tests: every changed Go package has accompanying test updates
+- [x] A-024 No migration needed: no restructuring of existing `.status.yaml`/history data; legacy files remain valid
+  - After a refused task append on write-only history, the original unterminated dispatch start was byte-identical. With read access restored, the dispatch end matched its original run token. The legacy statusfile round-trip tests passed.
+- [x] A-025 Deployed content cites no fab-kit-only paths: edited `src/kit/**` files reference no `docs/specs/*`, `docs/memory/*`, `docs/site/*`, or `src/go/*`
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant.
+
+## Deferred Findings
+
+- should-fix — `fab/changes/261205-myjj-stage-task-timing-history/plan.md:88` — Scope the first R7 scenario to the attempted exit append, or use intake advance as its example. A finish can also append the next stage's legacy enter event. On write-only history with an unterminated last record, that legacy append can join the prior record even though the exit writer correctly leaves it untouched.
 
 ## Assumptions
 

@@ -126,7 +126,7 @@ func logTransitionCmd() *cobra.Command {
 			if len(args) >= 6 {
 				driver = args[5]
 			}
-			return log.Transition(fabRoot, args[0], args[1], args[2], from, reason, driver)
+			return log.Transition(fabRoot, args[0], args[1], args[2], from, reason, driver, time.Now())
 		},
 	}
 }

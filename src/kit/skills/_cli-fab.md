@@ -217,7 +217,7 @@ Both events carry `event: dispatch`, an RFC3339 UTC `ts`, `stage`, `action` (`st
 
 `dispatch` always exits 0 with valid Cobra usage. An unknown stage, action, or start kind, a rung other than `native`, a missing or invalid end state, an end with no matching open start, or an internal failure produces one `Warning: fab log dispatch: …` line on stderr and appends nothing. Cobra usage errors exit 2.
 
-`task` appends a completion event to the resolved change's `.history.jsonl` with `event: task`, an RFC 3339 UTC `ts`, the `task` ID, and `action: done`. Valid Cobra usage exits 0 with empty stdout. Task IDs must match `^T\d{3,}$` and the action must be `done`. Invalid values, resolution failures, and append failures produce one `Warning: fab log task: …` line on stderr without an event. Wrong argument counts exit 2.
+`task` appends a completion event to the resolved change's `.history.jsonl` with `event: task`, an RFC 3339 UTC `ts`, the `task` ID, and `action: done`. Valid Cobra usage exits 0 with empty stdout. Task IDs must match `^T\d{3,}$` and the action must be `done`. Invalid values, resolution failures, and history read or append failures produce one `Warning: fab log task: …` line on stderr without an event. Wrong argument counts exit 2.
 
 Status transitions record their own `stage-transition` events best-effort. When a stage enters `active`, they record `enter` or `re-entry`. When a stage leaves `active`, they record `exit` with the destination `state`, `duration_s` (whole seconds clamped at zero), and the caller's `driver` when supplied. An unavailable start timestamp omits `duration_s`.
 

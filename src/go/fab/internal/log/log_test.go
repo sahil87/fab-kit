@@ -3,10 +3,13 @@ package log
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -108,8 +111,9 @@ func TestCommand_WithArgs(t *testing.T) {
 
 func TestTransition(t *testing.T) {
 	fabRoot, folder := setupLogFixture(t)
+	at := time.Date(2026, time.December, 5, 12, 0, 0, 0, time.FixedZone("test", 3600))
 
-	err := Transition(fabRoot, folder, "apply", "finish", "", "", "fab-ff")
+	err := Transition(fabRoot, folder, "apply", "finish", "", "", "fab-ff", at)
 	if err != nil {
 		t.Fatalf("Transition failed: %v", err)
 	}
@@ -129,6 +133,9 @@ func TestTransition(t *testing.T) {
 	}
 	if m["driver"] != "fab-ff" {
 		t.Errorf("driver = %v, want fab-ff", m["driver"])
+	}
+	if m["ts"] != "2026-12-05T11:00:00Z" || len(m) != 5 {
+		t.Errorf("unexpected timestamp or additional transition fields: %v", m)
 	}
 	// from and reason should be omitted (empty strings)
 	if _, ok := m["from"]; ok {
@@ -295,6 +302,211 @@ func TestAppendOnly(t *testing.T) {
 	m2 := parseJSON(t, lines[1])
 	if m2["cmd"] != "fab-continue" {
 		t.Errorf("second entry cmd = %v, want fab-continue", m2["cmd"])
+	}
+}
+
+const priorReviewEvent = `{"event":"review","result":"passed","ts":"2026-12-05T12:00:00Z"}`
+const priorDispatchEvent = `{"event":"dispatch","action":"start","stage":"apply","rung":"native","kind":"fresh","run":"1234abcd","ts":"2026-12-05T12:00:00Z"}`
+
+type historyWriterCase struct {
+	name, event, action string
+	allowWriteOnly      bool
+	append              func(fabRoot, folder, changeDir string) error
+}
+
+func historyWriterCases() []historyWriterCase {
+	at := time.Date(2026, time.December, 5, 12, 1, 0, 0, time.UTC)
+	run := DispatchRun{Stage: "apply", Rung: "native", Kind: "fresh"}
+	return []historyWriterCase{
+		{
+			name: "command", event: "command", allowWriteOnly: true,
+			append: func(fabRoot, folder, _ string) error {
+				return Command(fabRoot, "fab-test", folder, "")
+			},
+		},
+		{
+			name: "confidence", event: "confidence", allowWriteOnly: true,
+			append: func(_, _, changeDir string) error {
+				return ConfidenceLog(changeDir, 4.2, "+0.3", "test")
+			},
+		},
+		{
+			name: "review", event: "review", allowWriteOnly: true,
+			append: func(fabRoot, folder, _ string) error {
+				return Review(fabRoot, folder, "passed", "")
+			},
+		},
+		{
+			name: "stage re-entry", event: "stage-transition", action: "re-entry", allowWriteOnly: true,
+			append: func(fabRoot, folder, _ string) error {
+				return Transition(fabRoot, folder, "apply", "re-entry", "", "", "", at)
+			},
+		},
+		{
+			name: "stage exit", event: "stage-transition", action: "exit",
+			append: func(fabRoot, folder, _ string) error {
+				return TransitionExit(fabRoot, folder, "review", "done", "", new(12), at)
+			},
+		},
+		{
+			name: "task completion", event: "task", action: "done",
+			append: func(fabRoot, folder, _ string) error {
+				return Task(fabRoot, folder, "T003", "done")
+			},
+		},
+		{
+			name: "dispatch start", event: "dispatch", action: "start",
+			append: func(_, _, changeDir string) error {
+				_, err := DispatchStart(changeDir, run, nil)
+				return err
+			},
+		},
+		{
+			name: "dispatch start with token", event: "dispatch", action: "start",
+			append: func(_, _, changeDir string) error {
+				return DispatchStartWithToken(changeDir, run, "2345bcde")
+			},
+		},
+		{
+			name: "dispatch end", event: "dispatch", action: "end",
+			append: func(_, _, changeDir string) error {
+				_, err := DispatchEnd(changeDir, run, "1234abcd", "done", at)
+				return err
+			},
+		},
+	}
+}
+
+func checkHistoryEvent(t *testing.T, line string, writer historyWriterCase) {
+	t.Helper()
+	entry := parseJSON(t, line)
+	action, _ := entry["action"].(string)
+	if entry["event"] != writer.event || action != writer.action {
+		t.Errorf("unexpected appended record: %v", entry)
+	}
+}
+
+func TestHistoryAppendAfterUnterminatedRecord(t *testing.T) {
+	for _, tc := range historyWriterCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			fabRoot, folder := setupLogFixture(t)
+			changeDir := filepath.Join(fabRoot, "changes", folder)
+			path := filepath.Join(changeDir, historyName)
+			if err := os.WriteFile(path, []byte(priorDispatchEvent), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.append(fabRoot, folder, changeDir); err != nil {
+				t.Fatal(err)
+			}
+
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(string(data), "\n")
+			if len(lines) != 3 || lines[0] != priorDispatchEvent || lines[2] != "" {
+				t.Fatalf("want original record followed by a single new line, got %q", data)
+			}
+			if old := parseJSON(t, lines[0]); old["event"] != "dispatch" {
+				t.Errorf("original record changed: %v", old)
+			}
+			checkHistoryEvent(t, lines[1], tc)
+		})
+	}
+}
+
+func TestHistoryAppend_WriteOnly(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses file mode permissions")
+	}
+	for _, tc := range []struct {
+		name  string
+		prior string
+	}{
+		{name: "empty"},
+		{name: "terminated record", prior: priorDispatchEvent + "\n"},
+		{name: "unterminated record", prior: priorDispatchEvent},
+	} {
+		for _, writer := range historyWriterCases() {
+			t.Run(tc.name+"/"+writer.name, func(t *testing.T) {
+				fabRoot, folder := setupLogFixture(t)
+				changeDir := filepath.Join(fabRoot, "changes", folder)
+				path := filepath.Join(changeDir, historyName)
+				if err := os.WriteFile(path, []byte(tc.prior), 0200); err != nil {
+					t.Fatal(err)
+				}
+				appendErr := writer.append(fabRoot, folder, changeDir)
+				if err := os.Chmod(path, 0600); err != nil {
+					t.Fatal(err)
+				}
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !writer.allowWriteOnly {
+					if !errors.Is(appendErr, os.ErrPermission) || string(data) != tc.prior {
+						t.Errorf("append error = %v, history = %q, want permission error and original history %q", appendErr, data, tc.prior)
+					}
+					return
+				}
+				if appendErr != nil {
+					t.Fatal(appendErr)
+				}
+				suffix, ok := strings.CutPrefix(string(data), tc.prior)
+				if !ok || strings.Count(suffix, "\n") != 1 || !strings.HasSuffix(suffix, "\n") {
+					t.Fatalf("expected exactly one record after %q, got %q", tc.prior, data)
+				}
+				checkHistoryEvent(t, suffix, writer)
+			})
+		}
+	}
+}
+
+func TestHistoryAppend_ConcurrentRecordsSurvive(t *testing.T) {
+	fabRoot, folder := setupLogFixture(t)
+	path := filepath.Join(fabRoot, "changes", folder, historyName)
+	if err := os.WriteFile(path, []byte(priorReviewEvent), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	const count = 24
+	want := make(map[string]bool, count)
+	start := make(chan struct{})
+	var workers sync.WaitGroup
+	for i := 1; i <= count; i++ {
+		taskID := fmt.Sprintf("T%03d", i)
+		want[taskID] = true
+		workers.Go(func() {
+			<-start
+			if err := Task(fabRoot, folder, taskID, "done"); err != nil {
+				t.Errorf("Task %s: %v", taskID, err)
+			}
+		})
+	}
+	close(start)
+	workers.Wait()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(data), "\n")
+	if lines[0] != priorReviewEvent {
+		t.Fatalf("original record changed: %q", lines[0])
+	}
+	for _, line := range lines[1:] {
+		if line == "" {
+			continue
+		}
+		event := parseJSON(t, line)
+		taskID, _ := event["task"].(string)
+		if event["event"] != "task" || event["action"] != "done" || !want[taskID] {
+			t.Errorf("unexpected or duplicate task record: %v", event)
+		}
+		delete(want, taskID)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing tasks: %v", want)
 	}
 }
 

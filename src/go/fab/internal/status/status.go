@@ -699,7 +699,7 @@ func applyMetricsSideEffect(statusFile *sf.StatusFile, fabRoot, stage, priorStat
 			action = "re-entry"
 		}
 		writeHistory = func() {
-			_ = log.Transition(fabRoot, statusFile.Name, stage, action, from, reason, driver)
+			_ = log.Transition(fabRoot, statusFile.Name, stage, action, from, reason, driver, now)
 		}
 
 	case "done":
