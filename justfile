@@ -15,6 +15,10 @@ test-v:
     cd src/go/fab && go test ./... -v -count=1
     cd src/go/fab-kit && go test ./... -v -count=1
 
+# Generate PR evidence from a demo
+demo *args:
+    ./scripts/demo.sh {{args}}
+
 local_cache := env("HOME", "") / ".fab-kit/local-versions" / fab_version
 
 # Build all binaries for native platform → dist/bin/
