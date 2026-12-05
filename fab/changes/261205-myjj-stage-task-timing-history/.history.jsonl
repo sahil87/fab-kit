@@ -1,0 +1,9 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-05T17:28:26Z"}
+{"args":"Stage and task timing in change history: exit events + cumulative active_s/first_started_at in stage_metrics (tier 1), and best-effort fab log task for per-task timestamps (item 4)","cmd":"fab-new","event":"command","ts":"2026-12-05T17:28:26Z"}
+{"delta":"+0.0","event":"confidence","score":3.7,"trigger":"calc-score","ts":"2026-12-05T17:29:40Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-05T18:03:31Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-05T18:03:35Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"restart","model":"gpt-6.2-sol","run":"4cc84d72","rung":"pane","stage":"apply","ts":"2026-12-05T18:06:31Z"}
+{"cmd":"fab-continue","event":"command","ts":"2026-12-05T18:07:44Z"}
+{"action":"end","cli":"codex","duration_s":568,"effort":"xhigh","event":"dispatch","kind":"restart","model":"gpt-6.2-sol","run":"4cc84d72","rung":"pane","stage":"apply","state":"done","ts":"2026-12-05T18:15:59Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-05T18:17:38Z"}

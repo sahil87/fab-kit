@@ -11,8 +11,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	sf "github.com/sahil87/fab-kit/src/go/fab/internal/statusfile"
 )
@@ -376,9 +378,13 @@ func TestSetConfidenceFuzzy_PersistsDimensions(t *testing.T) {
 // --- Advance remaining branches ---
 
 func TestAdvance_ActiveToReadyPersists(t *testing.T) {
-	statusFile, path := loadFixture(t)
+	statusFile, path, fabRoot, changeDir := loadFixtureInFabRoot(t)
+	now := useTestClock(t)
+	statusFile.StageMetrics["intake"] = &sf.StageMetric{
+		StartedAt: now.Add(-21 * time.Second).Format(time.RFC3339),
+	}
 
-	if err := Advance(statusFile, path, "intake", "test"); err != nil {
+	if err := Advance(statusFile, path, fabRoot, "intake", "test"); err != nil {
 		t.Fatalf("Advance intake: %v", err)
 	}
 	reloaded, err := sf.Load(path)
@@ -388,12 +394,28 @@ func TestAdvance_ActiveToReadyPersists(t *testing.T) {
 	if got := reloaded.GetProgress("intake"); got != "ready" {
 		t.Errorf("intake = %q, want ready", got)
 	}
+
+	*now = now.Add(time.Hour)
+	if err := Finish(reloaded, path, fabRoot, "intake", "test"); err != nil {
+		t.Fatalf("Finish intake: %v", err)
+	}
+	entries, drivers := readTransitions(t, changeDir)
+	want := []transitionEntry{
+		{Stage: "intake", Action: "exit", State: "ready", DurationS: new(21)},
+		{Stage: "apply", Action: "enter"},
+	}
+	if !reflect.DeepEqual(entries, want) || !reflect.DeepEqual(drivers, []string{"test", "test"}) {
+		t.Errorf("history entries = %+v, drivers = %v, want one intake exit and one apply entry", entries, drivers)
+	}
+	if metric := reloaded.StageMetrics["intake"]; metric.ActiveS != 21 || metric.CompletedAt != now.Format(time.RFC3339) {
+		t.Errorf("intake metric = %+v, want 21 active seconds and completion stamp", metric)
+	}
 }
 
 func TestAdvance_FromPendingErrors(t *testing.T) {
 	statusFile, path := loadFixture(t)
 
-	err := Advance(statusFile, path, "apply", "test")
+	err := Advance(statusFile, path, filepath.Dir(path), "apply", "test")
 	if err == nil {
 		t.Fatal("expected Advance from pending to error")
 	}
@@ -405,10 +427,10 @@ func TestAdvance_FromPendingErrors(t *testing.T) {
 func TestAdvance_InvalidStageErrors(t *testing.T) {
 	statusFile, path := loadFixture(t)
 
-	if err := Advance(statusFile, path, "bogus", "test"); err == nil {
+	if err := Advance(statusFile, path, filepath.Dir(path), "bogus", "test"); err == nil {
 		t.Fatal("expected Advance on invalid stage to error")
 	}
-	if err := Advance(statusFile, path, "tasks", "test"); err == nil || !strings.Contains(err.Error(), "removed") {
+	if err := Advance(statusFile, path, filepath.Dir(path), "tasks", "test"); err == nil || !strings.Contains(err.Error(), "removed") {
 		t.Fatal("expected the removed-stage strict error for tasks")
 	}
 }
@@ -460,6 +482,180 @@ func TestStageMetrics_IterationsAccumulateAcrossReworkCycles(t *testing.T) {
 	}
 }
 
+func useTestClock(t *testing.T) *time.Time {
+	t.Helper()
+	now := time.Date(2026, time.March, 10, 12, 0, 0, 0, time.UTC)
+	original := nowFunc
+	nowFunc = func() time.Time { return now }
+	t.Cleanup(func() { nowFunc = original })
+	return &now
+}
+
+func TestStageMetrics_ActiveTimeAcrossRework(t *testing.T) {
+	st, path, fabRoot, changeDir := loadFixtureInFabRoot(t)
+	now := useTestClock(t)
+	startedApply := now.Format(time.RFC3339)
+	if err := Finish(st, path, fabRoot, "intake", "initial"); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(100 * time.Second)
+	startedReview := now.Format(time.RFC3339)
+	if err := Finish(st, path, fabRoot, "apply", "initial"); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(50 * time.Second)
+	if err := Fail(st, path, fabRoot, "review", "failure", "fix"); err != nil {
+		t.Fatal(err)
+	}
+	if metric := st.StageMetrics["review"]; metric.CompletedAt != "" || metric.ActiveS != 50 || metric.Driver != "initial" {
+		t.Errorf("failed review metric = %+v", metric)
+	}
+	if err := Reset(st, path, fabRoot, "apply", "rework", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if metric := st.StageMetrics["review"]; metric.Iterations != 1 || metric.FirstStartedAt != startedReview ||
+		metric.ActiveS != 50 || metric.StartedAt != "" || metric.Driver != "" || metric.CompletedAt != "" {
+		t.Errorf("review metric after reset = %+v", metric)
+	}
+	*now = now.Add(30 * time.Second)
+	if err := Finish(st, path, fabRoot, "apply", "rework"); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(40 * time.Second)
+	if err := Finish(st, path, fabRoot, "review", "rework"); err != nil {
+		t.Fatal(err)
+	}
+
+	saved, err := sf.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metric := saved.StageMetrics["apply"]; metric.FirstStartedAt != startedApply || metric.ActiveS != 130 ||
+		metric.Iterations != 2 || metric.Driver != "rework" || metric.StartedAt == startedApply {
+		t.Errorf("apply metric = %+v", metric)
+	}
+	if metric := saved.StageMetrics["review"]; metric.FirstStartedAt != startedReview || metric.ActiveS != 90 ||
+		metric.Iterations != 2 || metric.Driver != "rework" || metric.CompletedAt != now.Format(time.RFC3339) {
+		t.Errorf("review metric = %+v", metric)
+	}
+	entries, drivers := readTransitions(t, changeDir)
+	var exits []transitionEntry
+	var exitDrivers []string
+	for i, entry := range entries {
+		if entry.Action == "exit" {
+			exits = append(exits, entry)
+			exitDrivers = append(exitDrivers, drivers[i])
+		}
+	}
+	want := []transitionEntry{
+		{Stage: "intake", Action: "exit", State: "done"},
+		{Stage: "apply", Action: "exit", State: "done", DurationS: new(100)},
+		{Stage: "review", Action: "exit", State: "failed", DurationS: new(50)},
+		{Stage: "apply", Action: "exit", State: "done", DurationS: new(30)},
+		{Stage: "review", Action: "exit", State: "done", DurationS: new(40)},
+	}
+	if !reflect.DeepEqual(exits, want) || !reflect.DeepEqual(exitDrivers, []string{"initial", "initial", "failure", "rework", "rework"}) {
+		t.Errorf("exit history = %+v, drivers = %v, want %+v", exits, exitDrivers, want)
+	}
+	data, err := os.ReadFile(filepath.Join(changeDir, ".history.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"event":"review","result":"failed","rework":"fix"`) {
+		t.Error("review failure event missing from history")
+	}
+}
+
+func TestStageMetrics_FailedIdleTimeExcluded(t *testing.T) {
+	st, path := loadFixture(t)
+	fabRoot := filepath.Dir(path)
+	now := useTestClock(t)
+	firstStart := now.Format(time.RFC3339)
+	if err := Start(st, path, fabRoot, "review", "initial", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(50 * time.Second)
+	if err := Fail(st, path, fabRoot, "review", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(7 * time.Hour)
+	latestStart := now.Format(time.RFC3339)
+	if err := Start(st, path, fabRoot, "review", "retry", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(40 * time.Second)
+	if err := Finish(st, path, fabRoot, "review", "retry"); err != nil {
+		t.Fatal(err)
+	}
+	if metric := st.StageMetrics["review"]; metric.ActiveS != 90 || metric.Iterations != 2 ||
+		metric.FirstStartedAt != firstStart || metric.StartedAt != latestStart {
+		t.Errorf("restarted review metric = %+v, want 90s and both activation timestamps", metric)
+	}
+}
+
+func TestStageMetrics_LegacyAndFutureStarts(t *testing.T) {
+	for _, tc := range []struct {
+		name, startedAt string
+		wantDuration    *int
+	}{
+		{name: "empty"},
+		{name: "unparseable", startedAt: "yesterday"},
+		{name: "future", startedAt: "2026-03-10T12:00:01Z", wantDuration: new(0)},
+		{name: "fractional", startedAt: "2026-03-10T11:59:58.25Z", wantDuration: new(1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, path, fabRoot, changeDir := loadFixtureInFabRoot(t)
+			useTestClock(t)
+			st.StageMetrics["intake"] = &sf.StageMetric{StartedAt: tc.startedAt, ActiveS: 7}
+			if err := Advance(st, path, fabRoot, "intake", ""); err != nil {
+				t.Fatal(err)
+			}
+			entries, _ := readTransitions(t, changeDir)
+			want := []transitionEntry{{Stage: "intake", Action: "exit", State: "ready", DurationS: tc.wantDuration}}
+			if !reflect.DeepEqual(entries, want) {
+				t.Errorf("history entries = %+v, want %+v", entries, want)
+			}
+			wantActive := 7
+			if tc.wantDuration != nil {
+				wantActive += *tc.wantDuration
+			}
+			if got := st.StageMetrics["intake"].ActiveS; got != wantActive {
+				t.Errorf("active_s = %d, want %d", got, wantActive)
+			}
+		})
+	}
+}
+
+func TestAdvance_HistoryWriteIsBestEffort(t *testing.T) {
+	st, path, fabRoot, changeDir := loadFixtureInFabRoot(t)
+	now := useTestClock(t)
+	st.StageMetrics["intake"] = &sf.StageMetric{StartedAt: now.Add(-time.Second).Format(time.RFC3339)}
+	if err := os.Mkdir(filepath.Join(changeDir, ".history.jsonl"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := Advance(st, path, fabRoot, "intake", "test"); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := sf.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.GetProgress("intake") != "ready" || saved.StageMetrics["intake"].ActiveS != 1 {
+		t.Error("status or active time was lost after a history write failure")
+	}
+}
+
+func TestAdvance_FailedSaveLeavesHistoryUntouched(t *testing.T) {
+	st, _, fabRoot, changeDir := loadFixtureInFabRoot(t)
+	path := filepath.Join(changeDir, "missing", ".status.yaml")
+	if err := Advance(st, path, fabRoot, "intake", "test"); err == nil {
+		t.Fatal("expected a status save error")
+	}
+	if _, err := os.Stat(filepath.Join(changeDir, ".history.jsonl")); !os.IsNotExist(err) {
+		t.Fatalf("history should remain absent after a failed save, stat error = %v", err)
+	}
+}
+
 // --- history-shape is identical regardless of driver (260613-fgxx) ---
 
 // loadFixtureInFabRoot lays out a real fab/changes/{name}/ tree so that
@@ -493,10 +689,12 @@ func loadFixtureInFabRoot(t *testing.T) (statusFile *sf.StatusFile, statusPath, 
 // intentionally-driver-dependent driver field. Two conforming runs must agree
 // on every field here.
 type transitionEntry struct {
-	Stage  string `json:"stage"`
-	Action string `json:"action"`
-	From   string `json:"from"`
-	Reason string `json:"reason"`
+	Stage     string `json:"stage"`
+	Action    string `json:"action"`
+	From      string `json:"from"`
+	Reason    string `json:"reason"`
+	State     string `json:"state"`
+	DurationS *int   `json:"duration_s"`
 }
 
 // readTransitions parses {changeDir}/.history.jsonl and returns, in order, the
@@ -546,20 +744,24 @@ func readTransitions(t *testing.T, changeDir string) (entries []transitionEntry,
 func driveReworkSequence(t *testing.T, driver string, cycles int) (entries []transitionEntry, drivers []string) {
 	t.Helper()
 	statusFile, statusPath, fabRoot, changeDir := loadFixtureInFabRoot(t)
+	now := useTestClock(t)
 
 	if err := Finish(statusFile, statusPath, fabRoot, "intake", driver); err != nil {
 		t.Fatalf("Finish intake: %v", err)
 	}
+	*now = now.Add(time.Second)
 	if err := Finish(statusFile, statusPath, fabRoot, "apply", driver); err != nil {
 		t.Fatalf("Finish apply: %v", err)
 	}
 	for c := 1; c <= cycles; c++ {
+		*now = now.Add(2 * time.Second)
 		if err := Fail(statusFile, statusPath, fabRoot, "review", driver, ""); err != nil {
 			t.Fatalf("cycle %d Fail review: %v", c, err)
 		}
 		if err := Reset(statusFile, statusPath, fabRoot, "apply", driver, "", ""); err != nil {
 			t.Fatalf("cycle %d Reset apply: %v", c, err)
 		}
+		*now = now.Add(3 * time.Second)
 		if err := Finish(statusFile, statusPath, fabRoot, "apply", driver); err != nil {
 			t.Fatalf("cycle %d re-Finish apply: %v", c, err)
 		}
@@ -572,7 +774,7 @@ func driveReworkSequence(t *testing.T, driver string, cycles int) (entries []tra
 // foreground/manual path (driver="") and the dispatched sequencer path
 // (driver="fab-fff") issue the SAME fab status call sequence, so the
 // .history.jsonl transition entries they leave agree on every
-// caller-blind field (stage/action/from/reason) — equal modulo the per-run
+// caller-blind field, including exit state and duration — equal modulo the per-run
 // ts timestamp and the optional driver annotation. The Go state machine is already caller-agnostic
 // (driver flows only into applyMetricsSideEffect, never into a transition
 // decision — status.go), so this holds today; the test guards against a future
@@ -591,12 +793,18 @@ func TestHistoryShape_IdenticalRegardlessOfDriver(t *testing.T) {
 		t.Fatal("no stage-transition entries recorded — the history log did not resolve/write")
 	}
 
-	// Identical in stage, action, from, reason — for every entry, in order.
+	exits := 0
 	for i := range manualEntries {
-		if manualEntries[i] != dispatchEntries[i] {
-			t.Errorf("transition %d differs (stage/action/from/reason):\n  manual     = %+v\n  dispatched = %+v",
+		if manualEntries[i].Action == "exit" {
+			exits++
+		}
+		if !reflect.DeepEqual(manualEntries[i], dispatchEntries[i]) {
+			t.Errorf("transition %d differs:\n  manual     = %+v\n  dispatched = %+v",
 				i, manualEntries[i], dispatchEntries[i])
 		}
+	}
+	if want := 2 + 2*cycles; exits != want {
+		t.Errorf("exit count = %d, want %d", exits, want)
 	}
 
 	// The ONLY permitted difference: the recorded driver. Manual records no

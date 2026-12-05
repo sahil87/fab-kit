@@ -11,6 +11,8 @@ import (
 	sf "github.com/sahil87/fab-kit/src/go/fab/internal/statusfile"
 )
 
+var nowFunc = time.Now
+
 // Valid change types.
 var ValidChangeTypes = []string{"feat", "fix", "refactor", "docs", "test", "ci", "chore"}
 
@@ -133,13 +135,12 @@ func Start(statusFile *sf.StatusFile, statusPath, fabRoot, stage, driver, from, 
 	if err := statusFile.SetProgress(stage, targetState); err != nil {
 		return err
 	}
-	applyMetricsSideEffect(statusFile, fabRoot, stage, targetState, driver, from, reason)
-
-	return statusFile.Save(statusPath)
+	writeHistory := applyMetricsSideEffect(statusFile, fabRoot, stage, currentState, targetState, driver, from, reason)
+	return saveTransition(statusFile, statusPath, writeHistory)
 }
 
 // Advance transitions a stage from active to ready.
-func Advance(statusFile *sf.StatusFile, statusPath, stage, driver string) error {
+func Advance(statusFile *sf.StatusFile, statusPath, fabRoot, stage, driver string) error {
 	if err := validateStage("advance", stage); err != nil {
 		return err
 	}
@@ -154,7 +155,8 @@ func Advance(statusFile *sf.StatusFile, statusPath, stage, driver string) error 
 		return err
 	}
 
-	return statusFile.Save(statusPath)
+	writeHistory := applyMetricsSideEffect(statusFile, fabRoot, stage, currentState, targetState, driver, "", "")
+	return saveTransition(statusFile, statusPath, writeHistory)
 }
 
 // Finish transitions a stage to done and auto-activates the next pending
@@ -176,7 +178,7 @@ func Finish(statusFile *sf.StatusFile, statusPath, fabRoot, stage, driver string
 	if err := statusFile.SetProgress(stage, targetState); err != nil {
 		return err
 	}
-	applyMetricsSideEffect(statusFile, fabRoot, stage, targetState, "", "", "")
+	history := []func(){applyMetricsSideEffect(statusFile, fabRoot, stage, currentState, targetState, driver, "", "")}
 
 	// Auto-activate next pending stage — the automatic pipeline ends at
 	// AutoAdvanceTerminal ("ship"); review-pr is only entered manually.
@@ -188,12 +190,12 @@ func Finish(statusFile *sf.StatusFile, statusPath, fabRoot, stage, driver string
 				if err := statusFile.SetProgress(nextStage, "active"); err != nil {
 					return err
 				}
-				applyMetricsSideEffect(statusFile, fabRoot, nextStage, "active", driver, "", "")
+				history = append(history, applyMetricsSideEffect(statusFile, fabRoot, nextStage, nextState, "active", driver, "", ""))
 			}
 		}
 	}
 
-	if err := statusFile.Save(statusPath); err != nil {
+	if err := saveTransition(statusFile, statusPath, history...); err != nil {
 		return err
 	}
 
@@ -228,23 +230,24 @@ func Reset(statusFile *sf.StatusFile, statusPath, fabRoot, stage, driver, from, 
 	if err := statusFile.SetProgress(stage, targetState); err != nil {
 		return err
 	}
-	applyMetricsSideEffect(statusFile, fabRoot, stage, targetState, driver, from, reason)
+	history := []func(){applyMetricsSideEffect(statusFile, fabRoot, stage, currentState, targetState, driver, from, reason)}
 
 	// Cascade downstream to pending
 	foundTarget := false
 	for _, s := range sf.StageOrder {
 		if foundTarget {
+			priorState := statusFile.GetProgress(s)
 			if err := statusFile.SetProgress(s, "pending"); err != nil {
 				return err
 			}
-			applyMetricsSideEffect(statusFile, fabRoot, s, "pending", "", "", "")
+			history = append(history, applyMetricsSideEffect(statusFile, fabRoot, s, priorState, "pending", driver, "", ""))
 		}
 		if s == stage {
 			foundTarget = true
 		}
 	}
 
-	return statusFile.Save(statusPath)
+	return saveTransition(statusFile, statusPath, history...)
 }
 
 // Skip transitions a stage to skipped and cascades downstream pending to skipped.
@@ -262,17 +265,18 @@ func Skip(statusFile *sf.StatusFile, statusPath, fabRoot, stage, driver string) 
 	if err := statusFile.SetProgress(stage, targetState); err != nil {
 		return err
 	}
-	applyMetricsSideEffect(statusFile, fabRoot, stage, targetState, "", "", "")
+	history := []func(){applyMetricsSideEffect(statusFile, fabRoot, stage, currentState, targetState, driver, "", "")}
 
 	// Forward cascade: downstream pending → skipped
 	foundTarget := false
 	for _, s := range sf.StageOrder {
 		if foundTarget {
-			if statusFile.GetProgress(s) == "pending" {
+			priorState := statusFile.GetProgress(s)
+			if priorState == "pending" {
 				if err := statusFile.SetProgress(s, "skipped"); err != nil {
 					return err
 				}
-				applyMetricsSideEffect(statusFile, fabRoot, s, "skipped", "", "", "")
+				history = append(history, applyMetricsSideEffect(statusFile, fabRoot, s, priorState, "skipped", driver, "", ""))
 			}
 		}
 		if s == stage {
@@ -280,7 +284,7 @@ func Skip(statusFile *sf.StatusFile, statusPath, fabRoot, stage, driver string) 
 		}
 	}
 
-	return statusFile.Save(statusPath)
+	return saveTransition(statusFile, statusPath, history...)
 }
 
 // Fail transitions a stage to failed (review/review-pr only).
@@ -299,7 +303,8 @@ func Fail(statusFile *sf.StatusFile, statusPath, fabRoot, stage, driver, rework 
 		return err
 	}
 
-	if err := statusFile.Save(statusPath); err != nil {
+	writeHistory := applyMetricsSideEffect(statusFile, fabRoot, stage, currentState, targetState, driver, "", "")
+	if err := saveTransition(statusFile, statusPath, writeHistory); err != nil {
 		return err
 	}
 
@@ -652,43 +657,59 @@ func AllStages() []string {
 	return sf.StageOrder
 }
 
-func applyMetricsSideEffect(statusFile *sf.StatusFile, fabRoot, stage, state, driver, from, reason string) {
-	now := time.Now().UTC().Format(time.RFC3339)
+// saveTransition records history only after the associated status is durable.
+func saveTransition(statusFile *sf.StatusFile, statusPath string, history ...func()) error {
+	if err := statusFile.Save(statusPath); err != nil {
+		return err
+	}
+	for _, write := range history {
+		if write != nil {
+			write()
+		}
+	}
+	return nil
+}
+
+func applyMetricsSideEffect(statusFile *sf.StatusFile, fabRoot, stage, priorState, state, driver, from, reason string) (writeHistory func()) {
+	now := nowFunc().UTC()
+	sm := statusFile.StageMetrics[stage]
+	if priorState == "active" && state != "active" {
+		durationS := closeActiveInterval(sm, now)
+		writeHistory = func() {
+			_ = log.TransitionExit(fabRoot, statusFile.Name, stage, state, driver, durationS, now)
+		}
+	}
 
 	switch state {
 	case "active":
-		sm, ok := statusFile.StageMetrics[stage]
-		if !ok {
+		if sm == nil {
 			sm = &sf.StageMetric{}
 			statusFile.StageMetrics[stage] = sm
 		}
 		sm.Iterations++
-		sm.StartedAt = now
+		sm.StartedAt = now.Format(time.RFC3339)
+		if sm.FirstStartedAt == "" {
+			sm.FirstStartedAt = sm.StartedAt
+		}
 		sm.Driver = driver
 		sm.CompletedAt = ""
 
-		// Log transition (best-effort)
-		folder := statusFile.Name
 		action := "enter"
 		if sm.Iterations > 1 {
 			action = "re-entry"
 		}
-		_ = log.Transition(fabRoot, folder, stage, action, from, reason, driver)
+		writeHistory = func() {
+			_ = log.Transition(fabRoot, statusFile.Name, stage, action, from, reason, driver)
+		}
 
 	case "done":
-		sm, ok := statusFile.StageMetrics[stage]
-		if ok {
-			sm.CompletedAt = now
+		if sm != nil {
+			sm.CompletedAt = now.Format(time.RFC3339)
 		}
 
 	case "pending", "skipped":
-		// Preserve the iterations counter across reset/skip cascades: the
-		// rework choreography's `fail review` + `reset apply` cascades
-		// review → pending, and deleting the entry would zero the cycle
-		// counter PR meta reports (stage_metrics.review.iterations,
-		// "incremented, not reset — tracks rework cycles"). Timing fields
-		// are cleared — the next activation rewrites them.
-		if sm, ok := statusFile.StageMetrics[stage]; ok && sm.Iterations > 0 {
+		// Clear the latest pass while keeping counters and the first start.
+		if sm != nil && sm.Iterations > 0 {
 			sm.StartedAt = ""
 			sm.Driver = ""
 			sm.CompletedAt = ""
@@ -696,6 +717,21 @@ func applyMetricsSideEffect(statusFile *sf.StatusFile, fabRoot, stage, state, dr
 			delete(statusFile.StageMetrics, stage)
 		}
 	}
+
+	return writeHistory
+}
+
+func closeActiveInterval(sm *sf.StageMetric, now time.Time) *int {
+	if sm == nil {
+		return nil
+	}
+	started, err := time.Parse(time.RFC3339, sm.StartedAt)
+	if err != nil {
+		return nil
+	}
+	durationS := max(0, int(now.Sub(started)/time.Second))
+	sm.ActiveS += durationS
+	return &durationS
 }
 
 func isValidStage(stage string) bool {

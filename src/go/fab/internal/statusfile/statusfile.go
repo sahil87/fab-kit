@@ -81,10 +81,12 @@ type Confidence struct {
 
 // StageMetric holds timing/driver metadata for a stage.
 type StageMetric struct {
-	StartedAt   string `yaml:"started_at,omitempty"`
-	Driver      string `yaml:"driver,omitempty"`
-	Iterations  int    `yaml:"iterations,omitempty"`
-	CompletedAt string `yaml:"completed_at,omitempty"`
+	StartedAt      string `yaml:"started_at,omitempty"`
+	Driver         string `yaml:"driver,omitempty"`
+	Iterations     int    `yaml:"iterations,omitempty"`
+	CompletedAt    string `yaml:"completed_at,omitempty"`
+	FirstStartedAt string `yaml:"first_started_at,omitempty"`
+	ActiveS        int    `yaml:"active_s,omitempty"`
 }
 
 // TrueImpactPair holds insertions/deletions/net for a single shortstat pass.
@@ -807,6 +809,18 @@ func encodeStageMetrics(n *yaml.Node, metrics map[string]*StageMetric) {
 			valContent = append(valContent,
 				&yaml.Node{Kind: yaml.ScalarNode, Value: "completed_at"},
 				&yaml.Node{Kind: yaml.ScalarNode, Value: sm.CompletedAt, Tag: "!!str", Style: yaml.DoubleQuotedStyle},
+			)
+		}
+		if sm.FirstStartedAt != "" {
+			valContent = append(valContent,
+				&yaml.Node{Kind: yaml.ScalarNode, Value: "first_started_at"},
+				&yaml.Node{Kind: yaml.ScalarNode, Value: sm.FirstStartedAt, Tag: "!!str", Style: yaml.DoubleQuotedStyle},
+			)
+		}
+		if sm.ActiveS != 0 {
+			valContent = append(valContent,
+				&yaml.Node{Kind: yaml.ScalarNode, Value: "active_s"},
+				&yaml.Node{Kind: yaml.ScalarNode, Value: fmt.Sprintf("%d", sm.ActiveS), Tag: "!!int"},
 			)
 		}
 

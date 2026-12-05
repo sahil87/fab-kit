@@ -172,3 +172,81 @@ func readDispatchEvents(t *testing.T, path string) []map[string]any {
 	}
 	return events
 }
+
+func TestLogTask(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		args       []string
+		noFabRoot  bool
+		unwritable bool
+		warning    string
+		code       int
+	}{
+		{name: "completion", args: []string{"ab12", "T003", "done"}},
+		{name: "invalid ID", args: []string{"ab12", "3", "done"}, warning: "invalid task ID"},
+		{name: "invalid action", args: []string{"ab12", "T003", "start"}, warning: "invalid action"},
+		{name: "unresolvable change", args: []string{"missing\nchange", "T003", "done"}, warning: `missing\nchange`},
+		{name: "missing root", args: []string{"ab12", "T003", "done"}, noFabRoot: true, warning: "fab/ directory not found"},
+		{name: "unwritable history", args: []string{"ab12", "T003", "done"}, unwritable: true, warning: "open history file"},
+		{name: "too few args", args: []string{"ab12", "T003"}, code: 2},
+		{name: "too many args", args: []string{"ab12", "T003", "done", "extra"}, code: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			chdirTestEnv(t, root, nil)
+			changeDir := filepath.Join(root, "fab", "changes", "260401-ab12-add-feature")
+			history := filepath.Join(changeDir, ".history.jsonl")
+			if !tc.noFabRoot {
+				if err := os.MkdirAll(changeDir, 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.unwritable {
+				if err := os.Mkdir(history, 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			out, stderr, code := runFabCLI(t, append([]string{"log", "task"}, tc.args...)...)
+			if code != tc.code || (code == 0 && out != "") {
+				t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, out, stderr)
+			}
+			switch {
+			case tc.warning != "":
+				if !strings.HasPrefix(stderr, "Warning: fab log task: ") ||
+					!strings.Contains(stderr, tc.warning) || strings.Count(stderr, "\n") != 1 {
+					t.Fatalf("stderr = %q, want one warning containing %q", stderr, tc.warning)
+				}
+			case tc.code == 2:
+				if strings.Contains(stderr, "Warning: fab log task:") {
+					t.Fatalf("usage error reached logging handler: %q", stderr)
+				}
+			default:
+				if stderr != "" {
+					t.Fatalf("unexpected stderr: %q", stderr)
+				}
+				data, err := os.ReadFile(history)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var entry map[string]any
+				if err := json.Unmarshal(data, &entry); err != nil {
+					t.Fatal(err)
+				}
+				if entry["event"] != "task" || entry["task"] != "T003" || entry["action"] != "done" || entry["ts"] == nil {
+					t.Errorf("unexpected task history entry: %v", entry)
+				}
+				return
+			}
+
+			if tc.unwritable {
+				entries, err := os.ReadDir(history)
+				if err != nil || len(entries) != 0 {
+					t.Fatalf("unwritable history changed: %v, %v", entries, err)
+				}
+			} else if _, err := os.Stat(history); !os.IsNotExist(err) {
+				t.Fatalf("history should be absent, stat error = %v", err)
+			}
+		})
+	}
+}

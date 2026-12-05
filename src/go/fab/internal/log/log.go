@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/lockfile"
@@ -16,12 +17,19 @@ import (
 )
 
 const (
-	historyName         = ".history.jsonl"
-	dispatchEvent       = "dispatch"
-	dispatchNativeRung  = "native"
-	DispatchActionStart = "start"
-	DispatchActionEnd   = "end"
+	historyName          = ".history.jsonl"
+	stageTransitionEvent = "stage-transition"
+	transitionActionExit = "exit"
+	taskEvent            = "task"
+	taskActionDone       = "done"
+	taskIDPattern        = `^T\d{3,}$`
+	dispatchEvent        = "dispatch"
+	dispatchNativeRung   = "native"
+	DispatchActionStart  = "start"
+	DispatchActionEnd    = "end"
 )
+
+var taskIDRE = regexp.MustCompile(taskIDPattern)
 
 // DispatchRun describes the worker profile and dispatch rung for a stage run.
 type DispatchRun struct {
@@ -111,7 +119,7 @@ func Transition(fabRoot, changeArg, stage, action, from, reason, driver string) 
 
 	entry := map[string]interface{}{
 		"ts":     nowISO(),
-		"event":  "stage-transition",
+		"event":  stageTransitionEvent,
 		"stage":  stage,
 		"action": action,
 	}
@@ -126,6 +134,55 @@ func Transition(fabRoot, changeArg, stage, action, from, reason, driver string) 
 	}
 
 	return appendJSON(changeDir, entry)
+}
+
+// TransitionExit logs the end of a stage's active interval. A nil duration
+// means the interval had no usable start timestamp.
+func TransitionExit(fabRoot, changeArg, stage, state, driver string, durationS *int, at time.Time) error {
+	changeDir, err := resolve.ToAbsDir(fabRoot, changeArg)
+	if err != nil {
+		return err
+	}
+
+	entry := map[string]interface{}{
+		"ts":     at.UTC().Format(time.RFC3339),
+		"event":  stageTransitionEvent,
+		"stage":  stage,
+		"action": transitionActionExit,
+		"state":  state,
+	}
+	if durationS != nil {
+		entry["duration_s"] = *durationS
+	}
+	if driver != "" {
+		entry["driver"] = driver
+	}
+
+	return appendJSON(changeDir, entry)
+}
+
+// Task logs a completed plan task for an explicitly named change.
+func Task(fabRoot, changeArg, taskID, action string) error {
+	if changeArg == "" {
+		return fmt.Errorf("a change reference is required")
+	}
+	if !taskIDRE.MatchString(taskID) {
+		return fmt.Errorf("invalid task ID %q (expected T followed by at least three digits)", taskID)
+	}
+	if action != taskActionDone {
+		return fmt.Errorf("invalid action %q (expected %s)", action, taskActionDone)
+	}
+	changeDir, err := resolve.ToAbsDir(fabRoot, changeArg)
+	if err != nil {
+		return err
+	}
+
+	return appendJSON(changeDir, map[string]interface{}{
+		"ts":     nowISO(),
+		"event":  taskEvent,
+		"task":   taskID,
+		"action": action,
+	})
 }
 
 // DispatchStart assigns a run token and appends the start event. If supplied,

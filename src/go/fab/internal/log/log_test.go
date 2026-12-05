@@ -139,6 +139,86 @@ func TestTransition(t *testing.T) {
 	}
 }
 
+func TestTransitionExit(t *testing.T) {
+	fabRoot, folder := setupLogFixture(t)
+	history := filepath.Join(fabRoot, "changes", folder, historyName)
+	at := time.Date(2026, time.December, 4, 19, 5, 55, 0, time.UTC)
+
+	for _, tc := range []struct {
+		name     string
+		driver   string
+		duration *int
+		want     string
+	}{
+		{
+			name:     "known duration and driver",
+			driver:   "fab-fff",
+			duration: new(324),
+			want:     `{"action":"exit","driver":"fab-fff","duration_s":324,"event":"stage-transition","stage":"review","state":"failed","ts":"2026-12-04T19:05:55Z"}`,
+		},
+		{
+			name:     "zero duration",
+			duration: new(0),
+			want:     `{"action":"exit","duration_s":0,"event":"stage-transition","stage":"review","state":"failed","ts":"2026-12-04T19:05:55Z"}`,
+		},
+		{
+			name: "unknown duration",
+			want: `{"action":"exit","event":"stage-transition","stage":"review","state":"failed","ts":"2026-12-04T19:05:55Z"}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := TransitionExit(fabRoot, folder, "review", "failed", tc.driver, tc.duration, at); err != nil {
+				t.Fatal(err)
+			}
+			if got := readLastLine(t, history); got != tc.want {
+				t.Errorf("exit history = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTask(t *testing.T) {
+	fabRoot, folder := setupLogFixture(t)
+	history := filepath.Join(fabRoot, "changes", folder, historyName)
+
+	for _, tc := range []struct{ change, id, action string }{
+		{folder, "T12", "done"},
+		{folder, "t003", "done"},
+		{folder, "T003\n", "done"},
+		{folder, "T003", "start"},
+		{"zzzz", "T003", "done"},
+		{"", "T003", "done"},
+	} {
+		if err := Task(fabRoot, tc.change, tc.id, tc.action); err == nil {
+			t.Errorf("Task(%q, %q, %q) accepted invalid input", tc.change, tc.id, tc.action)
+		}
+	}
+	if _, err := os.Stat(history); !os.IsNotExist(err) {
+		t.Fatalf("history should be absent after invalid input, stat error = %v", err)
+	}
+
+	for _, id := range []string{"T003", "T1000", "T003"} {
+		if err := Task(fabRoot, "abcd", id, "done"); err != nil {
+			t.Fatal(err)
+		}
+		entry := parseJSON(t, readLastLine(t, history))
+		ts, _ := entry["ts"].(string)
+		if _, err := time.Parse(time.RFC3339, ts); err != nil {
+			t.Errorf("invalid task timestamp %q: %v", ts, err)
+		}
+		if len(entry) != 4 || entry["event"] != "task" || entry["task"] != id || entry["action"] != "done" {
+			t.Errorf("unexpected task history entry: %v", entry)
+		}
+	}
+	data, err := os.ReadFile(history)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(data), "\n"); got != 3 {
+		t.Errorf("history contains %d entries, want 3", got)
+	}
+}
+
 func TestReview(t *testing.T) {
 	fabRoot, folder := setupLogFixture(t)
 

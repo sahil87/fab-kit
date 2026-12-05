@@ -376,7 +376,7 @@ func statusAdvanceCmd() *cobra.Command {
 				// the removed artifact-write hook). The recompute and the
 				// transition persist in this same locked load/Save.
 				selfHealRefresh(fabRoot, statusPath, st)
-				return status.Advance(st, statusPath, args[1], driver)
+				return status.Advance(st, statusPath, fabRoot, args[1], driver)
 			})
 		},
 	}

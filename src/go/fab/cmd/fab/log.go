@@ -19,7 +19,7 @@ func logCmd() *cobra.Command {
 		Short: "Append-only JSON logging to .history.jsonl",
 	}
 
-	cmd.AddCommand(logCommandCmd(), logConfidenceCmd(), logReviewCmd(), logTransitionCmd(), logDispatchCmd())
+	cmd.AddCommand(logCommandCmd(), logConfidenceCmd(), logReviewCmd(), logTransitionCmd(), logDispatchCmd(), logTaskCmd())
 	return cmd
 }
 
@@ -155,6 +155,31 @@ func logDispatchCmd() *cobra.Command {
 	cmd.Flags().StringVar(&run.Effort, "effort", "", "Resolved worker effort for start")
 	cmd.Flags().StringVar(&state, "state", "", "Native worker outcome (done or failed, required for end)")
 	return cmd
+}
+
+func logTaskCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:     "task <change> <task-id> <action>",
+		Short:   "Append a task completion to .history.jsonl",
+		Long:    "Record a completed plan task. The action must be done. Logging failures warn on stderr and exit 0.",
+		Example: "  fab log task b91h T003 done",
+		Args:    cobra.ExactArgs(3),
+		Run: func(cmd *cobra.Command, args []string) {
+			if err := runLogTask(args[0], args[1], args[2]); err != nil {
+				// Change references and filesystem paths can contain newlines.
+				message := strings.NewReplacer("\r", `\r`, "\n", `\n`).Replace(err.Error())
+				fmt.Fprintf(cmd.ErrOrStderr(), "Warning: fab log task: %s\n", message)
+			}
+		},
+	}
+}
+
+func runLogTask(changeArg, taskID, action string) error {
+	fabRoot, err := resolve.FabRoot()
+	if err != nil {
+		return err
+	}
+	return log.Task(fabRoot, changeArg, taskID, action)
 }
 
 func runLogDispatch(changeArg, action string, run log.DispatchRun, state string) error {
