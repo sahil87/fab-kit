@@ -514,6 +514,7 @@
 - **Update** [change-lifecycle](/pipeline/change-lifecycle.md) — Moved branch integration from `/fab-new` to `/fab-switch`, removed `branch:` field from `.status.yaml`, `/fab-status` uses live git query, added `--branch` flag to `/fab-switch` (q8v3)
 - **Update** [change-lifecycle](/pipeline/change-lifecycle.md) — Expanded slug word count from 2-4 to 2-6 words for more descriptive folder names (r4w8)
 - **Update** [execution-skills](/pipeline/execution-skills.md) — Added archive index maintenance step to `/fab-archive` — creates/updates `fab/changes/archive/index.md` with searchable change summaries (r4w8)
+- **Update** [execution-skills](/pipeline/execution-skills.md) — Added archive index maintenance step to `/fab-archive` — writes searchable change summaries to the legacy archive index (r4w8)
 - **Update** [planning-skills](/pipeline/planning-skills.md) — Moved branch integration from `/fab-new` to `/fab-switch`, removed `--branch` flag from `/fab-new`, `/fab-new` now calls `/fab-switch` internally (q8v3)
 - **Update** [planning-skills](/pipeline/planning-skills.md) — Expanded slug word count from 2-4 to 2-6 words in `/fab-new` folder name generation (r4w8)
 

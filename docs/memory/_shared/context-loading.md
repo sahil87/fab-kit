@@ -69,7 +69,7 @@ The closed list excludes `_naming` and `_cli-rk`. Naming and rk detection live i
 
 ### Preflight Script for Change Context
 
-Skills that operate on an active change resolve the change context by running `fab preflight [change-name]` via Bash. The command accepts an optional positional argument as a change name override. When provided, it resolves the change using case-insensitive substring matching against folder names in `fab/changes/` (excluding `archive/`) instead of reading `.fab-status.yaml`. The override is transient — `.fab-status.yaml` is never modified. When no argument is provided, it reads `.fab-status.yaml`.
+Skills that operate on an active change resolve the change context by running `fab preflight [change-name]` via Bash. The command accepts an optional positional argument as a change name override. When provided, it resolves the change using case-insensitive substring matching against active change folder names directly under `fab/changes/`. The override is transient — `.fab-status.yaml` is never modified. When no argument is provided, it reads `.fab-status.yaml`.
 
 The matching supports full folder names, partial slug matches, and 4-char random IDs (e.g., `zq9x`). Exact match takes priority; single partial match resolves directly; multiple matches or no match produce a non-zero exit with a descriptive error.
 
@@ -81,7 +81,7 @@ The 4-step validation sequence (check current, check directory, check .status.ya
 
 ### Generic fab-Command Failure Rule
 
-`_preamble.md` § Common fab Commands "Key behaviors" carries a generic failure rule covering every fab invocation, not just preflight: **any fab command that exits non-zero → STOP and surface stderr** — resumability handles the re-run. The rule is unconditional — there is no guard-marked exemption class (ye8r): `fab log command` can never trip the rule through internal failure because it owns its best-effort contract in Go — it always exits 0 given valid usage, surfacing internal failures as a stderr warning only (a cobra arg-count error is a usage error that exits 2 before RunE), so no shell guard is needed. The rule **defers to explicit per-skill handling** where a skill intentionally branches on a non-zero exit by design (e.g., `fab-proceed`'s active-change probe, `fab-discuss`'s context probe, `git-pr`'s already-shipped check, `fab-archive`'s archive-state check) — those carve-outs are unaffected. This closes the gap where only preflight (§2 step 2) had a stated non-zero-exit STOP and a mid-pipeline failure of any other fab command (e.g., `fab status finish`) had no defined handling, risking skills proceeding with silently diverged state.
+`_preamble.md` § Common fab Commands "Key behaviors" carries a generic failure rule covering every fab invocation, not just preflight: **any fab command that exits non-zero → STOP and surface stderr** — resumability handles the re-run. The rule is unconditional — there is no guard-marked exemption class (ye8r): `fab log command` can never trip the rule through internal failure because it owns its best-effort contract in Go — it always exits 0 given valid usage, surfacing internal failures as a stderr warning only (a cobra arg-count error is a usage error that exits 2 before RunE), so no shell guard is needed. The rule **defers to explicit per-skill handling** where a skill intentionally branches on a non-zero exit by design (e.g., `fab-proceed`'s active-change probe, `fab-discuss`'s context probe, `git-pr`'s already-shipped check, `fab-archive`'s partial-result reporting) — those carve-outs are unaffected. This closes the gap where only preflight (§2 step 2) had a stated non-zero-exit STOP and a mid-pipeline failure of any other fab command (e.g., `fab status finish`) had no defined handling, risking skills proceeding with silently diverged state.
 
 ### Selective Domain Loading
 
@@ -199,7 +199,7 @@ The exception set is **declared by the skill files themselves** (the preamble ne
 - `/fab-status` — declares minimal context for read-only status display. `fab preflight` checks that config and constitution exist.
 - `/docs-hydrate-memory` — ingests/generates memory content, doesn't pre-load the landscape (carries an explicit `## Context Loading` override section) (d9rs)
 - `/fab-help` — uses no context at all
-- `/fab-archive` — none beyond preflight (`fab change archive` reads `intake.md` and the backlog itself)
+- `/fab-archive` uses preflight for archive mode. Restore resolves its target directly from the ledger.
 - `/docs-hydrate-specs`, `/docs-reorg-memory`, `/docs-reorg-specs`, `/docs-distill-memory` — load their own doc-tree working sets and run without config, constitution, or an active change. `/docs-hydrate-specs` and `/docs-reorg-specs` read config when present to determine index ownership. `/docs-distill-memory` reads each target domain's topic files and only §3.2–§3.3 of `$(fab kit-path)/reference/fkf.md`; a no-arg invocation first runs a read-only heuristic survey across all domains, then loops every flagged domain sequentially — one domain per approval unit — see [distill](/memory-docs/distill.md)
 - `/fab-proceed` — skips preflight/context loading itself, delegating all pipeline context loading to `/fab-fff` (header context note)
 - `/fab-incognito` — loads a reduced 5-file `fab/project/` set (`config.yaml`, `constitution.md`, plus the three optional files) and skips **both doc indexes**; its payload is the process helpers (`_preamble` + `helpers: [_pipeline, _intake, _srad, _generation, _review, _dispatch]`) and a frontmatter-only catalog of every deployed skill, with skill bodies and the `_cli-*` partials lazy-loaded on demand. It then holds a **Standing Session Rule** for the rest of the discussion: no file under `docs/memory/` or `docs/specs/` is opened and Memory File Lookup is suspended, except a file the user names (opened without its index walk); the rule binds the discussion only — a later user-invoked skill follows its own Context Loading section. Read-blind, not trace-free: the invocation is logged via `fab log command` to the active change's history when one exists (nothing is written with no active change). Sibling of `/fab-discuss` with the opposite load profile (znw8)
@@ -210,8 +210,8 @@ The exception set is **declared by the skill files themselves** (the preamble ne
 ## Design Decisions
 
 ### Archive Is Never a Routed Next Command
-**Decision**: `/fab-archive` appears in no row of the Next-Steps state table — it is removed from the routing table entirely rather than demoted from default.
-**Why**: archiving is post-merge housekeeping whose timing fab cannot observe — the user merges by hand, sometimes days later, often in batches (PR #690 archived 9 changes at once). A routing entry that is only sometimes correct is precisely what produces the repeated "Should I run fab archive?" question. Archiving early also actively breaks the remaining manual stage: the resolver skips `archive/`, so `/git-pr-review <change>` hard-STOPs on an archived change.
+**Decision**: The state table routes pipeline commands. The user initiates `/fab-archive` as optional post-merge housekeeping.
+**Why**: The user controls merge and cleanup timing. `/git-pr-review <change>` needs the active change folder, which archive deletes.
 **Rejected**: keeping `/fab-archive` listed but non-default (still mentioned on every completed change, so the prompt persists); adding a per-skill suppression rule (treats the symptom, leaves the wrong entry in the table).
 *Introduced by*: 261008-or8g-ship-copilot-request-drop-archive-nudge
 
