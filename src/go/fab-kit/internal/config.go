@@ -59,7 +59,8 @@ func RequireManagedRepo() (*ConfigResult, error) {
 	}
 	if cfg == nil {
 		fmt.Fprintln(os.Stderr, "not in a fab-managed repo. Run 'fab init' to set one up")
-		os.Exit(ExitNotManaged)
+		BeforeExit()
+		exitProcess(ExitNotManaged)
 	}
 	return cfg, nil
 }

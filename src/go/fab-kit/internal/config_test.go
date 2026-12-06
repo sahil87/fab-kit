@@ -1,8 +1,10 @@
 package internal
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -235,8 +237,8 @@ func TestRequireManagedRepo_Managed(t *testing.T) {
 // present but the fab/.fab-version pin missing) is propagated as an error for the
 // caller to return — it collapses to exit 1 in main(), NOT the ExitNotManaged
 // path. This is the R2 guarantee that real failures stay exit 1. (The (nil, nil)
-// unmanaged case calls os.Exit and is therefore the untested thin wrapper,
-// mirroring the os.Exit branches in the fab binary's memory_index.go / doctor.go.)
+// unmanaged case ends the process; TestRequireManagedRepo_NotManaged follows it
+// through the exitProcess seam.)
 func TestRequireManagedRepo_RealError(t *testing.T) {
 	root := t.TempDir()
 	configDir := filepath.Join(root, "fab", "project")
@@ -254,5 +256,27 @@ func TestRequireManagedRepo_RealError(t *testing.T) {
 	}
 	if cfg != nil {
 		t.Errorf("expected nil config on error, got %+v", cfg)
+	}
+}
+
+// TestRequireManagedRepo_NotManaged: outside a managed repo the process ends
+// with ExitNotManaged, and BeforeExit runs first — this ending never returns
+// to main, so it is main's one chance to finish what it started.
+func TestRequireManagedRepo_NotManaged(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	var order []string
+	origBefore, origExit := BeforeExit, exitProcess
+	BeforeExit = func() { order = append(order, "before-exit") }
+	exitProcess = func(code int) { order = append(order, fmt.Sprintf("exit %d", code)) }
+	t.Cleanup(func() { BeforeExit, exitProcess = origBefore, origExit })
+
+	cfg, err := RequireManagedRepo()
+	if cfg != nil || err != nil {
+		t.Errorf("expected no config and no error outside a managed repo, got %v, %v", cfg, err)
+	}
+	want := []string{"before-exit", fmt.Sprintf("exit %d", ExitNotManaged)}
+	if !slices.Equal(order, want) {
+		t.Errorf("ending ran %v, want %v", order, want)
 	}
 }

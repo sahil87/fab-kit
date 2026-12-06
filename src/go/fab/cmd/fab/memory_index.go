@@ -314,7 +314,7 @@ func emitCheckReport(cmd *cobra.Command, report memoryindex.LossReport, jsonOut 
 			}
 			fmt.Fprintln(err, lossRemediation(report))
 		}
-		os.Exit(2)
+		exit(2)
 		return nil // unreachable — tier 2 wins over the malformed floor
 	case memoryindex.TierBenignDrift:
 		if jsonOut {
@@ -322,7 +322,7 @@ func emitCheckReport(cmd *cobra.Command, report memoryindex.LossReport, jsonOut 
 			// tier-2 os.Exit pattern) so stdout stays the only output: returning an
 			// error here would make main() print "ERROR: ..." to stderr — main()'s
 			// unconditional print is not governed by cobra's SilenceErrors.
-			os.Exit(1)
+			exit(1)
 			return nil // unreachable
 		}
 		// A blocking floor can co-occur with benign drift; the enumeration is
@@ -339,7 +339,7 @@ func emitCheckReport(cmd *cobra.Command, report memoryindex.LossReport, jsonOut 
 		// drift (the loom case: committed garbage == regenerated garbage, tier 0).
 		if hasMalformed {
 			if jsonOut {
-				os.Exit(1)
+				exit(1)
 				return nil // unreachable
 			}
 			return fmt.Errorf("%s — fix the file(s) above and re-run `fab docs-index`", blockingLabel)
