@@ -9,7 +9,7 @@ import (
 )
 
 // This file selects the dispatch mode and decides where pane workers open.
-// internal/pane handles tmux creation and identity reads and calls rk mux for
+// internal/pane handles tmux creation and identity reads and calls hexokit mux for
 // readiness, delivery, capture, and termination.
 
 // AutoReason names the chosen automatic rung and any prerequisites that forced a
@@ -73,7 +73,7 @@ func NativeAvailabilityFor(capability, hasNativeModel bool) NativeAvailability {
 	return NativeAvailable
 }
 
-// AutomaticPaneRK probes rk only when the pane rung has met its other
+// AutomaticPaneRK probes hexokit only when the pane rung has met its other
 // prerequisites. The caller uses the result as an input to SelectMode.
 func AutomaticPaneRK(preference string, tmux TmuxAvailability, hasStart bool, probe func() pane.RKAvailability) pane.RKAvailability {
 	if preference == string(ModePane) && tmux == TmuxAvailable && hasStart {
@@ -110,7 +110,7 @@ func AutomaticPaneRK(preference string, tmux TmuxAvailability, hasStart bool, pr
 // tmux is caller-supplied availability: `fab dispatch resolve` uses $TMUX
 // presence, while dispatch start replaces it with a real reachability result
 // before launching. Native availability is likewise caller-computed from CLI
-// capability and the resolved model. The caller also probes rk's support for
+// capability and the resolved model. The caller also probes hexokit's support for
 // pane mechanics. SelectMode performs no environment reads or probe I/O.
 func SelectMode(paneFlag, headlessFlag, timeoutSet, serverSet bool, preference string,
 	native NativeAvailability, interactiveCommand, headlessCommand bool, tmux TmuxAvailability, rk pane.RKAvailability,

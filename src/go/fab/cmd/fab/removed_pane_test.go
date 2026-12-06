@@ -12,11 +12,11 @@ func TestRemovedPaneCommandsExitTwoWithRKPointer(t *testing.T) {
 	for _, tt := range []struct {
 		verb, pointer string
 	}{
-		{"ready", "rk mux await --ready <pane>"},
-		{"deliver", `rk mux send <pane> "<message>"`},
-		{"capture", "rk mux capture <pane>"},
-		{"kill", "rk mux kill <pane>"},
-		{"process", "rk mux process <pane>"},
+		{"ready", "hexokit mux await --ready <pane>"},
+		{"deliver", `hexokit mux send <pane> "<message>"`},
+		{"capture", "hexokit mux capture <pane>"},
+		{"kill", "hexokit mux kill <pane>"},
+		{"process", "hexokit mux process <pane>"},
 	} {
 		t.Run(tt.verb, func(t *testing.T) {
 			for _, extra := range [][]string{nil, {"%5", "--raw", "-l", "20"}, {"--help", "--unknown"}} {

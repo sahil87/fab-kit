@@ -469,11 +469,11 @@ Grades aggregate into a **confidence score** that gates `/fab-ff`. If ambiguity 
 
 ### Multi-Agent Coordination
 
-HexoKit's operator (`rk operator`) is a long-running coordination layer that sits in its own tmux pane, observing and directing agents across other panes. It is optional and useful when running multiple agent sessions simultaneously.
+HexoKit's operator (`hexokit operator`) is a long-running coordination layer that sits in its own tmux pane, observing and directing agents across other panes. It is optional and useful when running multiple agent sessions simultaneously.
 
 | Command | Purpose |
 |---------|---------|
-| `rk operator` | Multi-agent coordination — monitoring, auto-answering, autopilot queues, dependency-aware spawning |
+| `hexokit operator` | Multi-agent coordination — monitoring, auto-answering, autopilot queues, dependency-aware spawning |
 
 [Operator ownership →](https://github.com/sahil87/fab-kit/blob/main/docs/specs/operator.md)
 

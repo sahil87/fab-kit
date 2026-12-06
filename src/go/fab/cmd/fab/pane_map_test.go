@@ -499,7 +499,7 @@ func TestParsePaneLines(t *testing.T) {
 	})
 
 	t.Run("eight-field line: canonical wins when both agent fields are set", func(t *testing.T) {
-		// Three-segment run-kit value on the canonical field, a stale legacy value beside it.
+		// Three-segment HexoKit value on the canonical field, a stale legacy value beside it.
 		input := "%3\talpha\t/home/user/repo\trunK\t2\twaiting:1751790000:48213\tidle:1600000000\t@5\n"
 		panes, err := parsePaneLines(input)
 		if err != nil {
@@ -768,7 +768,7 @@ func TestMapAgentState_Integration(t *testing.T) {
 // TestAgentJSONFields verifies the JSON agent_state / agent_idle_duration pair
 // is derived from the STRUCTURED (state, duration) pair \u2014 not from the human
 // display string \u2014 so a display-format tweak in agentColumn cannot break the
-// JSON contract (ioku cycle 2, T006; structured pair since the rk-enumeration
+// JSON contract (ioku cycle 2, T006; structured pair since the hexokit-enumeration
 // delegation, 89vn).
 func TestAgentJSONFields(t *testing.T) {
 	tests := []struct {
@@ -1802,7 +1802,7 @@ func TestPrintPaneTableWindowIDUnchanged(t *testing.T) {
 	}
 }
 
-// --- rk mux panes delegation (cli-layering Part 8, 89vn) ---
+// --- hexokit mux panes delegation (cli-layering Part 8, 89vn) ---
 
 func TestRKPanesArgs(t *testing.T) {
 	t.Run("no server", func(t *testing.T) {
@@ -1821,9 +1821,9 @@ func TestRKPanesArgs(t *testing.T) {
 	})
 }
 
-// rkPanesFixture is a two-session `rk mux panes --json` payload covering the
+// rkPanesFixture is a two-session `hexokit mux panes --json` payload covering the
 // mapping contract: reconciled agent states (idle with duration, waiting with
-// a duration fab must DROP, null), window_name→tab, window_id, and rk-only
+// a duration fab must DROP, null), window_name→tab, window_id, and hexokit-only
 // fields fab ignores.
 const rkPanesFixture = `[
   {
@@ -1864,7 +1864,7 @@ func TestParseRKPanes(t *testing.T) {
 		t.Errorf("idle agent pair = (%q, %q), want (idle, 5m)", idle.agentState, idle.agentIdleDur)
 	}
 	if idle.command != "claude" {
-		t.Errorf("command = %q, want claude (carried snapshot-internal from the rk row)", idle.command)
+		t.Errorf("command = %q, want claude (carried snapshot-internal from the hexokit row)", idle.command)
 	}
 	if panes[2].command != "zsh" {
 		t.Errorf("command = %q, want zsh", panes[2].command)
@@ -1876,11 +1876,11 @@ func TestParseRKPanes(t *testing.T) {
 			t.Fatal(err)
 		}
 		if panes[0].command != "" {
-			t.Errorf("command = %q, want empty when the rk row lacks it", panes[0].command)
+			t.Errorf("command = %q, want empty when the hexokit row lacks it", panes[0].command)
 		}
 	})
 
-	// rk reports a duration for waiting; fab's idle-only contract drops it.
+	// hexokit reports a duration for waiting; fab's idle-only contract drops it.
 	waiting := panes[1]
 	if waiting.agentState != "waiting" || waiting.agentIdleDur != "" {
 		t.Errorf("waiting agent pair = (%q, %q), want (waiting, \"\") — waiting duration must be dropped", waiting.agentState, waiting.agentIdleDur)
@@ -1937,7 +1937,7 @@ func TestParseRKPanes(t *testing.T) {
 	})
 }
 
-// stubRKSeams stubs the rk runner and the current-session resolver for the
+// stubRKSeams stubs the hexokit runner and the current-session resolver for the
 // duration of a test.
 func stubRKSeams(t *testing.T, runner func(string) ([]byte, error), session func(string) (string, error)) {
 	t.Helper()
@@ -2009,16 +2009,42 @@ func TestDiscoverPanesViaRK(t *testing.T) {
 	})
 
 	t.Run("runner error falls back", func(t *testing.T) {
-		stubRKSeams(t, func(string) ([]byte, error) { return nil, errors.New("rk not on PATH") }, nil)
+		stubRKSeams(t, func(string) ([]byte, error) { return nil, errors.New("hexokit not on PATH") }, nil)
 		if _, ok := discoverPanesViaRK(sessionAll, "", ""); ok {
-			t.Error("expected ok=false on runner error (rk absent / non-zero exit)")
+			t.Error("expected ok=false on runner error (hexokit absent / non-zero exit)")
 		}
 	})
 
 	t.Run("malformed payload falls back", func(t *testing.T) {
 		stubRKSeams(t, func(string) ([]byte, error) { return []byte("unknown command"), nil }, nil)
 		if _, ok := discoverPanesViaRK(sessionAll, "", ""); ok {
-			t.Error("expected ok=false on unparseable payload (pre-`mux panes` rk)")
+			t.Error("expected ok=false on unparseable payload (pre-`mux panes` hexokit)")
 		}
 	})
+
+	// The real runner looks up hexokit alone. An install that has only the rk
+	// alias takes the internal enumeration path, as an install without HexoKit does.
+	for _, tt := range []struct {
+		binary string
+		wantOK bool
+	}{
+		{"hexokit", true},
+		{"rk", false},
+	} {
+		t.Run("real runner with only "+tt.binary+" on PATH", func(t *testing.T) {
+			dir := t.TempDir()
+			payload := filepath.Join(dir, "panes.json")
+			if err := os.WriteFile(payload, []byte(rkPanesFixture), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			script := "#!/bin/sh\nexec /bin/cat '" + payload + "'\n"
+			if err := os.WriteFile(filepath.Join(dir, tt.binary), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir)
+			if _, ok := discoverPanesViaRK(sessionAll, "", ""); ok != tt.wantOK {
+				t.Errorf("ok = %v, want %v", ok, tt.wantOK)
+			}
+		})
+	}
 }

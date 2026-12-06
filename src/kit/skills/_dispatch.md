@@ -24,7 +24,7 @@ metadata:
   - [Dispatch-Prompt Obligations](#dispatch-prompt-obligations-bind-all-three-adapters)
 - [Stage Dispatch Procedure](#stage-dispatch-procedure)
 - [Self-Managed Stage Dispatch (ship/review-pr)](#self-managed-stage-dispatch-shipreview-pr)
-- [HexoKit (rk) Reference](#hexokit-rk-reference)
+- [HexoKit Reference](#hexokit-reference)
 
 ---
 
@@ -101,7 +101,7 @@ This section owns the launch, wait, recovery, and reap procedure. `_cli-fab-pane
 | Existing `<stage>` record | Before the fresh launch |
 |--------------------------|-------------------------|
 | None (no `.fab-dispatch/{id}/<stage>.yaml`) | Proceed to the stage-progress check below. |
-| `running` with `delivered: false` | See `_cli-fab-pane.md` § deliver for marker semantics. Inspect the pane read-only with `rk mux capture [-L <server>] <pane>`, using `pane` and the optional `server` from the status JSON. If the screen clearly shows no work was submitted (still booting, at a first-run wall, or at an idle prompt with nothing submitted), run `fab dispatch kill <change> <stage>`, then launch. If it shows submitted work, the evidence is ambiguous, or capture fails, follow the live-worker row below. Never send keys to the pane during this check. |
+| `running` with `delivered: false` | See `_cli-fab-pane.md` § deliver for marker semantics. Inspect the pane read-only with `hexokit mux capture [-L <server>] <pane>`, using `pane` and the optional `server` from the status JSON. If the screen clearly shows no work was submitted (still booting, at a first-run wall, or at an idle prompt with nothing submitted), run `fab dispatch kill <change> <stage>`, then launch. If it shows submitted work, the evidence is ambiguous, or capture fails, follow the live-worker row below. Never send keys to the pane during this check. |
 | `running` otherwise | Hold the fresh launch. Observe the dispatch with step 2's `wait`, following the recovery policy below for timeout classification and the one-restart budget. A second worker for the same stage could edit `plan.md` and return a conflicting result. When the dispatch leaves `running`, re-read its status and follow the matching row. |
 | `done`, `failed`, `failed (no-result)`, or `orphaned` | Run `fab dispatch reap <change> <stage>` before any replacement launch. See `_cli-fab-pane.md` § reap for the guard and its no-op cases. A CLI launch overwrites the record, so reap while it still identifies the old pane. |
 
@@ -165,13 +165,13 @@ On every timeout-return of `fab dispatch wait`, take a read-only peek (`fab disp
 | (c) Waiting on genuine human input | Escalate without killing; a human may answer |
 | (d) Delivered but silent — no result file, screen unchanged against the previous round | Follow the **stall guard** in § The pane readiness gate |
 
-Escalation surfaces per-mode evidence, sends `rk notify` per § HexoKit (rk) Reference behind the fail-silent `command -v rk` gate, and stops on the existing failure path; it creates no state or transition. **The pipeline NEVER sends keys to a WORKER.** Its verb set against one is exactly **peek** (read-only), **kill**, **restart**, **notify**, **stop**, **reap**. Nudging and answering a delivered worker remain operator/user actions. The single carve-out is the **pre-delivery pane** — see § The pane readiness gate, where a pane that has not yet been delivered to is not yet a worker. Use `kill` for ungated recovery. Follow step 3 for the arm gate and shared-pane rule.
+Escalation surfaces per-mode evidence, sends `hexokit notify` per § HexoKit Reference behind the fail-silent `command -v hexokit` gate, and stops on the existing failure path; it creates no state or transition. **The pipeline NEVER sends keys to a WORKER.** Its verb set against one is exactly **peek** (read-only), **kill**, **restart**, **notify**, **stop**, **reap**. Nudging and answering a delivered worker remain operator/user actions. The single carve-out is the **pre-delivery pane** — see § The pane readiness gate, where a pane that has not yet been delivered to is not yet a worker. Use `kill` for ungated recovery. Follow step 3 for the arm gate and shared-pane rule.
 
 **Pane mode is an option inside the `dispatch:`-present branch, never a third branch:**
 
 - Automatic mode passes no flag. Force `--pane` or `--headless` on `restart` only for a one-shot override. Forced prerequisites hard-error. See `_cli-fab-pane.md` § restart for re-resolution, § start for shared launch rules, flag exclusions, and exact automatic mode messages and descent reasons, § open for fresh pane prerequisites, and § fab dispatch resolve for the ladder and `reason` field.
 - See `_cli-fab-pane.md` § status for the states reachable in pane mode. It inherits the same prompt, wait, recovery, and one-restart budget. Step 3 owns its immediate and deferred reaps.
-- Pane output is tmux scrollback, not `{stage}.log`. Use `rk mux capture [-L <server>] <pane>` for peek/escalation — the socket rides `fab dispatch status <change> <stage> --json` (the `server` key) and the exact socket-included command is printed by `fab dispatch logs <change> <stage>`.
+- Pane output is tmux scrollback, not `{stage}.log`. Use `hexokit mux capture [-L <server>] <pane>` for peek/escalation — the socket rides `fab dispatch status <change> <stage> --json` (the `server` key) and the exact socket-included command is printed by `fab dispatch logs <change> <stage>`.
 - For the worker contract during steering, see § Dispatch-Prompt Obligations. Pane placement, column/sibling mechanics, identities, fallbacks, and the `opened …` / `delivered …` output forms live only in `_cli-fab-pane.md` § fab dispatch.
 
 #### The pane readiness gate
@@ -189,14 +189,14 @@ Use the runtime readiness classification in `_cli-fab-pane.md` § ready (under �
 
 3. **`fab dispatch deliver <change> <stage>`**. On success continue at step 2 of the numbered procedure (`wait`). For an error, see § Delivery failures.
 
-**Judgment rounds.** Before delivering the first prompt to a fresh pane, inspect the readiness snippet and answer a recognized first-run wall with `rk mux send <pane> [-L <server>] --key <name>` or `rk mux send <pane> [-L <server>] "<text>"`. Check the surface and socket in the report. A reused pane receives new stage instructions through `fab dispatch deliver`.
+**Judgment rounds.** Before delivering the first prompt to a fresh pane, inspect the readiness snippet and answer a recognized first-run wall with `hexokit mux send <pane> [-L <server>] --key <name>` or `hexokit mux send <pane> [-L <server>] "<text>"`. Check the surface and socket in the report. A reused pane receives new stage instructions through `fab dispatch deliver`.
 
 - **Budget: at most 2 rounds per gate.** Re-probe after each. Still not `ready` after the second ⇒ escalate.
 - **Login and credential walls escalate IMMEDIATELY and are never answered** — no round is spent, whatever the budget's state.
-- **Escalate, do not descend.** Gate exhaustion surfaces the capture evidence, sends `rk notify` behind the fail-silent `command -v rk` gate, and stops on the existing failure path, leaving the pane **alive** for a human. It does NOT fall back to headless: descent is a pre-launch capability decision, and re-making it here would silently change which adapter ran the stage.
+- **Escalate, do not descend.** Gate exhaustion surfaces the capture evidence, sends `hexokit notify` behind the fail-silent `command -v hexokit` gate, and stops on the existing failure path, leaving the pane **alive** for a human. It does NOT fall back to headless: descent is a pre-launch capability decision, and re-making it here would silently change which adapter ran the stage.
 - Escalate a wall that appears mid-stage. Follow the stall guard if delivery may have reached the pane.
 
-**Stall guard for a delivered-but-silent worker.** When `wait` returns `running` at its bound, the result is absent, and the screen is unchanged from the previous round, inspect with `rk mux capture [-L <server>] <pane>`. Readiness probes can type into a possibly live worker. If the capture shows an error or a worker that has fallen back to a shell, follow the dead-end recovery row and spend the single restart after killing the old worker. For a human-input wall escalate. For a silent screen with ambiguous evidence, re-arm `wait`. A reused hydrate pane still holds apply context, so recover a confirmed dead end through the fresh-worker fallback in § Pane-arm continuation.
+**Stall guard for a delivered-but-silent worker.** When `wait` returns `running` at its bound, the result is absent, and the screen is unchanged from the previous round, inspect with `hexokit mux capture [-L <server>] <pane>`. Readiness probes can type into a possibly live worker. If the capture shows an error or a worker that has fallen back to a shell, follow the dead-end recovery row and spend the single restart after killing the old worker. For a human-input wall escalate. For a silent screen with ambiguous evidence, re-arm `wait`. A reused hydrate pane still holds apply context, so recover a confirmed dead end through the fresh-worker fallback in § Pane-arm continuation.
 
 The gate **amortizes**: first-run walls are mostly workspace-scoped (trust is per-worktree-path), so the first gate pass in a checkout clears them for every later pane worker there and subsequent gates read `ready` on the first probe. It MAY also be run ahead of apply as a warm-up — same three steps, no special casing.
 
@@ -312,8 +312,8 @@ Check `git status --porcelain -- "fab/changes/{name}/.history.jsonl"`. If it rep
 
 ---
 
-## HexoKit (rk) Reference
+## HexoKit Reference
 
-### Command Reference (delegated to `rk skill`; fab-owned usage in `_cli-external.md`)
+### Command Reference (delegated to `hexokit skill`; fab-owned usage in `_cli-external.md`)
 
-Use `rk skill` for the tool's command surface. Follow `_cli-external.md` § Delegation and binary gate for the capability probe and version fallback. Its § Pipeline escalation send owns the `rk notify` message and title.
+Use `hexokit skill` for the tool's command surface. Follow `_cli-external.md` § Delegation and binary gate for the capability probe and version fallback. Its § Pipeline escalation send owns the `hexokit notify` message and title.

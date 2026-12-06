@@ -27,7 +27,7 @@
 > delivers a pointer after spawn, behind a readiness gate. The amendment also introduced the
 > fresh-pane judgment rounds, pane continuation, and stage-aware reap timing.
 >
-> **Amended by `260904-b4j7-gate-delegation-rk-await-ready`**. Readiness gained a delegated rk probe.
+> **Amended by `260904-b4j7-gate-delegation-rk-await-ready`**. Readiness gained a delegated hexokit probe.
 >
 > **Amended by `261203-2izi-continue-review-worker-across-rework` (2026-12-03)** — the auto-rework
 > loop continues the review worker in both lanes on the native and pane adapters. The continued
@@ -41,9 +41,9 @@
 > sequence and performs git and PR writes at ship.
 >
 > **Amended by `261206-lx0f-pane-mechanics-via-rk-mux` (2026-12-06)**. All pane readiness,
-> delivery, capture, kill, and process inspection use HexoKit's `rk mux`. Fab keeps dispatch
+> delivery, capture, kill, and process inspection use HexoKit's `hexokit mux`. Fab keeps dispatch
 > records and pane creation. The automatic selector continues to native and then headless when
-> rk lacks the required send contract.
+> hexokit lacks the required send contract.
 
 Fab runs a six-stage pipeline (`intake → apply → review → hydrate → ship → review-pr`). A **dispatched
 worker** starts in a fresh context and returns a structured result. The auto-rework loop can continue
@@ -70,13 +70,13 @@ for the role) is **CLI-neutral and adapter-independent** — see
 |---------|--------|-----------------|-------------------------|----------------------|
 | **1. Native Agent-tool** | in-harness sub-agent (Claude Code Agent tool) | the dispatched prompt itself | the held sub-agent handle (structural) | all five |
 | **2. Headless CLI** (`fab dispatch start`) | detached `sh -c` wrapper, `setsid` semantics | prompt file on the wrapper's **stdin**, with delivery to the CLI governed by gig's `prompt` mode | `{stage}.exit` + pid liveness + result file | all five |
-| **3. Interactive pane** (`fab dispatch open`) | a tmux pane running gig's `start` command for the stage's role — split into the dispatching agent's own window, or a new window when there is no pane to split | prompt **file** + a one-line **pointer** to it, **delivered post-spawn** by `fab dispatch deliver` through `rk mux send`, behind an agent-driven readiness gate | **result file** + pane liveness | `running` / `done` / `orphaned` |
+| **3. Interactive pane** (`fab dispatch open`) | a tmux pane running gig's `start` command for the stage's role — split into the dispatching agent's own window, or a new window when there is no pane to split | prompt **file** + a one-line **pointer** to it, **delivered post-spawn** by `fab dispatch deliver` through `hexokit mux send`, behind an agent-driven readiness gate | **result file** + pane liveness | `running` / `done` / `orphaned` |
 
 Adapters 2 and 3 are two **modes of the same command family** (`fab dispatch`), sharing its resolution,
 `.fab-dispatch/{id}/` state directory, refuse-if-running concurrency, and the status/kill/reap/clean
 surfaces — plus the `restart` recovery verb, which relaunches either mode from the persisted prompt and
 re-derives its mode from the current environment (see § Recovery is sequencer policy over these states). `logs` is the one verb that is **not** shared: it reads the headless wrapper's redirected
-stream, so against a pane record it refuses and names the scrollback command, `rk mux capture
+stream, so against a pane record it refuses and names the scrollback command, `hexokit mux capture
 <pane>` (carrying the recorded socket as `-L <server>` when there is one). They differ in which of the
 CLI's two gig commands they compose — `run`
 for headless, `start` for pane — and in how completion is observed. The two fields are never
@@ -163,13 +163,13 @@ the worker its prompt are two separate events with a decision between them, so t
 |------|------|---------|
 | `fab dispatch open <change> <stage>` | spawns the pane from gig's composed `start` command (nothing appended; run under the user's interactive shell) and persists the stdin prompt to `{stage}-prompt.md`; delivers **nothing** | `opened <id>/<stage> (…)` |
 | `fab dispatch open <change> <stage> --reuse-pane <from-stage>` | binds a new stage record to a completed stage's identity-checked live pane and persists stdin to `{stage}-prompt.md`; spawns and delivers nothing | `opened <id>/<stage> (pane %N, reusing <id>/<from-stage>)` |
-| `fab dispatch ready <change> <stage>` | mechanically probes whether the pane accepts typed input — gated on **agent takeover**: a foreground shell reports `booting` with a read-only capture. After takeover classification uses `rk mux await --ready` | `ready` \| `booting` \| `parked` (+ pane, socket, capture snippet) |
-| `fab dispatch deliver <change> <stage> [--prompt-file <p>]` | saves the delivered record, sends the pointer once through `rk mux send`, and settles from the receipt | `delivered <id>/<stage> (…)` |
+| `fab dispatch ready <change> <stage>` | mechanically probes whether the pane accepts typed input — gated on **agent takeover**: a foreground shell reports `booting` with a read-only capture. After takeover classification uses `hexokit mux await --ready` | `ready` \| `booting` \| `parked` (+ pane, socket, capture snippet) |
+| `fab dispatch deliver <change> <stage> [--prompt-file <p>]` | saves the delivered record, sends the pointer once through `hexokit mux send`, and settles from the receipt | `delivered <id>/<stage> (…)` |
 
 **Implementation layering.** Fab owns pane creation and map, dispatch records and locking, pane
 identity and liveness checks, and the sequencer's readiness and recovery policy. HexoKit owns the
 mechanics of readiness probes, input, capture, pane removal, and process inspection. Fab MUST use
-`rk mux` for those operations. A worker launch still composes gig's `start` command.
+`hexokit mux` for those operations. A worker launch still composes gig's `start` command.
 
 `fab dispatch start` is consequently **headless-only**: it MUST refuse a pane landing (flag or resolved
 preference) with an actionable pointer at `open`, before any state write, rather than silently launching
@@ -242,7 +242,7 @@ Mechanics, all fixed by this spec:
   carried by the pane **title** when split and the window **name** otherwise, and stored in the same
   record field either way (no schema change, no migration).
 - **Everything downstream is pane-ID keyed and therefore SHAPE-BLIND**: pane liveness, `status`,
-  `kill`, capture through `rk mux capture`, and refuse-if-running behave identically in both shapes.
+  `kill`, capture through `hexokit mux capture`, and refuse-if-running behave identically in both shapes.
   Killing a split worker leaves its siblings and the dispatcher's window intact.
   Only the `opened …` report distinguishes them (`pane %N, split, title fab-…` vs.
   `pane %N, window fab-…`).
@@ -253,29 +253,29 @@ Mechanics, all fixed by this spec:
 
   `fab dispatch deliver` MUST refuse if the pane's foreground command is a shell. Under the
   per-stage record lock it MUST stash prior completion files, then save `delivered: true` and
-  the new run token before calling `rk mux send <pane> [-L <server>] --force --json "<pointer>"`
+  the new run token before calling `hexokit mux send <pane> [-L <server>] --force --json "<pointer>"`
   once. A confirmed delivery, a `submit_unverified` receipt, or a send timeout keeps the delivered
   record. In each case, Fab closes the prior run from its stashed result, starts the new run in
   history, and discards the stash. Other send failures restore the prior record and stashed files.
-  Fab MUST report failures with rk's diagnostic and the snippet when available. A possibly
+  Fab MUST report failures with hexokit's diagnostic and the snippet when available. A possibly
   submitted prompt requires inspection before any retry.
 - **Readiness is a mechanical check followed by sequencer judgment.** Fab MUST read the
   foreground command before probing. A shell foreground MUST return `booting` with a
   read-only capture. After agent takeover, `fab dispatch ready` MUST use one
-  `rk mux await --ready <pane> [-L <server>] --timeout 20 --json` call. The `ready` report
+  `hexokit mux await --ready <pane> [-L <server>] --timeout 20 --json` call. The `ready` report
   maps to `ready`, `parked` and `settled` map to `parked`, and timeout `running` maps to
   `booting`. A `draft_present` failure maps to `parked`. A `gone` failure reports a missing
-  pane. A `narrow` report errors with the geometry, rk's 80×20 floor, and a remedy. Other
+  pane. A `narrow` report errors with the geometry, hexokit's 80×20 floor, and a remedy. Other
   failures surface the diagnostic. The three classifications exit 0. Non-ready reports carry
-  the pane, the named socket if set, and a snippet from a raw rk capture when the screen has
+  the pane, the named socket if set, and a snippet from a raw hexokit capture when the screen has
   content. Sequencer judgment and escalation are specified in `_dispatch.md` § CLI-Adapter Dispatch.
-- **Pane dispatch requires a capable rk.** Fab probes once per process for `draft_present` in
-  `rk mux send --help`. A fresh pane launch also needs a reachable tmux server and a gig
+- **Pane dispatch requires a capable hexokit.** Fab probes once per process for `draft_present` in
+  `hexokit mux send --help`. A fresh pane launch also needs a reachable tmux server and a gig
   `start` command for the resolved CLI. Explicit pane requests fail before launch or state
   writes when a prerequisite is missing. `open --reuse-pane` checks the existing pane and
   skips gig. Automatic selection skips pane and tries native, then headless. A failed real
   tmux probe re-runs selection with `pane unavailable: tmux unreachable`. Headless uses its own
-  gig command. Existing pane records require capable rk for `ready`, `deliver`, `kill`, and `reap`.
+  gig command. Existing pane records require capable hexokit for `ready`, `deliver`, `kill`, and `reap`.
 - **Mode selection = explicit overrides, then a preference ceiling**, resolved per invocation inside
   `fab dispatch start`/`restart` through the same pure selector projected by `fab dispatch resolve <stage> -o yaml`. In order,
   `--pane` ⇒ pane; `--headless` ⇒ headless; `--timeout` ⇒ headless; `--server` ⇒ pane. (`start` no longer
@@ -283,7 +283,7 @@ Mechanics, all fixed by this spec:
   pane verb itself. The ladder is therefore `restart`'s, and `start`'s means of detecting a landing it
   must hand off.) With no signal,
   start at `dispatch.mode` (default `native`) and descend only through `pane → native → headless`:
-  pane needs tmux, a gig `start` command, and a capable rk. Native needs gig's `can.native`
+  pane needs tmux, a gig `start` command, and a capable hexokit. Native needs gig's `can.native`
   and an empty or Agent-tool-aliasable model. Headless needs gig's `run` command (`can.run`).
   A native result omits `dispatch` in the resolve YAML. A CLI launch command receiving a native
   landing errors before state writes with re-resolution guidance.
@@ -294,7 +294,7 @@ Mechanics, all fixed by this spec:
 
   | Skipped rung | Reason |
   |--------------|--------|
-  | Pane | `pane unavailable: no tmux`, `pane unavailable: tmux unreachable`, `pane unavailable: no interactive_command`, `pane unavailable: rk not found`, or `pane unavailable: rk too old (rk mux send lacks draft_present)` |
+  | Pane | `pane unavailable: no tmux`, `pane unavailable: tmux unreachable`, `pane unavailable: no interactive_command`, `pane unavailable: hexokit not found`, or `pane unavailable: hexokit too old (hexokit mux send lacks draft_present)` |
   | Native | `native unavailable` or `native unavailable: model has no native alias` |
 
 - **No timeout**: `--timeout` is enforced by the headless `sh -c` wrapper (`timeout -s HUP`), which pane
@@ -320,7 +320,7 @@ Mechanics, all fixed by this spec:
   Reap MUST act only when the addressed record is pane-mode, its derived state is `done`, and the
   `dispatch.reap_done` policy (default *true*) allows it. Other states, headless records, and a disabled
   policy produce reported no-ops. A missing record is an error. Reap uses
-  `rk mux kill` on the named socket and treats an already-closed pane as a no-op. An eligible reap still kills the
+  `hexokit mux kill` on the named socket and treats an already-closed pane as a no-op. An eligible reap still kills the
   named pane if another stage is using it. Follow the shared-pane timing rule in
   `_dispatch.md` § CLI-Adapter Dispatch step 3. Reap MUST remove **no**
   `.fab-dispatch/` files (§ Cleanup). Reap is **shape-blind** like every other pane-ID-keyed operation.
@@ -492,13 +492,13 @@ sequencer MAY and MUST NOT do over the existing states:
   obligation cannot fix it.
 - **The pipeline's verbs against a WORKER are read-only-peek, kill, restart, notify, stop, reap — never
   input injection.** A sequencer MAY read a worker's evidence (`fab dispatch logs` headless /
-  `rk mux capture` pane) to tell a progressing worker from a parked one, and MUST escalate rather than
+  `hexokit mux capture` pane) to tell a progressing worker from a parked one, and MUST escalate rather than
   answer when a worker is waiting on genuine human input. Typing into a worker is the human's and the
   operator's affordance: a pipeline-side input channel would fork this contract, since the native
   adapter has no such channel at all.
 
   **Bounded carve-out — fresh pre-delivery pane.** Before the first submission, the sequencer may
-  answer a recognized first-run wall with `rk mux send` using a named key or text. The
+  answer a recognized first-run wall with `hexokit mux send` using a named key or text. The
   judgment-round budget and credential-wall escalation are specified in `_dispatch.md`
   § The pane readiness gate. After confirmed or possible submission, inspect read-only and
   follow that skill's recovery policy. A reused pane already holds stage context and receives
@@ -538,15 +538,15 @@ depends on the answer.
 A pane dispatch **borrows tmux as a launch surface**; it does not join the operator's tracked set. It
 carries a dedicated dispatch identity string (`fab-{4-char-change-id}-{stage}` — the pane **title** in the
 split shape, the window **name** in the new-window shape) and **MUST NOT** carry operator window marks
-(the operator's `rk tab mark` / `rk tab note` annotations) in **either** shape: those assert that a window
+(the operator's `hexokit tab mark` / `hexokit tab note` annotations) in **either** shape: those assert that a window
 is in the operator's tracked set and that the operator owns its lifecycle, neither of which is true of a
 pipeline dispatch. Pre-marking would make the operator's tab bar misreport what it tracks. An operator
-that genuinely tracks a window still applies the mark itself, through `rk tab mark`.
+that genuinely tracks a window still applies the mark itself, through `hexokit tab mark`.
 
 The **split shape reinforces this separation** rather than complicating it: a split worker opens **no
 window at all**, so it cannot appear in the operator's tab bar even unmarked — which is the concrete
 problem the split shape fixes (every pane worker used to surface as another window in the operator's, and
-run-kit's, window list).
+HexoKit's, window list).
 
 ### Hooks may enhance, never own
 

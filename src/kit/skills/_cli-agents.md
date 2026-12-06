@@ -30,7 +30,7 @@ metadata:
 
 ## Scope Boundary
 
-This helper owns agent-CLI interaction. The caller chooses the repo, branch, change, confirmation requirements, and wait or retry budget. Use `gig skill` for role resolution and command composition, `rk skill mux` for pane messaging and inspection commands, and `_cli-fab-pane.md` § fab pane for the fab primitives. Fab deploys the portable `.agents/skills/<skill>/SKILL.md` form for agy and kimi, which both discover it natively.
+This helper owns agent-CLI interaction. The caller chooses the repo, branch, change, confirmation requirements, and wait or retry budget. Use `gig skill` for role resolution and command composition, `hexokit skill mux` for pane messaging and inspection commands, and `_cli-fab-pane.md` § fab pane for the fab primitives. Fab deploys the portable `.agents/skills/<skill>/SKILL.md` form for agy and kimi, which both discover it natively.
 
 ## Half A — Agent-Interaction Procedures
 
@@ -38,48 +38,48 @@ This helper owns agent-CLI interaction. The caller chooses the repo, branch, cha
 
 Resolve a launch with gig from the target repo. Use `gig who <role> --json` for the role's composed `result.command.start` argv and environment references. `gig start <role>` launches in the current terminal, while `gig run <role>` takes a headless prompt on stdin. For a specific CLI, resolve the session role with `--cli <name>` so gig still supplies the CLI's fills. Model and effort overrides apply to that query or invocation only. For a pipeline stage, use `fab dispatch resolve <stage> -o yaml` and see `_cli-fab-pane.md` § fab dispatch resolve. Config retirement is documented in `_cli-fab-lifecycle.md` § fab config.
 
-**Open it in a pane.** Run `fab pane open --cli <name> [--role <role>] [-c <dir>]`. Once the agent owns the pane, use its ID with `rk mux await --ready <pane>`. Inspect a parked screen and re-probe after resolving the wall. When ready, use `rk mux send <pane> "<prompt>"`. Pass `-L <server>` when open reports a named socket. See `_cli-fab-pane.md` § fab pane for the open report.
+**Open it in a pane.** Run `fab pane open --cli <name> [--role <role>] [-c <dir>]`. Once the agent owns the pane, use its ID with `hexokit mux await --ready <pane>`. Inspect a parked screen and re-probe after resolving the wall. When ready, use `hexokit mux send <pane> "<prompt>"`. Pass `-L <server>` when open reports a named socket. See `_cli-fab-pane.md` § fab pane for the open report.
 
 For a prompt that can be passed at spawn time, use the composed argv:
 
 ```sh
-rk tab new [--session =<session>] --cwd <dir> --name <name> --ready --json -- <composed-argv…> ["<initial-prompt>"]
+hexokit tab new [--session =<session>] --cwd <dir> --name <name> --ready --json -- <composed-argv…> ["<initial-prompt>"]
 ```
 
 - Pass literal argv tokens after `--`. Pass a supported interactive initial prompt as one trailing token. For skill prompts, embed one leading invocation. A second command joined with `&&` becomes text in the first invocation's arguments. Execute a prerequisite separately or send a second prompt after the first completes.
 - Read `result.session`, `session_rung`, `window_id`, `pane_id`, and `ready` in the JSON receipt. An exact session selector is `--session =S`. For a non-ready verdict, inspect the pane before submitting.
-- `rk tab new` supplies the interactive shell fallback after the agent exits. See `_cli-fab-pane.md` § Interactive-shell launch for fab launches.
+- `hexokit tab new` supplies the interactive shell fallback after the agent exits. See `_cli-fab-pane.md` § Interactive-shell launch for fab launches.
 - Spawn-time prompting has no receipt from the agent. Use the open, probe, and send sequence above when a receipt matters. For stage-worker sequencing, see `_dispatch.md` § CLI-Adapter Dispatch and `_cli-fab-pane.md` § fab dispatch.
 
 #### Skill Prompts
 
 1. **Identify the receiver.** For a fresh launch, use `result.skill_prefix` and the command from a single gig query in the target directory or from a single `fab dispatch resolve … -o yaml` response. For an existing pane, identify the interactive CLI through its live process tree (see § Peek), including a CLI under a wrapper. Treat launch defaults, model labels, screen text, and nested tool processes as insufficient evidence. The explicit skill prefix is `$` for Codex and `/` for other or unknown receivers.
-2. **Compose one prompt.** Render `<prefix><skill>[ <arguments>]` with arguments verbatim. Pass it as one argv token at spawn or through `rk mux send <pane> "<prompt>"` after § Pre-Send Validation. Protect a literal Codex `$` prefix from expansion by the invoking shell.
+2. **Compose one prompt.** Render `<prefix><skill>[ <arguments>]` with arguments verbatim. Pass it as one argv token at spawn or through `hexokit mux send <pane> "<prompt>"` after § Pre-Send Validation. Protect a literal Codex `$` prefix from expansion by the invoking shell.
 3. Apply prefixes only to explicit skill invocations. Send ordinary prompts, answers, keys, `Read <path> and execute it.` pointers, and native controls such as `/loop` and `/clear` in their own input forms.
 
 ### Pre-Send Validation
 
 1. **Refresh pane identity.** Use `fab pane map [--all-sessions] [--json]` to check that the pane and socket are current.
-2. **Match intent to state.** Route an unattended command to an idle agent. Use `rk mux send --answer` for a question on a waiting agent after checking the current screen with § Peek. Leave active agents to finish. Unknown state can still allow a send with a warning, so capture before acting. See `rk skill mux` for the gate, explicit override, and named-key inputs. See `_cli-fab-pane.md` § Agent state for the state convention.
+2. **Match intent to state.** Route an unattended command to an idle agent. Use `hexokit mux send --answer` for a question on a waiting agent after checking the current screen with § Peek. Leave active agents to finish. Unknown state can still allow a send with a warning, so capture before acting. See `hexokit skill mux` for the gate, explicit override, and named-key inputs. See `_cli-fab-pane.md` § Agent state for the state convention.
 
 ### Delivery Probe (the printed-prompt trap)
 
-A slash command visible after a prompt glyph can be printed output. Inspect the screen and use rk's receipt to tell whether input was submitted. If rk reports `submit_unverified`, inspect the pane before any resend. A changed composer or a failed staged send can leave the text in the input. See `rk skill mux` for the send contract and `_cli-fab-pane.md` § deliver for dispatch record handling.
+A slash command visible after a prompt glyph can be printed output. Inspect the screen and use hexokit's receipt to tell whether input was submitted. If hexokit reports `submit_unverified`, inspect the pane before any resend. A changed composer or a failed staged send can leave the text in the input. See `hexokit skill mux` for the send contract and `_cli-fab-pane.md` § deliver for dispatch record handling.
 
 ### Peek
 
-- **Screen:** `rk mux capture <pane> [-l N] [--json|--raw]`. Use a wider tail (for example `-l 50`) when wraps can hide the prompt. Accept the bare JSON object or the object under `result` in an `ok: true` envelope. An `ok: false` envelope with `error` signals a failure.
-- **State:** Use the Agent column in `fab pane map` or the reconciled state in `rk mux capture --json`. See `_cli-fab-pane.md` § Agent state. Capture is the fallback when a pane is uninstrumented or state is unknown.
-- **Waiting question:** `rk mux capture <pane> --lines 40 --classify --json` provides the detected class and matching snippet. Use the screen or report to decide what input fits. See `rk skill mux` for its schema.
-- **Process tree and removal:** `rk mux process <pane> [--json]` identifies the live harness, with the instrumented live PID taking precedence when available. Use the state-gated `rk mux kill <pane>` for removal and consult `rk skill mux` for refusal and override behavior.
+- **Screen:** `hexokit mux capture <pane> [-l N] [--json|--raw]`. Use a wider tail (for example `-l 50`) when wraps can hide the prompt. Accept the bare JSON object or the object under `result` in an `ok: true` envelope. An `ok: false` envelope with `error` signals a failure.
+- **State:** Use the Agent column in `fab pane map` or the reconciled state in `hexokit mux capture --json`. See `_cli-fab-pane.md` § Agent state. Capture is the fallback when a pane is uninstrumented or state is unknown.
+- **Waiting question:** `hexokit mux capture <pane> --lines 40 --classify --json` provides the detected class and matching snippet. Use the screen or report to decide what input fits. See `hexokit skill mux` for its schema.
+- **Process tree and removal:** `hexokit mux process <pane> [--json]` identifies the live harness, with the instrumented live PID taking precedence when available. Use the state-gated `hexokit mux kill <pane>` for removal and consult `hexokit skill mux` for refusal and override behavior.
 
 ### Await
 
 Prefer a worker result artifact at a named path. Its presence survives scrollback and is readable even after the pane closes. When the worker's output contract cannot name an artifact, choose a detectable screen pattern or use pane state if instrumented.
 
-- `rk mux await <pane> [--until <states>] [--file <path>] [--timeout <dur>]` waits for state or file. `rk mux send --await` composes send and wait. A `gone` report exits `1`. See `rk skill mux` for reports and timeout behavior.
+- `hexokit mux await <pane> [--until <states>] [--file <path>] [--timeout <dur>]` waits for state or file. `hexokit mux send --await` composes send and wait. A `gone` report exits `1`. See `hexokit skill mux` for reports and timeout behavior.
 - With only a screen pattern, capture at a fixed, unhurried interval for the chosen signal (for example the agent's summary line or a requested sentinel string).
-- A worker can invoke `rk notify` as its last act when the caller requests a notification. Follow `_cli-external.md` § Delegation and binary gate.
+- A worker can invoke `hexokit notify` as its last act when the caller requests a notification. Follow `_cli-external.md` § Delegation and binary gate.
 
 ## Half B — CLI Dictionary
 

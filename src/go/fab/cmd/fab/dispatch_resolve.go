@@ -42,7 +42,7 @@ func dispatchResolveCmd() *cobra.Command {
 			"--cli, --model and --effort are forwarded to gig only when supplied (--model=\n" +
 			"clears the model). The rung descends pane → native → headless from dispatch.mode\n" +
 			"against what gig reports for the CLI. Pane requires tmux, a gig start command\n" +
-			"and an rk whose mux send help lists draft_present. No reachable rung exits 1.",
+			"and a hexokit whose mux send help lists draft_present. No reachable rung exits 1.",
 		Example: `  fab dispatch resolve apply -o yaml
   fab dispatch resolve review --model opus
   fab dispatch resolve session`,

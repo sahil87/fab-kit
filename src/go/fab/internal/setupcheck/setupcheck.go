@@ -39,7 +39,7 @@ type Severity int
 const (
 	// OK is a passing check — rendered as a ✓ row, never counted against the run.
 	OK Severity = iota
-	// Info is an informational note (rk absent, unconfigured CLI missing,
+	// Info is an informational note (hexokit absent, unconfigured CLI missing,
 	// kit cache unresolvable) — advisory only.
 	Info
 	// Warn is a real but non-breaking condition (unviable-but-descending

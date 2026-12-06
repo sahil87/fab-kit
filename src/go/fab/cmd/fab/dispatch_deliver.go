@@ -20,13 +20,13 @@ func dispatchDeliverCmd() *cobra.Command {
 	var promptFile string
 	cmd := &cobra.Command{
 		Use:   "deliver <change> <stage>",
-		Short: "Send an opened pane worker a pointer to its prompt through rk mux",
-		Long: "Send a one-line pointer to the stage prompt through one rk mux send call.\n" +
+		Short: "Send an opened pane worker a pointer to its prompt through hexokit mux",
+		Long: "Send a one-line pointer to the stage prompt through one hexokit mux send call.\n" +
 			"Delivery refuses while the foreground is a shell or a stage is still running\n" +
 			"in the pane.\n\n" +
 			"Use --prompt-file to send a continuation into a completed, live worker. Fab\n" +
 			"records the new attempt and clears the previous completion files before\n" +
-			"sending. If rk reports submit_unverified or send times out, inspect before any resend.\n" +
+			"sending. If hexokit reports submit_unverified or send times out, inspect before any resend.\n" +
 			"The record remains delivered because the prompt may have been submitted.\n" +
 			"Other send failures restore the previous attempt.",
 		Example: `  # Initial delivery, after the readiness gate reports ready
@@ -124,7 +124,7 @@ func checkDeliveryRecord(dir, stage string, expected *dispatch.Dispatch) error {
 
 func sendPaneDelivery(cmd *cobra.Command, gate *pane.Gate, dir, stage, pointerPath string, prior, pending *dispatch.Dispatch, stash []stashedSignal) (pane.DeliveryOutcome, error) {
 	// Once published, the record prevents a blind resend even if fab exits
-	// before it receives rk's receipt.
+	// before it receives hexokit's receipt.
 	if err := dispatch.Save(dir, stage, pending); err != nil {
 		restoreStash(cmd, stash)
 		return pane.DeliveryFailed, err

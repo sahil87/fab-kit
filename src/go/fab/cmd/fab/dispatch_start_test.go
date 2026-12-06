@@ -825,8 +825,8 @@ func TestDispatchStart_PanePreferenceDescendsWhenRKIsTooOld(t *testing.T) {
 	t.Setenv("TMUX", "/tmp/tmux-test/default,1,0")
 	stubDispatchRKCapability(t, pane.RKTooOld)
 	_, stderr, err := runStartCapturingStderr(t, "prompt", id, "apply")
-	if err != nil || !strings.Contains(stderr, "pane unavailable: rk too old (rk mux send lacks draft_present)") {
-		t.Fatalf("start = %q, %v; want headless descent naming rk's missing capability", stderr, err)
+	if err != nil || !strings.Contains(stderr, "pane unavailable: hexokit too old (hexokit mux send lacks draft_present)") {
+		t.Fatalf("start = %q, %v; want headless descent naming hexokit's missing capability", stderr, err)
 	}
 	dir := dispatch.DirFor(repoRoot, id)
 	t.Cleanup(func() { waitDispatchDone(t, dir, "apply") })

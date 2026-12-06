@@ -19,7 +19,7 @@ import (
 // internal/dispatch's TmuxAvailability enum — presence/absence only, the same
 // resolution `fab dispatch resolve` uses; a reachability upgrade is dispatch start's
 // job) and the PATH presence of the pipeline's helper tools. gh/yq absence is
-// Warn (pipeline tooling). rk absence is Info because native and headless
+// Warn (pipeline tooling). hexokit absence is Info because native and headless
 // dispatch can run without it. ProbeDispatchMode evaluates the pane rung.
 func ProbeEnvironment(lookPath LookPathFunc, tmuxEnv string) []Finding {
 	var findings []Finding
@@ -43,7 +43,7 @@ func ProbeEnvironment(lookPath LookPathFunc, tmuxEnv string) []Finding {
 	}{
 		{"gh", Warn, "needed by the ship/review-pr stages"},
 		{"yq", Warn, "needed by kit scripts and skills"},
-		{"rk", Info, "required for pane dispatch"},
+		{"hexokit", Info, "required for pane dispatch"},
 	} {
 		if path, err := lookPath(tool.name); err == nil {
 			findings = append(findings, Finding{

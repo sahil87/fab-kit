@@ -16,7 +16,7 @@ import (
 
 // dispatchOpenCmd opens or reuses a pane and saves the stage prompt. A fresh
 // worker may need first-run judgment before the sequencer can deliver its prompt
-// through rk mux. A fresh open requires rk, reachable tmux, and a gig start
+// through hexokit mux. A fresh open requires hexokit, reachable tmux, and a gig start
 // command before it writes dispatch state.
 func dispatchOpenCmd() *cobra.Command {
 	// Declared before the command literal so RunE can close over it; addLaunchFlags
@@ -36,7 +36,7 @@ func dispatchOpenCmd() *cobra.Command {
 			"${SHELL:-/bin/sh} -i -c '...', so rc-exported env such as auth tokens is\n" +
 			"present), so prompt delivery no longer depends on whether a CLI\n" +
 			"accepts a positional prompt.\n\n" +
-			"Pane dispatch requires an rk whose mux send help lists draft_present. A fresh\n" +
+			"Pane dispatch requires a hexokit whose mux send help lists draft_present. A fresh\n" +
 			"open also requires reachable tmux and a gig start command. A missing\n" +
 			"prerequisite fails the launch.\n\n" +
 			"With --reuse-pane, open records the live pane of a completed stage in the same\n" +

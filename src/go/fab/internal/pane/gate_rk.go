@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	rkBinary       = "rk"
+	rkBinary       = "hexokit"
 	rkReadyTimeout = 20
 	rkReadyMinCols = 80
 	rkReadyMinRows = 20
@@ -43,13 +43,13 @@ const DispatchRKLockBudget = rkHelpDeadline +
 	max(rkAwaitDeadline+rkCaptureDeadline, rkSendDeadline+rkCaptureDeadline, rkKillDeadline) +
 	3*subprocessOutputGrace
 
-// RKAvailability is the installed rk's ability to drive pane dispatch.
+// RKAvailability is the installed hexokit's ability to drive pane dispatch.
 type RKAvailability string
 
 const (
 	RKAvailable RKAvailability = "available"
-	RKNotFound  RKAvailability = "rk not found"
-	RKTooOld    RKAvailability = "rk too old (rk mux send lacks " + rkReasonDraftPresent + ")"
+	RKNotFound  RKAvailability = "hexokit not found"
+	RKTooOld    RKAvailability = "hexokit too old (hexokit mux send lacks " + rkReasonDraftPresent + ")"
 )
 
 // Err returns the diagnostic shared by explicit pane commands.
@@ -130,7 +130,7 @@ type rkEnvelope struct {
 	Error  *rkFailure `json:"error"`
 }
 
-// runRKMuxJSON honors rk's JSON error even when the child exits nonzero.
+// runRKMuxJSON honors hexokit's JSON error even when the child exits nonzero.
 // An inconsistent or unreadable envelope is an operational error.
 func runRKMuxJSON(limit time.Duration, args []string) (rkResult, error) {
 	out, stderr, runErr := runRK(limit, args...)
@@ -147,9 +147,9 @@ func runRKMuxJSON(limit time.Duration, args []string) (rkResult, error) {
 		stderr = []byte(out)
 	}
 	if runErr != nil {
-		return rkResult{}, StderrError(fmt.Errorf("rk %s: %w", args[1], runErr), stderr)
+		return rkResult{}, StderrError(fmt.Errorf("hexokit %s: %w", args[1], runErr), stderr)
 	}
-	return rkResult{}, StderrError(fmt.Errorf("rk %s returned an unreadable JSON response", args[1]), stderr)
+	return rkResult{}, StderrError(fmt.Errorf("hexokit %s returned an unreadable JSON response", args[1]), stderr)
 }
 
 // A deadline or a pipe-drain timeout can interrupt a receipt after the

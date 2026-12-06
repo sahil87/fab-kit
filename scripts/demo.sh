@@ -15,7 +15,8 @@ COMMAND_KILL_GRACE="1s"
 DEMO_CHANGE_ID="dm01"
 DEMO_DATE="2000-01-01T00:00:00Z"
 LOCAL_VERSIONS=".fab-kit/local-versions"
-UNAVAILABLE_CLIS=(claude codex rk wt gh tmux)
+# rk stays shadowed so a Before build that still runs the alias cannot reach a host install.
+UNAVAILABLE_CLIS=(claude codex hexokit rk wt gh tmux)
 
 usage_error() {
   printf '%s\n' "$1" 'Usage: just demo <name> [--before [<ref>]]' >&2

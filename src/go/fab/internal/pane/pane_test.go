@@ -399,7 +399,7 @@ func TestParseAgentState(t *testing.T) {
 		{"unknown state token", "bogus:1751800000", "", 0, false},
 		{"empty state token", ":1751800000", "", 0, false},
 		{"trailing empty epoch", "idle:", "", 0, false},
-		// run-kit's three-segment form: "<state>:<epoch>:<pid>" — pid validated, ignored
+		// HexoKit's three-segment form: "<state>:<epoch>:<pid>" — pid validated, ignored
 		{"waiting with epoch and pid", "waiting:1751790000:48213", "waiting", 1751790000, true},
 		{"idle with epoch and pid", "idle:1751800000:1", "idle", 1751800000, true},
 		{"zero pid is malformed", "idle:1751800000:0", "", 0, false},
@@ -545,7 +545,7 @@ func tmuxSocketDir(t *testing.T, name string) string {
 }
 
 // TestReadAgentStateOption_Integration drives the full reader against a real
-// tmux server, simulating run-kit's `rk agent setup` hook writer via
+// tmux server, simulating HexoKit's `hexokit agent setup` hook writer via
 // `tmux set-option -p <option> "<state>:<epoch>"`. It covers the unknown case
 // (neither option set), the canonical @rk_pane_agent_state read, and the
 // dual-read contract: legacy-only panes still resolve, and when both names are

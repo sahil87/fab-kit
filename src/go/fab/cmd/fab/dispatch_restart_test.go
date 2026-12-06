@@ -836,8 +836,8 @@ func TestDispatchRestart_ExplicitPaneRequiresCapableRK(t *testing.T) {
 	stubDispatchRKCapability(t, pane.RKTooOld)
 	for _, args := range [][]string{{id, "apply", "--pane"}, {id, "apply", "--server", "work"}} {
 		_, stderr, err := runRestartCapturingStderr(t, args...)
-		if err == nil || !strings.Contains(err.Error(), "rk too old") || !strings.Contains(err.Error(), "brew upgrade hexokit") {
-			t.Errorf("restart %v = %v; want old rk and remedy", args, err)
+		if err == nil || !strings.Contains(err.Error(), "hexokit too old") || !strings.Contains(err.Error(), "brew upgrade hexokit") {
+			t.Errorf("restart %v = %v; want old hexokit and remedy", args, err)
 		}
 		if strings.Contains(stderr, "dispatch selection:") {
 			t.Errorf("explicit restart %v descended: %s", args, stderr)

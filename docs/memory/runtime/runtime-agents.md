@@ -8,12 +8,12 @@ description: "HexoKit agent-state ownership, the tmux pane option and legacy fal
 
 ## Overview
 
-HexoKit's `rk agent setup` hooks write agent activity to the tmux pane option
+HexoKit's `hexokit agent setup` hooks write agent activity to the tmux pane option
 `@rk_pane_agent_state`. Fab's `pane map` reads reconciled state from
-`rk mux panes --json` when available. Direct tmux enumeration reads the same
-option convention when rk enumeration is unavailable. See
+`hexokit mux panes --json` when available. Direct tmux enumeration reads the same
+option convention when hexokit enumeration is unavailable. See
 [Pane Commands](/runtime/pane-commands.md) for map and
-[Stage Dispatch](/runtime/dispatch.md) for the rk requirement on pane workers.
+[Stage Dispatch](/runtime/dispatch.md) for the hexokit requirement on pane workers.
 
 ## Requirements
 
@@ -26,9 +26,9 @@ fab reads the tmux **pane user option** `@rk_pane_agent_state`, whose value is `
 @rk_pane_agent_state = "waiting:1751790000:48213" # current hooks append the agent pid
 ```
 
-The option name follows run-kit's `@rk_<scope>_<name>` scheme — tmux format expansion resolves `#{@opt}` by walking pane → window → session → global, so the scope is encoded in the name. **Legacy fallback**: the retired unscoped name `@rk_agent_state` is read when the canonical option is unset on the pane. Hook generations installed before run-kit's rename write only the retired name, and run-kit dual-writes both names during its deprecation window; when both are set the canonical value wins. The canonical name is written by run-kit from the first release after v3.18.7 (the one carrying run-kit PR #755, its dual-read change) — older `rk agent setup` hooks write only `@rk_agent_state`. Removing the fallback is a follow-up sequenced after run-kit drops its own legacy reads (see run-kit `docs/specs/agent-state.md` § Naming / Deprecation window).
+The option name follows HexoKit's `@rk_<scope>_<name>` scheme — tmux format expansion resolves `#{@opt}` by walking pane → window → session → global, so the scope is encoded in the name. **Legacy fallback**: the retired unscoped name `@rk_agent_state` is read when the canonical option is unset on the pane. Hook generations installed before HexoKit's rename write only the retired name, and HexoKit dual-writes both names during its deprecation window; when both are set the canonical value wins. The canonical name is written by HexoKit from the first release after v3.18.7 (the one carrying HexoKit PR #755, its dual-read change) — older `hexokit agent setup` hooks write only `@rk_agent_state`. Removing the fallback is a follow-up sequenced after HexoKit drops its own legacy reads (see HexoKit `docs/specs/agent-state.md` § Naming / Deprecation window).
 
-| State | Meaning | Trigger (run-kit writer) |
+| State | Meaning | Trigger (HexoKit writer) |
 |-------|---------|--------------------------|
 | `active` | Turn in progress | UserPromptSubmit / PreToolUse fired, no terminal event since |
 | `waiting` | Blocked on a human | Notification: permission_prompt / elicitation_dialog / agent_needs_input; PermissionRequest for agents that have it |
@@ -36,15 +36,15 @@ The option name follows run-kit's `@rk_<scope>_<name>` scheme — tmux format ex
 | *(option absent)* | No instrumented agent in this pane | render `—`, treat as **unknown** |
 
 - The **epoch segment is mandatory.** Consumers compute idle duration from it (`now - epoch`, formatted by `FormatIdleDuration`) and can apply staleness heuristics (an Esc-interrupted agent can leave a stale `active`). A value without a parseable `:epoch` segment is **unknown**, not a bare state.
-- The **pid segment is optional and ignored.** Current run-kit hooks append the agent process pid as a third segment; fab validates it (positive integer) and discards it — PID-liveness reconciliation is rk's. Two-segment values remain valid. A consequence: agent state cannot detect an agent *exit* — nothing rewrites the option when the agent process dies, so after an exited interactive agent's `; exec "$SHELL"` shell fallback takes the pane over (see [agent-primitives.md](/runtime/agent-primitives.md) § Spawn composition), the option still reads the agent's last value (typically `idle`). Exit detection therefore keys on the pane's foreground `command`, never on agent state.
-- **Absent / unparseable / unknown-token → unknown.** An absent option, an unknown state token (outside `{active, waiting, idle}`), a wrong segment count, a missing/non-integer epoch, or a malformed pid all resolve to unknown — displayed as `—`, and treated by gating consumers (`rk mux send`) as a distinct warn-and-send "unknown" case.
+- The **pid segment is optional and ignored.** Current HexoKit hooks append the agent process pid as a third segment; fab validates it (positive integer) and discards it — PID-liveness reconciliation is hexokit's. Two-segment values remain valid. A consequence: agent state cannot detect an agent *exit* — nothing rewrites the option when the agent process dies, so after an exited interactive agent's `; exec "$SHELL"` shell fallback takes the pane over (see [agent-primitives.md](/runtime/agent-primitives.md) § Spawn composition), the option still reads the agent's last value (typically `idle`). Exit detection therefore keys on the pane's foreground `command`, never on agent state.
+- **Absent / unparseable / unknown-token → unknown.** An absent option, an unknown state token (outside `{active, waiting, idle}`), a wrong segment count, a missing/non-integer epoch, or a malformed pid all resolve to unknown — displayed as `—`, and treated by gating consumers (`hexokit mux send`) as a distinct warn-and-send "unknown" case.
 
-**Schema ownership is run-kit's.** The `"<state>:<epoch_seconds>[:<pid>]"` grammar and the option name are run-kit's contract (`docs/specs/agent-state.md` in run-kit; constitution Principle X "Hooks Carry Only the Underivable"). When run-kit changes the format or the name, adapting fab's reader is a fab-kit change (xdmh is one such adaptation) — the divergence risk is accepted.
+**Schema ownership is HexoKit's.** The `"<state>:<epoch_seconds>[:<pid>]"` grammar and the option name are HexoKit's contract (`docs/specs/agent-state.md` in HexoKit; constitution Principle X "Hooks Carry Only the Underivable"). When HexoKit changes the format or the name, adapting fab's reader is a fab-kit change (xdmh is one such adaptation) — the divergence risk is accepted.
 
 **Map reads** use the `#{@rk_pane_agent_state}` and `#{@rk_agent_state}`
 fields of `tmux list-panes -F` on the direct path. The canonical field wins
-when nonempty. The delegated path takes rk's reconciled state directly.
-For a standalone capture with state, use `rk mux capture --json`.
+when nonempty. The delegated path takes hexokit's reconciled state directly.
+For a standalone capture with state, use `hexokit mux capture --json`.
 
 #### Scenario: idle pane resolves to a duration
 
@@ -101,7 +101,7 @@ The entire `.fab-runtime.yaml` `_agents` producer subsystem was **deleted wholes
 ### HexoKit writes the shared agent state
 
 **Decision**: Read agent activity from the HexoKit pane-option convention.
-Map accepts rk's reconciled enumeration or reads the option through tmux.
+Map accepts hexokit's reconciled enumeration or reads the option through tmux.
 
 **Why**: One writer covers the supported harnesses. Map can still show
 available data through direct tmux enumeration, and absent instrumentation
@@ -113,7 +113,7 @@ maps to unknown.
 
 ### Epoch suffix mandatory; unknown is a first-class outcome
 **Decision**: The read contract is `"<state>:<epoch_seconds>[:<pid>]"` — the epoch is **required**, and an absent option / unknown token / missing-or-bad epoch all collapse to a single **unknown** outcome (rendered `—`).
-**Why**: The epoch lets consumers compute idle duration and apply staleness heuristics (an Esc-interrupted agent can leave a stale `active`), so a value without it carries no usable duration and is treated as unparseable rather than a bare state. Collapsing absent/unknown/unparseable into one "unknown" keeps the reader a simple, correct pure function (`parseAgentState`) and gives the send-gate consumers one clean "no instrumented agent here" signal. No staleness heuristic ships — a stale `active` still refuses gated sends (`rk mux send`; `--force` is the escape hatch), and heuristics are a consumer follow-up.
+**Why**: The epoch lets consumers compute idle duration and apply staleness heuristics (an Esc-interrupted agent can leave a stale `active`), so a value without it carries no usable duration and is treated as unparseable rather than a bare state. Collapsing absent/unknown/unparseable into one "unknown" keeps the reader a simple, correct pure function (`parseAgentState`) and gives the send-gate consumers one clean "no instrumented agent here" signal. No staleness heuristic ships — a stale `active` still refuses gated sends (`hexokit mux send`; `--force` is the escape hatch), and heuristics are a consumer follow-up.
 **Rejected**: Optional epoch (loses duration and the staleness signal). Distinct outcomes for absent-vs-malformed (no reader acts on the distinction; one "unknown" is enough). A v1 staleness heuristic (simplest correct reader wins; `--force` already covers the stuck-active case).
 *Introduced by*: 260705-ioku-divest-agent-state-production
 
@@ -132,12 +132,12 @@ every pane in map.
 
 ### Dual-read via two targeted `show-options -pv` calls, not one format read
 **Decision**: `ReadAgentStateOption` reads `@rk_pane_agent_state` with `show-options -pv`, and only when that read errors (unset) or is empty repeats the identical read for `@rk_agent_state`. `map`'s fallback format string carries both names as adjacent fields and `parsePaneLines` prefers the canonical one.
-**Why**: `show-options -p` reads the pane scope strictly and keeps the existing error→unknown mapping; `#{@opt}` format expansion walks pane → window → session → global — the scope leak run-kit's `@rk_<scope>_<name>` rename exists to remove. The second call fires only for legacy-hook and uninstrumented panes, so instrumented panes on current hooks pay nothing extra.
-**Rejected**: One `tmux display-message -p -t <pane> -F '#{@rk_pane_agent_state}\t#{@rk_agent_state}'` call — fewer subprocesses, but it inherits outer-scope values and changes the missing-option failure mode. Reading only the canonical name — breaks every pane still written by a pre-rename hook generation until the user re-runs `rk agent setup`.
+**Why**: `show-options -p` reads the pane scope strictly and keeps the existing error→unknown mapping; `#{@opt}` format expansion walks pane → window → session → global — the scope leak HexoKit's `@rk_<scope>_<name>` rename exists to remove. The second call fires only for legacy-hook and uninstrumented panes, so instrumented panes on current hooks pay nothing extra.
+**Rejected**: One `tmux display-message -p -t <pane> -F '#{@rk_pane_agent_state}\t#{@rk_agent_state}'` call — fewer subprocesses, but it inherits outer-scope values and changes the missing-option failure mode. Reading only the canonical name — breaks every pane still written by a pre-rename hook generation until the user re-runs `hexokit agent setup`.
 *Introduced by*: 260828-xdmh-rk-pane-agent-state-option
 
 ### Tolerate, don't consume, the pid segment
 **Decision**: `parseAgentState` accepts two or three segments, validates a present pid as a positive integer, and discards it.
-**Why**: Current run-kit hooks write `state:epoch:pid` for rk's PID-liveness reconciler; a last-colon split would read `waiting:1751790000` as the state token and resolve every current value to unknown. Validating rather than ignoring the segment honours run-kit's "malformed ⇒ wholly unknown" contract, and fab has no consumer for the pid itself. The discard has one load-bearing consequence: nothing rewrites the option when the agent process exits, so the value is **stale after exit** — dispatch reads `pane_current_command` for takeover and checks pane identity and liveness separately from the state option.
-**Rejected**: Splitting on the first colon and ignoring the tail (accepts garbage the writer contract calls malformed). Surfacing the pid in `fab pane` output (no consumer; rk owns liveness). Reading the pid segment for fab-side liveness checks (would still leave the stale-state problem — the option is not rewritten on exit — and duplicates rk's reconciler).
+**Why**: Current HexoKit hooks write `state:epoch:pid` for hexokit's PID-liveness reconciler; a last-colon split would read `waiting:1751790000` as the state token and resolve every current value to unknown. Validating rather than ignoring the segment honours HexoKit's "malformed ⇒ wholly unknown" contract, and fab has no consumer for the pid itself. The discard has one load-bearing consequence: nothing rewrites the option when the agent process exits, so the value is **stale after exit** — dispatch reads `pane_current_command` for takeover and checks pane identity and liveness separately from the state option.
+**Rejected**: Splitting on the first colon and ignoring the tail (accepts garbage the writer contract calls malformed). Surfacing the pid in `fab pane` output (no consumer; hexokit owns liveness). Reading the pid segment for fab-side liveness checks (would still leave the stale-state problem — the option is not rewritten on exit — and duplicates hexokit's reconciler).
 *Introduced by*: 260828-xdmh-rk-pane-agent-state-option; *Updated by*: 260829-1xqx-agent-exit-shell-fallback (the stale-after-exit consequence named, as the `agent_exited` predicate's motivation)

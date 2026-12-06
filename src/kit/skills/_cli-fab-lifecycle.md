@@ -143,7 +143,7 @@ The wizard asks for `dispatch.mode` using the viable choices for the environment
 `fab setup check` is read-only, launches no panes or agents, and works outside a fab repo without a project pin. It reports:
 
 - The CLIs gig resolves for `session`, `worker`, `review`, and `fast`, including custom CLIs. Missing selected binaries are failures. Unselected CLIs are informational. Without gig, resolution uses the Claude Code fallback.
-- `$TMUX` presence, missing `gh` or `yq` warnings, and optional `rk` availability.
+- `$TMUX` presence, missing `gh` or `yq` warnings, and optional `hexokit` availability.
 - Binary, cached kit, and project-pin versions. Skew warns and a `dev` version is reported without comparison.
 - `dispatch.mode` viability for the configured worker. A reachable lower rung warns with the descent reason. No reachable rung is a failure.
 

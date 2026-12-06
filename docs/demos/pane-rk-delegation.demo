@@ -1,4 +1,4 @@
-# The rig supplies an rk stub without draft_present. Codex dispatches through the CLI.
+# The rig supplies a hexokit stub without draft_present. Codex dispatches through the CLI.
 fab pane --help
 fab pane ready %5 --json
 fab pane deliver %5 --text "Read prompt.md and execute it."

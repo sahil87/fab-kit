@@ -1,6 +1,6 @@
 ---
 name: _cli-external
-description: "Fab integration reference for wt, idea, hop, tmux, and rk (HexoKit)."
+description: "Fab integration reference for wt, idea, hop, tmux, and hexokit (HexoKit)."
 user-invocable: false
 disable-model-invocation: true
 metadata:
@@ -20,7 +20,7 @@ metadata:
 - tmux
   - Commands
   - Usage Notes
-- rk (HexoKit)
+- hexokit (HexoKit)
   - Pipeline escalation send
   - Agent messaging
   - Pane peek/kill/process
@@ -31,7 +31,7 @@ Use `<tool> skill` for usage and `<tool> help-dump` or `<tool> <command> --help`
 
 ### Delegation and binary gate
 
-For informational reads, use `command -v <tool> >/dev/null 2>&1` before calling `wt`, `idea`, `hop`, or `rk`. If absent, skip silently. The `<tool> skill` bundle is static raw Markdown on stdout, with exit `0` and empty stderr on success. If the binary exists but the skill call fails or returns no content, silently use the hosted bundle. [wt](https://hexokit.com/wt/skill/) · [idea](https://hexokit.com/idea/skill/) · [hop](https://hexokit.com/hop/skill/) · [HexoKit](https://hexokit.com/docs/skill/)
+For informational reads, use `command -v <tool> >/dev/null 2>&1` before calling `wt`, `idea`, `hop`, or `hexokit`. If absent, skip silently. The `<tool> skill` bundle is static raw Markdown on stdout, with exit `0` and empty stderr on success. If the binary exists but the skill call fails or returns no content, silently use the hosted bundle. [wt](https://hexokit.com/wt/skill/) · [idea](https://hexokit.com/idea/skill/) · [hop](https://hexokit.com/hop/skill/) · [HexoKit](https://hexokit.com/docs/skill/)
 
 ### The `help-dump` contract
 
@@ -66,24 +66,24 @@ Without `-t`, the window lands in the ambient session.
 ### Usage Notes
 
 - For panes across sessions, `fab pane map --all-sessions --json` includes each pane's own main-worktree root as `repo`, or `null` when unresolved.
-- Use § Agent messaging and § Pane peek/kill/process for existing panes. See `_cli-agents.md` § Spawn Composition for opening agents with `rk tab new`.
+- Use § Agent messaging and § Pane peek/kill/process for existing panes. See `_cli-agents.md` § Spawn Composition for opening agents with `hexokit tab new`.
 
-## rk (HexoKit)
+## hexokit (HexoKit)
 
-`rk` is the short invocation for HexoKit. Follow § Delegation and binary gate for its skill bundle and live environment queries. Resolve the server URL at use time with `rk url`. See `rk skill` § Where am I for session and pane discovery. [HexoKit skill](https://hexokit.com/docs/skill/#where-am-i)
+`hexokit` is the HexoKit command. Follow § Delegation and binary gate for its skill bundle and live environment queries. Resolve the server URL at use time with `hexokit url`. See `hexokit skill` § Where am I for session and pane discovery. [HexoKit skill](https://hexokit.com/docs/skill/#where-am-i)
 
 ### Pipeline escalation send (fab-owned)
 
-Fab uses the fail-silent `rk notify` command for non-blocking escalation. See `_dispatch.md` § CLI-Adapter Dispatch for when to send.
+Fab uses the fail-silent `hexokit notify` command for non-blocking escalation. See `_dispatch.md` § CLI-Adapter Dispatch for when to send.
 
 ```sh
-rk notify "{change}: {summary} ({repo})" --title "Fab: strategic question"
+hexokit notify "{change}: {summary} ({repo})" --title "Fab: strategic question"
 ```
 
 ### Agent messaging (fab-owned — pointer)
 
-For `rk mux send` and `rk mux await` in skills, see `_cli-agents.md` § Pre-Send Validation and § Await. For command contracts, use `rk skill mux`.
+For `hexokit mux send` and `hexokit mux await` in skills, see `_cli-agents.md` § Pre-Send Validation and § Await. For command contracts, use `hexokit skill mux`.
 
 ### Pane peek/kill/process (fab-owned — pointer)
 
-See `_cli-agents.md` § Peek for the uses of `rk mux capture`, `rk mux kill`, and `rk mux process`. For stage-worker use, see `_cli-fab-pane.md` § Pane dispatch requirements.
+See `_cli-agents.md` § Peek for the uses of `hexokit mux capture`, `hexokit mux kill`, and `hexokit mux process`. For stage-worker use, see `_cli-fab-pane.md` § Pane dispatch requirements.

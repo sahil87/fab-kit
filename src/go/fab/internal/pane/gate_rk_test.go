@@ -16,8 +16,8 @@ func stubRK(t *testing.T, runner func(...string) (string, []byte, error)) {
 	t.Helper()
 	old := runRKCommand
 	runRKCommand = func(ctx context.Context, name string, args ...string) (string, []byte, error) {
-		if _, ok := ctx.Deadline(); !ok || name != "rk" {
-			t.Errorf("rk call lacks deadline or has wrong executable %q", name)
+		if _, ok := ctx.Deadline(); !ok || name != "hexokit" {
+			t.Errorf("hexokit call lacks deadline or has wrong executable %q", name)
 		}
 		return runner(args...)
 	}
@@ -39,7 +39,7 @@ func TestRKCapability(t *testing.T) {
 			dir := t.TempDir()
 			t.Setenv("PATH", dir)
 			if tt.calls > 0 {
-				if err := os.WriteFile(filepath.Join(dir, "rk"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+				if err := os.WriteFile(filepath.Join(dir, "hexokit"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -66,15 +66,39 @@ func TestRKCapability(t *testing.T) {
 	}
 }
 
+// An install that predates the canonical name has only the rk alias on PATH.
+// Fab runs hexokit alone, so the probe reports it missing without calling rk.
+func TestRKCapabilityIgnoresRKAlias(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	alias := "#!/bin/sh\necho 'Drafts are refused with draft_present.'\n"
+	if err := os.WriteFile(filepath.Join(dir, "rk"), []byte(alias), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stubRK(t, func(args ...string) (string, []byte, error) {
+		t.Errorf("probe ran %v with only the rk alias on PATH", args)
+		return "", nil, nil
+	})
+	oldCapability := rkCapability
+	rkCapability = sync.OnceValue(probeRKCapability)
+	t.Cleanup(func() { rkCapability = oldCapability })
+	if got := RKCapability(); got != RKNotFound {
+		t.Errorf("capability = %q, want %q", got, RKNotFound)
+	}
+	if got := "pane unavailable: " + string(RKNotFound); got != "pane unavailable: hexokit not found" {
+		t.Errorf("descent reason = %q", got)
+	}
+}
+
 func TestRunRKDeadline(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "rk"), []byte("#!/bin/sh\nexec /bin/sleep 30\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "hexokit"), []byte("#!/bin/sh\nexec /bin/sleep 30\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
 	_, _, err := runRK(100*time.Millisecond, "mux", "send")
 	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("rk send error = %v, want context deadline exceeded", err)
+		t.Fatalf("hexokit send error = %v, want context deadline exceeded", err)
 	}
 }
 
@@ -122,7 +146,7 @@ func TestRKMuxJSON(t *testing.T) {
 		{name: "delivered", out: `{"ok":true,"result":{"report":"delivered","target":"%5","server":"work","enter":true}}`, want: rkResult{Report: "delivered"}},
 		{name: "unverified", out: `{"ok":false,"error":{"code":"operational","message":"could not verify","hint":"inspect","reason":"submit_unverified"}}`, runErr: exit, wantError: "could not verify", reason: "submit_unverified"},
 		{name: "killed", out: `{"ok":true,"result":{"report":"killed","target":"%1"}}`, want: rkResult{Report: "killed"}},
-		{name: "process error", stderr: "rk unavailable", runErr: exit, wantError: "rk unavailable"},
+		{name: "process error", stderr: "hexokit unavailable", runErr: exit, wantError: "hexokit unavailable"},
 		{name: "unreadable output", out: "unexpected text", wantError: "unexpected text"},
 		{name: "empty report", out: `{"ok":true,"result":{}}`, wantError: "unreadable JSON response"},
 		{name: "missing ok", out: `{"error":{"message":"could not verify","reason":"submit_unverified"}}`, wantError: "unreadable JSON response"},

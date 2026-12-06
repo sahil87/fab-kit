@@ -400,12 +400,12 @@ func TestDispatchResolve_DescendsWithoutCapableRK(t *testing.T) {
 	fake.Who(t, "worker", gigtest.ClaudeAnswer("worker"))
 	_, native := resolveYAML(t, "apply")
 	if _, present := native["dispatch"]; present {
-		t.Errorf("expected native dispatch with rk missing: %v", native["dispatch"])
+		t.Errorf("expected native dispatch with hexokit missing: %v", native["dispatch"])
 	}
 	fake.Who(t, "worker", gigtest.CodexAnswer("worker"))
 	_, headless := resolveYAML(t, "apply")
 	landing := dispatchBlock(t, headless)
-	if landing["rung"] != "headless" || landing["reason"] != "pane unavailable: rk not found; native unavailable" {
-		t.Errorf("dispatch = %v, want headless with the missing rk reason", landing)
+	if landing["rung"] != "headless" || landing["reason"] != "pane unavailable: hexokit not found; native unavailable" {
+		t.Errorf("dispatch = %v, want headless with the missing hexokit reason", landing)
 	}
 }

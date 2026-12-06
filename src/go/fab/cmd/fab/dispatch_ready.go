@@ -16,15 +16,15 @@ func dispatchReadyCmd() *cobra.Command {
 		Short: "Probe whether an opened pane worker can accept typed input (ready / booting / parked)",
 		Long: "Check whether a worker opened by fab dispatch open can accept input.\n\n" +
 			"A shell foreground reports booting and only captures the screen. Once the\n" +
-			"agent has taken over, rk mux await --ready probes with a 20-second timeout.\n" +
-			"The probe requires a capable rk and refuses while this or another stage is\n" +
+			"agent has taken over, hexokit mux await --ready probes with a 20-second timeout.\n" +
+			"The probe requires a capable hexokit and refuses while this or another stage is\n" +
 			"running in the same pane.\n\n" +
 			"  ready    the pane accepts input. Use fab dispatch deliver.\n" +
-			"  booting  the pane is still a shell or rk timed out. Wait and re-probe.\n" +
-			"  parked   the screen has settled, rk found a wall, or rk detected a draft.\n\n" +
+			"  booting  the pane is still a shell or hexokit timed out. Wait and re-probe.\n" +
+			"  parked   the screen has settled, hexokit found a wall, or hexokit detected a draft.\n\n" +
 			"All three reports exit 0. Booting and parked include the pane, its socket if\n" +
-			"named, and a capture snippet when the screen has content. A pane below rk's\n" +
-			"80x20 readiness floor or a failed rk probe exits 1.",
+			"named, and a capture snippet when the screen has content. A pane below hexokit's\n" +
+			"80x20 readiness floor or a failed hexokit probe exits 1.",
 		Example: `  fab dispatch ready b91h apply`,
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -34,7 +34,7 @@ func dispatchReadyCmd() *cobra.Command {
 }
 
 // runDispatchReady checks the live worker under the dispatch record lock.
-// The mid-stage guard also protects readiness because rk may probe the input.
+// The mid-stage guard also protects readiness because hexokit may probe the input.
 func runDispatchReady(cmd *cobra.Command, changeArg, stage string) error {
 	dir, _, err := resolveDispatchDir(changeArg)
 	if err != nil {
@@ -83,7 +83,7 @@ func runDispatchReady(cmd *cobra.Command, changeArg, stage string) error {
 }
 
 // loadPaneDispatch checks that a record names a live pane worker and that
-// the installed rk can drive it. The caller holds the dispatch record lock.
+// the installed hexokit can drive it. The caller holds the dispatch record lock.
 func loadPaneDispatch(dir, changeArg, stage, verb string) (*dispatch.Dispatch, error) {
 	rec, err := loadDispatchRecord(dir, changeArg, stage)
 	if err != nil {

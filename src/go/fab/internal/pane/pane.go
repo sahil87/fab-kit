@@ -1,4 +1,4 @@
-// Package pane manages tmux pane creation, identity reads, and rk mux calls.
+// Package pane manages tmux pane creation, identity reads, and hexokit mux calls.
 package pane
 
 import (
@@ -16,22 +16,22 @@ import (
 )
 
 // AgentStateOption is the tmux pane user option that carries an agent's
-// lifecycle state, written by run-kit's `rk agent setup` global agent-harness
-// hooks and read by the fab pane commands. The name follows run-kit's
+// lifecycle state, written by HexoKit's `hexokit agent setup` global agent-harness
+// hooks and read by the fab pane commands. The name follows HexoKit's
 // @rk_<scope>_<name> scheme (scope encoded in the name because tmux format
 // expansion walks pane → window → session → global). Its value is
 // "<state>:<epoch_seconds>[:<pid>]" where state is one of the AgentState*
 // constants below; the optional pid segment is validated and ignored by fab
 // (see parseAgentState). fab is a pure CONSUMER of this convention — it never
-// writes the option (run-kit owns the schema); it reads it with plain tmux
-// commands, so there is no dependency on run-kit software being installed.
+// writes the option (HexoKit owns the schema); it reads it with plain tmux
+// commands, so there is no dependency on HexoKit software being installed.
 const AgentStateOption = "@rk_pane_agent_state"
 
 // LegacyAgentStateOption is the pre-scope-prefix name of AgentStateOption.
-// Hook generations installed before run-kit's rename write only this name,
-// and run-kit dual-writes both during its deprecation window, so readers
+// Hook generations installed before HexoKit's rename write only this name,
+// and HexoKit dual-writes both during its deprecation window, so readers
 // consult it only when AgentStateOption is unset on the pane. Dropping this
-// fallback is a follow-up sequenced after run-kit removes its own legacy
+// fallback is a follow-up sequenced after HexoKit removes its own legacy
 // reads.
 const LegacyAgentStateOption = "@rk_agent_state"
 
@@ -111,7 +111,7 @@ func StderrError(err error, stderr []byte) error {
 // IsPaneMissing reports whether tmux stderr indicates a missing pane (as
 // opposed to other tmux failures such as a dead server or socket error).
 // Matching is case-insensitive substring, mirroring tmux's "can't find pane"
-// / "no such pane" wording in tmux and rk diagnostics.
+// / "no such pane" wording in tmux and hexokit diagnostics.
 func IsPaneMissing(stderr []byte) bool {
 	s := strings.ToLower(string(stderr))
 	return strings.Contains(s, "can't find pane") ||
@@ -166,12 +166,12 @@ func validatePaneResult(paneID, out string, stderr []byte, err error) error {
 	return nil
 }
 
-// Capture returns rk's raw capture bytes for the named pane.
+// Capture returns hexokit's raw capture bytes for the named pane.
 func Capture(server, paneID string, lines int) (string, error) {
 	args := rkMuxArgs([]string{"capture"}, paneID, server, "--raw", "-l", strconv.Itoa(lines))
 	out, stderr, err := runRK(rkCaptureDeadline, args...)
 	if err != nil {
-		return "", StderrError(fmt.Errorf("rk capture for pane %s: %w", paneID, err), stderr)
+		return "", StderrError(fmt.Errorf("hexokit capture for pane %s: %w", paneID, err), stderr)
 	}
 	return out, nil
 }
@@ -359,9 +359,9 @@ func ReadFabCurrent(wtRoot string) (string, string) {
 // parseAgentState parses the raw value of the agent-state pane option
 // ("<state>:<epoch_seconds>[:<pid>]") into its state token and epoch. The
 // value has exactly two or three colon-separated segments: a state token in
-// {active, waiting, idle}, an integer epoch, and — written by current run-kit
+// {active, waiting, idle}, an integer epoch, and — written by current HexoKit
 // hooks — an optional positive-integer pid of the agent process. fab does not
-// consume the pid (PID-liveness reconciliation is rk's), but per run-kit's
+// consume the pid (PID-liveness reconciliation is hexokit's), but per HexoKit's
 // contract a malformed value is WHOLLY unknown, so the segment is validated
 // when present. It returns ok=false for an empty value, any other segment
 // count, a non-integer epoch, a non-positive or non-integer pid, or an
@@ -421,8 +421,8 @@ func AgentDisplayFromOption(raw string) (state, idleDuration string) {
 // AgentStateDurationFromOption converts a raw agent-state option value into
 // the (state, state-duration) pair — the duration is the formatted age of the
 // state's epoch for waiting AND idle ("" for active/unknown). It is the
-// operator tick's candidates state_duration source on the internal (rk-less)
-// enumeration path; the delegated rk path carries rk's agent_state_duration
+// operator tick's candidates state_duration source on the internal (hexokit-less)
+// enumeration path; the delegated hexokit path carries hexokit's agent_state_duration
 // verbatim instead. idle_duration keeps its idle-only meaning
 // (AgentDisplayFromOption) — this helper never feeds it.
 func AgentStateDurationFromOption(raw string) (state, stateDuration string) {
@@ -453,7 +453,7 @@ func AgentStateDurationFromOption(raw string) (state, stateDuration string) {
 // errors (unset) or yields an empty value is the identical read repeated for
 // LegacyAgentStateOption. Two targeted `show-options -pv` calls are used rather
 // than one `display-message -F` with both keys because `#{@opt}` format
-// expansion walks pane → window → session → global — the scope leak run-kit's
+// expansion walks pane → window → session → global — the scope leak HexoKit's
 // rename exists to remove — while `show-options -p` reads the pane scope
 // strictly and keeps the error→unknown mapping above. The second call fires
 // only for legacy-hook and uninstrumented panes.

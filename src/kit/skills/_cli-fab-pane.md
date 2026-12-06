@@ -33,11 +33,11 @@ metadata:
 
 ## fab pane
 
-Use `fab pane map` to list panes and `fab pane open` to spawn an interactive agent. Both accept `--server <name>` or `-L <name>` for a named tmux socket. The default uses `$TMUX` or the default socket. Usage errors exit `2`. See `_cli-agents.md` § Peek for pane capture, process inspection, and removal through rk.
+Use `fab pane map` to list panes and `fab pane open` to spawn an interactive agent. Both accept `--server <name>` or `-L <name>` for a named tmux socket. The default uses `$TMUX` or the default socket. Usage errors exit `2`. See `_cli-agents.md` § Peek for pane capture, process inspection, and removal through hexokit.
 
 ### Agent state
 
-`map` reports `active` for a turn in progress, `waiting` for a human-input wall, and `idle` for a completed turn. HexoKit's `rk agent setup` hooks write the tmux pane option `@rk_pane_agent_state` for the supported harnesses listed in `rk agent setup --help`. Fab reads it and falls back to `@rk_agent_state` if unset.
+`map` reports `active` for a turn in progress, `waiting` for a human-input wall, and `idle` for a completed turn. HexoKit's `hexokit agent setup` hooks write the tmux pane option `@rk_pane_agent_state` for the supported harnesses listed in `hexokit agent setup --help`. Fab reads it and falls back to `@rk_agent_state` if unset.
 
 Format is `<state>:<epoch_seconds>[:<pid>]`. The epoch is mandatory and only `idle` reports a duration since it. A supplied pid must be a positive integer. An absent or malformed option reports unknown (`—` in tables, `null` in JSON). Fab's direct reads leave the recorded state as-is regardless of age. HexoKit reconciles its own state reports.
 
@@ -62,7 +62,7 @@ Table order is `Session` (only with `--all-sessions`), `Pane`, `WinIdx`, `Tab`, 
 
 Opens without a dispatch record. Gig resolves the requested CLI and role (default `session`) in the pane's working directory, including outside a fab repo. A pipeline stage is also accepted as a role selector. Launch uses gig's `start` under § Interactive-shell launch. With `$TMUX_PANE` set and no explicit socket, it splits the caller's pane. Otherwise it opens an unnamed window.
 
-A gig error exits `1` with gig's message. A missing `start` exits `1` with a reference to `gig clis show <name>`. Tmux spawn errors exit `3`. Text success is `opened pane %N (CLI <name>)` plus `server: <name>` for a named socket. JSON success is `{pane,cli,server}`, with `server: null` on the default socket. Once the agent takes over, probe with `rk mux await --ready <pane>` and send the prompt with `rk mux send <pane> "<message>"`. Pass `-L <server>` when the report names a socket.
+A gig error exits `1` with gig's message. A missing `start` exits `1` with a reference to `gig clis show <name>`. Tmux spawn errors exit `3`. Text success is `opened pane %N (CLI <name>)` plus `server: <name>` for a named socket. JSON success is `{pane,cli,server}`, with `server: null` on the default socket. Once the agent takes over, probe with `hexokit mux await --ready <pane>` and send the prompt with `hexokit mux send <pane> "<message>"`. Pass `-L <server>` when the report names a socket.
 
 ### Removed pane verbs
 
@@ -70,11 +70,11 @@ These commands exit `2` with their replacement on stderr. Carry the socket with 
 
 | Removed | Replacement |
 |---------|-------------|
-| `fab pane ready` | `rk mux await --ready <pane>` |
-| `fab pane deliver` | `rk mux send <pane> "<message>"` |
-| `fab pane capture` | `rk mux capture <pane>` |
-| `fab pane kill` | `rk mux kill <pane>` |
-| `fab pane process` | `rk mux process <pane>` |
+| `fab pane ready` | `hexokit mux await --ready <pane>` |
+| `fab pane deliver` | `hexokit mux send <pane> "<message>"` |
+| `fab pane capture` | `hexokit mux capture <pane>` |
+| `fab pane kill` | `hexokit mux kill <pane>` |
+| `fab pane process` | `hexokit mux process <pane>` |
 
 ## fab dispatch
 
@@ -97,9 +97,9 @@ Worktree-local state lives at `.fab-dispatch/{id}/`, with `id` the stable 4-char
 
 ### Pane dispatch requirements
 
-Pane dispatch requires HexoKit on PATH with `draft_present` in `rk mux send --help`. Fab checks once per process. Automatic selection skips pane when rk is missing or too old and tries native, then headless. Explicit pane requests and `ready`, `deliver`, `kill`, and `reap` on an existing pane record exit `1` with the cause and a HexoKit install or upgrade hint. For a headless launch, use `fab dispatch start <change> <stage> --headless` or `fab dispatch restart <change> <stage> --headless`.
+Pane dispatch requires HexoKit on PATH with `draft_present` in `hexokit mux send --help`. Fab checks once per process. Automatic selection skips pane when hexokit is missing or too old and tries native, then headless. Explicit pane requests and `ready`, `deliver`, `kill`, and `reap` on an existing pane record exit `1` with the cause and a HexoKit install or upgrade hint. For a headless launch, use `fab dispatch start <change> <stage> --headless` or `fab dispatch restart <change> <stage> --headless`.
 
-Fab allows 25 seconds for the rk readiness command around its own 20-second wait, 30 seconds for send, and 5 seconds each for capture, kill, and the capability probe. It allows one additional second to drain subprocess output.
+Fab allows 25 seconds for the hexokit readiness command around its own 20-second wait, 30 seconds for send, and 5 seconds each for capture, kill, and the capability probe. It allows one additional second to drain subprocess output.
 
 ### Worker run history
 
@@ -154,7 +154,7 @@ dispatch:                  # omitted for native
 
 - Parse `result` as gig's recognized schema-1 fields. Values pass through without fab validating the model or effort. See `_cli-agents.md` § Skill Prompts for `result.skill_prefix`.
 - `model_alias` is an Agent-tool alias (`opus`, `sonnet`, `haiku`, `fable`). A bare alias passes through and a versioned Claude model maps by family prefix (for example `claude-opus-`). Empty models and models without an alias yield `""`. On a native result, an empty alias means inherit the session model. Native effort is advisory. See `_dispatch.md` § Stage Dispatch Procedure.
-- Selection begins at `dispatch.mode` (default `native`) and descends through `pane → native → headless`. The pane rung requires `$TMUX`, `result.command.start`, and a capable rk (see § Pane dispatch requirements). Native requires `result.can.native` and an empty or aliasable model. Headless requires `result.can.run`. A native result omits `dispatch`. The other rungs emit `dispatch.rung` and the shell-quoted gig `start` or `run` command, with env prefixes such as `NAME="$REF"`. `dispatch.reason` is present on descent and joins the skipped-rung reasons from § start with semicolons.
+- Selection begins at `dispatch.mode` (default `native`) and descends through `pane → native → headless`. The pane rung requires `$TMUX`, `result.command.start`, and a capable hexokit (see § Pane dispatch requirements). Native requires `result.can.native` and an empty or aliasable model. Headless requires `result.can.run`. A native result omits `dispatch`. The other rungs emit `dispatch.rung` and the shell-quoted gig `start` or `run` command, with env prefixes such as `NAME="$REF"`. `dispatch.reason` is present on descent and joins the skipped-rung reasons from § start with semicolons.
 - Without gig, the built-in Claude Code fallback has an empty model and effort and `can.native: true`. Stderr says once per process `fab: gig is not installed; every agent role falls back to Claude Code with its default model (install gig to choose agents per role)`. Gig warnings pass through to stderr.
 - The query works outside a project using the project-free cascade. See `_cli-fab-lifecycle.md` § fab config for retired keys and cascade rules.
 - Human output uses one line per field: `selector`, `role`, `cli`, `model`, `effort`, `model_alias`, and `rung`. CLI rungs also carry `command` and any `reason`. Use YAML for parsing.
@@ -185,7 +185,7 @@ Headless launch survives the sequencer exiting. The wrapper reads the saved prom
 Headless stdout is `dispatched <id>/<stage> (pid N, pgid N)`. Automatic launch adds `, mode: <rung> (preferred)` or `, mode: <rung> (descended: <reasons>)` inside the parentheses. A descent also prints `dispatch selection: <mode message>` on stderr. Reasons appear in ladder order, separated by `; `:
 
 - `pane unavailable: no tmux`, `pane unavailable: tmux unreachable`, or `pane unavailable: no interactive_command` (missing gig `start`).
-- `pane unavailable: rk not found` or `pane unavailable: rk too old (rk mux send lacks draft_present)`.
+- `pane unavailable: hexokit not found` or `pane unavailable: hexokit too old (hexokit mux send lacks draft_present)`.
 - `native unavailable` or `native unavailable: model has no native alias`.
 
 #### Interactive-shell launch
@@ -196,7 +196,7 @@ For interactive tab spawns that retain a shell after the CLI exits, place `; exe
 
 ### open — `fab dispatch open <change> <stage> [--server <name> | --reuse-pane <from-stage>]`
 
-Both forms save stdin as the target stage's prompt and leave delivery to § deliver. Both forms require a capable rk. Fresh open also requires a reachable tmux socket and the resolved CLI's `start` command. Missing prerequisites fail before launch and persistence. The worktree root is the worker's cwd.
+Both forms save stdin as the target stage's prompt and leave delivery to § deliver. Both forms require a capable hexokit. Fresh open also requires a reachable tmux socket and the resolved CLI's `start` command. Missing prerequisites fail before launch and persistence. The worktree root is the worker's cwd.
 
 With `$TMUX_PANE` set and no explicit socket, fresh workers open as splits in the caller's window, in the worker column governed by `dispatch.column_width`. When a live sibling worker is already in that window, the new split stacks below it in the same column. A planned split under `dispatch.min_cols` or `dispatch.min_rows` (defaults `50`, `18`) opens a detached, manually-sized window (200×50) with a warning. A failed geometry probe keeps the split. Titles label panes for display. Sibling placement and targeting rely on pane identity. With no caller pane or an explicit socket, open uses a new window. The pane ID is stable across placement shapes. Removing a split worker leaves its siblings and the caller's window in place.
 
@@ -208,22 +208,22 @@ On a publish failure the prior target files are restored. To recover an interrup
 
 ### ready — `fab dispatch ready <change> <stage>`
 
-Uses the pane and socket from the dispatch record. A shell in the foreground reports `booting` with a read-only capture. Once the agent takes over, Fab calls `rk mux await --ready <pane> [-L <server>] --timeout 20 --json` once and maps its report.
+Uses the pane and socket from the dispatch record. A shell in the foreground reports `booting` with a read-only capture. Once the agent takes over, Fab calls `hexokit mux await --ready <pane> [-L <server>] --timeout 20 --json` once and maps its report.
 
-| rk receipt | Fab outcome |
+| hexokit receipt | Fab outcome |
 |------------|-------------|
 | `ready` | `ready` |
 | `parked`, `settled`, or failure with `draft_present` | `parked` |
 | `running` | `booting` |
 | Failure with `gone` | Pane-not-found error |
-| `narrow` | Error with the observed geometry and rk's 80×20 floor. Widen the pane or set `dispatch.min_cols` and `dispatch.min_rows` to `80` and `20`. |
-| Other failure or unreadable receipt | Error with rk's diagnostic and a capture when available |
+| `narrow` | Error with the observed geometry and hexokit's 80×20 floor. Widen the pane or set `dispatch.min_cols` and `dispatch.min_rows` to `80` and `20`. |
+| Other failure or unreadable receipt | Error with hexokit's diagnostic and a capture when available |
 
-The three classifications exit `0`. The first line is the classification. For `booting` and `parked`, Fab adds `pane: %N`, `server: <name>` when named, and `--- last 20 lines ---` above the snippet when the screen contains text. Fab reads the snippet with `rk mux capture --raw` and drops trailing blank padding. See `_dispatch.md` § The pane readiness gate for judgment and escalation.
+The three classifications exit `0`. The first line is the classification. For `booting` and `parked`, Fab adds `pane: %N`, `server: <name>` when named, and `--- last 20 lines ---` above the snippet when the screen contains text. Fab reads the snippet with `hexokit mux capture --raw` and drops trailing blank padding. See `_dispatch.md` § The pane readiness gate for judgment and escalation.
 
 ### deliver — `fab dispatch deliver <change> <stage> [--prompt-file <path>]`
 
-Use the stored stage prompt by default. An alternate path is relative to the repository root unless absolute. Fab uses a repo-relative pointer where possible and sends it through one `rk mux send <pane> [-L <server>] --force --json "<pointer>"` call. See `_dispatch.md` § Worker Continuation for which prompt to deliver.
+Use the stored stage prompt by default. An alternate path is relative to the repository root unless absolute. Fab uses a repo-relative pointer where possible and sends it through one `hexokit mux send <pane> [-L <server>] --force --json "<pointer>"` call. See `_dispatch.md` § Worker Continuation for which prompt to deliver.
 
 **Record gates for dispatch ready and deliver.** Require a pane record on its recorded socket. A headless record refuses with a pointer to `start`. A dead pane refuses with a pointer to `restart` (see the identity rule there). Missing dispatch records fail as in § status. Refuse before any keystroke when `delivered: true` and the addressed record has no result:
 
@@ -235,13 +235,13 @@ Both verbs also refuse if a running sibling stage of the same change occupies th
 
 Deliver checks that the prompt file exists and that the foreground command has left the shell. A shell refusal reports `pane is booting, not ready` with a snippet. Under the per-stage record lock, Fab sets aside the prior result and exit files and saves the new `run` token with `delivered: true` before sending. A crash in that interval leaves the record at `running` and blocks another send.
 
-| rk receipt | Fab outcome |
+| hexokit receipt | Fab outcome |
 |------------|-------------|
 | `delivered` | Keeps the new record and prints `delivered <id>/<stage> (pane %N, prompt <path>)`. |
 | `submit_unverified` or a send timeout | Keeps the delivered record and discards the stashed files. The prompt may have been submitted. Inspect the pane before any resend. |
 | Other failure, exec error, or unreadable receipt | Restores the prior record and completion files, including their mtimes. For `composer_changed` or `staged_send_failure`, the pointer may still be staged in the input. |
 
-Failures exit `1` with rk's message, its reason when present, and the snippet when available. Each delivery issues one send. On a confirmed or unverified submission, Fab closes an open prior run at its saved result file's mtime and appends the new start with the record's launch kind, or `continuation` when `--prompt-file` was supplied. If the new result is already present, it appends the matching end before returning.
+Failures exit `1` with hexokit's message, its reason when present, and the snippet when available. Each delivery issues one send. On a confirmed or unverified submission, Fab closes an open prior run at its saved result file's mtime and appends the new start with the record's launch kind, or `continuation` when `--prompt-file` was supplied. If the new result is already present, it appends the matching end before returning.
 
 ### restart — `fab dispatch restart <change> <stage> [--timeout <secs>] [--pane] [--headless] [--server <name>]`
 
@@ -285,17 +285,17 @@ Reports the same state, text or JSON shape, and record errors as § status. Alre
 
 Prints the headless log. `--tail 0` prints the whole file. Missing log errors with `no dispatch log for <change>/<stage>`.
 
-For a pane record, logs exits `1` with the scrollback command `rk mux capture <pane>` or `rk mux capture -L <server> <pane>` on its named socket. This hint still appears if the pane or socket is absent. See § restart for the exception when the pane ID has been recycled.
+For a pane record, logs exits `1` with the scrollback command `hexokit mux capture <pane>` or `hexokit mux capture -L <server> <pane>` on its named socket. This hint still appears if the pane or socket is absent. See § restart for the exception when the pane ID has been recycled.
 
 ### kill — `fab dispatch kill <change> <stage>`
 
-Use this recovery verb in any state. It uses the recorded mode and sends SIGTERM then SIGHUP to the headless process group, or runs `rk mux kill <pane> [-L <server>] --force --json` on the recorded socket. Pane records require a capable rk. A launch using `--timeout` can leave the timed command in a separate process group outside the wrapper's kill. After `open --reuse-pane`, either record can target the shared pane. See § Worker run history for the terminal event `kill` records.
+Use this recovery verb in any state. It uses the recorded mode and sends SIGTERM then SIGHUP to the headless process group, or runs `hexokit mux kill <pane> [-L <server>] --force --json` on the recorded socket. Pane records require a capable hexokit. A launch using `--timeout` can leave the timed command in a separate process group outside the wrapper's kill. After `open --reuse-pane`, either record can target the shared pane. See § Worker run history for the terminal event `kill` records.
 
 An already-dead worker is a successful no-op, reported as `dispatch <change>/<stage> already dead (pid N); nothing to kill` or `dispatch <change>/<stage> already dead (pane %N); nothing to kill`. Missing records fail. See § restart for pane identity checks. Kill writes no marker, so an ended worker with no result or exit signal reads `orphaned`.
 
 ### reap — `fab dispatch reap <change> <stage>`
 
-Reap requires a capable rk for a pane record and sends the same rk kill as § kill on the recorded socket. It acts only on a pane-mode record in `done` with effective `dispatch.reap_done: true` (the default). Resolve the preference via the normal config cascade. Config is consulted only for a done pane record. An unreadable config warns and falls back to `true`.
+Reap requires a capable hexokit for a pane record and sends the same hexokit kill as § kill on the recorded socket. It acts only on a pane-mode record in `done` with effective `dispatch.reap_done: true` (the default). Resolve the preference via the normal config cascade. Config is consulted only for a done pane record. An unreadable config warns and falls back to `true`.
 
 | Condition | Report or action |
 |-----------|------------------|
