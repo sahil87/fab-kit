@@ -112,50 +112,83 @@ func TestBranchMatchesChange(t *testing.T) {
 	})
 }
 
-// TestSyncPRBody covers the network-free core: the no-op-on-equal-body path
-// (no write issued), the apply-on-change path, and the read-failure path
-// (no open PR → error, no write).
+// TestSyncPRBody covers edits, accepted bodies that already match, refused
+// bodies, and read and write failures.
 func TestSyncPRBody(t *testing.T) {
 	rendered := prmeta.Render(prmeta.Data{ID: "rj31", Type: "feat"})
 
 	t.Run("equal body: no-op, no write", func(t *testing.T) {
 		body := rendered + "\n\n## Summary\n\nhand-edited\n"
 		wrote := false
-		applied, err := syncPRBody(rendered,
+		outcome, reason, err := syncPRBody(rendered,
 			func() (string, error) { return body, nil },
 			func(string) error { wrote = true; return nil })
 		if err != nil {
 			t.Fatalf("syncPRBody: %v", err)
 		}
-		if applied {
-			t.Error("expected no-op on equal body, got applied=true")
+		if outcome != prSyncNoOp || reason != "" {
+			t.Errorf("syncPRBody = (%v, %q), want no-op without reason", outcome, reason)
 		}
 		if wrote {
 			t.Error("write must not be called when the spliced body equals the current body")
 		}
 	})
 
-	t.Run("stale body: applies the spliced body exactly once", func(t *testing.T) {
-		stale := "## Meta\n\nold unmarked block\n\n## Summary\n\nhand-edited\n"
+	t.Run("stale marked body: applies the spliced body exactly once", func(t *testing.T) {
+		const summary = "\n\n## Summary\n\nhand-edited\n"
+		stale := "<!-- fab pr-meta:start -->\n## Meta\n\n**Pipeline**: old\n<!-- fab pr-meta:end -->" + summary
 		var written string
-		applied, err := syncPRBody(rendered,
+		writes := 0
+		outcome, reason, err := syncPRBody(rendered,
 			func() (string, error) { return stale, nil },
-			func(b string) error { written = b; return nil })
+			func(b string) error {
+				writes++
+				written = b
+				return nil
+			})
 		if err != nil {
 			t.Fatalf("syncPRBody: %v", err)
 		}
-		if !applied {
-			t.Error("expected applied=true on a stale body")
+		if outcome != prSyncApplied || reason != "" {
+			t.Errorf("syncPRBody = (%v, %q), want applied without reason", outcome, reason)
 		}
-		want := rendered + "\n\n## Summary\n\nhand-edited\n"
+		if writes != 1 {
+			t.Errorf("write called %d times, want 1", writes)
+		}
+		want := rendered + summary
 		if written != want {
 			t.Errorf("written body =\n%q\nwant\n%q", written, want)
 		}
 	})
 
+	refusals := []struct {
+		name   string
+		body   string
+		reason string
+	}{
+		{"duplicate start marker", "<!-- fab pr-meta:start -->\n" + rendered, "duplicate pr-meta start marker"},
+		{"unmarked Meta", "## Meta\n\n**Pipeline**: old\n\n## Summary\n\nhand-edited\n", "unmarked ## Meta section"},
+	}
+	for _, tt := range refusals {
+		t.Run(tt.name, func(t *testing.T) {
+			outcome, reason, err := syncPRBody(rendered,
+				func() (string, error) { return tt.body, nil },
+				func(string) error {
+					t.Fatal("write must not be called on refusal")
+					return nil
+				})
+			if err != nil {
+				t.Fatalf("syncPRBody: %v", err)
+			}
+			if outcome != prSyncRefused || reason != tt.reason {
+				t.Errorf("syncPRBody = (%v, %q), want refused with %q", outcome, reason, tt.reason)
+			}
+		})
+	}
+
 	t.Run("read failure (no open PR): error, no write", func(t *testing.T) {
 		wrote := false
-		_, err := syncPRBody(rendered,
+		_, _, err := syncPRBody(rendered,
 			func() (string, error) { return "", errors.New("no pull requests found") },
 			func(string) error { wrote = true; return nil })
 		if err == nil {
@@ -168,4 +201,39 @@ func TestSyncPRBody(t *testing.T) {
 			t.Error("write must not be called when the read fails")
 		}
 	})
+
+	t.Run("write failure: error", func(t *testing.T) {
+		writeErr := errors.New("edit failed")
+		_, _, err := syncPRBody(rendered,
+			func() (string, error) { return "## Summary\n", nil },
+			func(string) error { return writeErr })
+		if !errors.Is(err, writeErr) || !strings.Contains(err.Error(), "gh pr edit") {
+			t.Errorf("syncPRBody error = %v, want gh pr edit wrapping %v", err, writeErr)
+		}
+	})
+}
+
+func TestPrSyncMessage(t *testing.T) {
+	tests := []struct {
+		name    string
+		outcome prSyncOutcome
+		reason  string
+		want    string
+	}{
+		{"applied", prSyncApplied, "", "PR meta refreshed"},
+		{"no-op", prSyncNoOp, "", "PR meta already current — no edit"},
+		{
+			name:    "refused",
+			outcome: prSyncRefused,
+			reason:  "duplicate pr-meta start marker",
+			want:    "PR meta not refreshed — duplicate pr-meta start marker; body left unchanged",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := prSyncMessage(tt.outcome, tt.reason); got != tt.want {
+				t.Errorf("prSyncMessage = %q, want %q", got, tt.want)
+			}
+		})
+	}
 }

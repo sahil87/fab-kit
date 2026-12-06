@@ -50,11 +50,21 @@ func prSyncCmd() *cobra.Command {
 		Use:   "pr-sync <change>",
 		Short: "Refresh the marker-delimited `## Meta` block of the branch's open PR",
 		Long: "Renders the `## Meta` block for a change (the same inputs as " +
-			"pr-meta), reads the current PR body via gh, splices the fresh " +
-			"block between the `<!-- fab pr-meta:start/end -->` markers " +
-			"(adopting a pre-marker bare `## Meta` section in place), and " +
-			"applies the result via `gh pr edit --body-file -` ONLY when the " +
-			"body changed — a second run with unchanged inputs is a no-op. " +
+			"pr-meta) and reads the current PR body via gh. A marked block must " +
+			"have exactly one occurrence each of `<!-- fab pr-meta:start -->` and " +
+			"`<!-- fab pr-meta:end -->`, in order on their own lines, with " +
+			"`## Meta` immediately after the start marker. Only blank or whitespace-only " +
+			"lines may precede the block. Lines between the heading and end marker " +
+			"must be blank or start at column 0 with `|`, `<sub>`, `**Pipeline`, " +
+			"`**Impact`, or `**Issues`. A second Meta heading after the block causes " +
+			"refusal. The fresh render must consist entirely of a valid marked block.\n\n" +
+			"If neither marker occurs, any Meta heading, including a Setext variant, " +
+			"causes refusal. When neither markers nor Meta headings are present, the " +
+			"block is prepended. Bare carriage returns cause refusal before layout checks. " +
+			"Inserted lines follow the body's first line ending.\n\n" +
+			"Unsupported layouts produce a refusal notice on stdout and exit 0 " +
+			"without editing. Accepted updates use `gh pr edit --body-file -` " +
+			"only when the body changes. " +
 			"Exits non-zero with no side effects when there is no fab context " +
 			"or no open PR on the branch, mirroring pr-meta's " +
 			"graceful-degradation contract. Sequencers call this at stage " +
@@ -86,17 +96,13 @@ func prSyncCmd() *cobra.Command {
 			}
 
 			repoDir := filepath.Dir(fabRoot)
-			applied, err := syncPRBody(prmeta.Render(data),
+			outcome, reason, err := syncPRBody(prmeta.Render(data),
 				func() (string, error) { return prBodyReader(repoDir) },
 				func(body string) error { return prBodyWriter(repoDir, body) })
 			if err != nil {
 				return err
 			}
-			if !applied {
-				fmt.Fprintln(cmd.OutOrStdout(), "PR meta already current — no edit")
-				return nil
-			}
-			fmt.Fprintln(cmd.OutOrStdout(), "PR meta refreshed")
+			fmt.Fprintln(cmd.OutOrStdout(), prSyncMessage(outcome, reason))
 			return nil
 		},
 	}
@@ -108,23 +114,45 @@ func prSyncCmd() *cobra.Command {
 	return cmd
 }
 
-// syncPRBody is the network-free core of pr-sync: read the current body,
-// splice, compare, and apply via write only when the splice changed something.
-// Returns whether an edit was applied. A read failure (no open PR on the
-// branch) surfaces as an error before any write — no side effects.
-func syncPRBody(rendered string, read func() (string, error), write func(string) error) (bool, error) {
+type prSyncOutcome int
+
+const (
+	prSyncNoOp prSyncOutcome = iota
+	prSyncApplied
+	prSyncRefused
+)
+
+const prSyncRefusedFormat = "PR meta not refreshed — %s; body left unchanged"
+
+func prSyncMessage(outcome prSyncOutcome, reason string) string {
+	switch outcome {
+	case prSyncApplied:
+		return "PR meta refreshed"
+	case prSyncRefused:
+		return fmt.Sprintf(prSyncRefusedFormat, reason)
+	default:
+		return "PR meta already current — no edit"
+	}
+}
+
+// syncPRBody writes a changed, accepted splice. A refused splice carries its
+// reason and skips the write. Read and write failures return an error.
+func syncPRBody(rendered string, read func() (string, error), write func(string) error) (outcome prSyncOutcome, reason string, err error) {
 	body, err := read()
 	if err != nil {
-		return false, fmt.Errorf("no open PR on the current branch (gh pr view failed): %w", err)
+		return prSyncNoOp, "", fmt.Errorf("no open PR on the current branch (gh pr view failed): %w", err)
 	}
-	spliced := prmeta.Splice(body, rendered)
+	spliced, refused := prmeta.Splice(body, rendered)
+	if refused != "" {
+		return prSyncRefused, refused, nil
+	}
 	if spliced == body {
-		return false, nil
+		return prSyncNoOp, "", nil
 	}
 	if err := write(spliced); err != nil {
-		return false, fmt.Errorf("gh pr edit: %w", err)
+		return prSyncNoOp, "", fmt.Errorf("gh pr edit: %w", err)
 	}
-	return true, nil
+	return prSyncApplied, "", nil
 }
 
 // branchMatchesChange enforces the pr-sync analog of git-pr.md Step 0 item

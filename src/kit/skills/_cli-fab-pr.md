@@ -55,8 +55,22 @@ The table, Impact, Issues, and Pipeline appear in that order, separated by blank
 fab pr-sync <change> --type <type> [--issues "DEV-1 DEV-2"]
 ```
 
-See § fab pr-meta for the argument and marker contract. Sync targets the checked-out branch's open PR. Detached HEAD, a branch whose name does not contain the resolved change folder, missing fab context, and a failed PR lookup all refuse before editing.
+See § fab pr-meta for the argument and marker contract. Sync targets the checked-out branch's open PR. Detached HEAD, a branch whose name does not contain the resolved change folder, missing fab context, and a failed PR lookup all return non-zero before editing.
 
-A marked Meta block is replaced through its closing marker. An unmarked `## Meta` is replaced through the next `## ` heading or the end of the body. If no Meta exists, the marked block is prepended. Every other byte of the body stays intact. Anything inside the replaced span is lost, though, and on an unmarked body the end of that span can depend on fenced code. Author evidence or an evidence block inside the Meta block, or below a bare `## Meta`, is therefore at risk, so `git-pr.md` Step 3d checks for it before syncing. Step 3b-bis maintains the `<!-- fab evidence:start -->` block.
+A body containing either marker substring is eligible only when each marker occurs exactly once on its own line, the start precedes the end, and `## Meta` immediately follows the start line. Sync replaces from the start line through the end-marker text. A line between the heading and end marker must be blank, whitespace-only, or start at column 0 with `|`, `<sub>`, `**Pipeline`, `**Impact`, or `**Issues`. Other lines inside that span cause refusal with `pr-meta block contains non-Meta content`.
 
-On success, stdout is `PR meta refreshed` after an edit or `PR meta already current — no edit` for a byte-identical body. A failed edit returns non-zero. For caller timing, see `_pipeline.md` § PR Boundary Procedure and `git-pr.md` Step 3d.
+The marked block must start the body. Only blank or whitespace-only lines may precede it, and any other prefix causes refusal with `content above pr-meta block`. A Meta heading variant after the end marker causes refusal with `multiple ## Meta headings`. The fresh render must consist entirely of a valid marked block. Otherwise, sync refuses with `rendered Meta block is not a valid pr-meta block` before checking the existing body.
+
+A Meta heading variant has the whitespace-separated fields `##` and `Meta`, optionally followed by fields consisting entirely of hashes. A Setext heading also counts when a line trimming to `Meta` is followed by a line made entirely of hyphens or entirely of equals signs after trimming spaces and tabs.
+
+Without markers, any Meta heading variant causes refusal with `unmarked ## Meta section`. With neither markers nor Meta heading variants, sync prepends the block. An empty body gets just the rendered block.
+
+A carriage return without a following line feed causes refusal before any body layout checks, with `body contains a bare carriage return` for the existing body or the rendered-block refusal for the fresh render. Line matching strips the carriage return from CRLF. The first line terminator selects CRLF or LF for the fresh block and inserted separators, with LF as the default. Every byte outside the replaced span stays intact. See `git-pr.md` Steps 3b-bis and 3d for the evidence block and the pre-sync evidence guard.
+
+The command exits 0 and reports its outcome on stdout.
+
+- `PR meta refreshed` after an edit.
+- `PR meta already current — no edit` for a byte-identical result.
+- `PR meta not refreshed — <reason>; body left unchanged` for every unsupported layout. The command skips the edit.
+
+A failed edit returns non-zero. For caller timing, see `_pipeline.md` § PR Boundary Procedure and `git-pr.md` Step 3d.

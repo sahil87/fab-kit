@@ -436,12 +436,12 @@ Print: `  ✓ pr     — <PR URL>`
 **Meta** (only when `{has_fab}`). Guard first, without reasoning about fences. On entry to this step, re-read the body losslessly. Evidence production may have run long enough for the author to edit the PR, so base every check below on this fresh read. Then work out the **Meta region** from whole-line markers:
 
 - When there is exactly one `<!-- fab pr-meta:start -->` line followed by exactly one `<!-- fab pr-meta:end -->` line, the region runs from the start line through the end line.
-- Otherwise, the region runs from the first `## Meta` line or lone start marker to the end of the body. This is conservative, because `fab pr-sync` judges the legacy span's end by fences.
+- Otherwise, use a conservative region from the first `## Meta` line or lone start marker to the end of the body for the evidence guard.
 
 Apply Step 3b-bis's marker scan to the fresh read, then decide:
 
 - **Fab evidence markers ambiguous**: skip the sync and write nothing to the body in this step, because an ambiguous body is never written. Print `  ⚠ meta   — skipped: ambiguous fab evidence markers; keep one evidence start/end pair outside the Meta block`, and continue.
-- **Author-evidence signal or `<!-- fab evidence:` line inside the region**: skip the sync, because it would delete that evidence or split the evidence block. Print `  ⚠ meta   — skipped: evidence sits inside the ## Meta region; move it below the Meta block to enable sync`, and continue.
+- **Author-evidence signal or `<!-- fab evidence:` line inside the region**: skip the sync to protect the existing evidence. Print `  ⚠ meta   — skipped: evidence sits inside the ## Meta region`, and continue.
 
 Otherwise, run `fab pr-sync` with the resolved inputs (`_cli-fab-pr.md` § fab pr-sync):
 
@@ -449,9 +449,11 @@ Otherwise, run `fab pr-sync` with the resolved inputs (`_cli-fab-pr.md` § fab p
 fab pr-sync "{name}" --type {type} --issues "{issues}"
 ```
 
-If it exits non-zero, report the error and STOP. On a no-op, continue silently.
+If it exits non-zero, report the error and STOP. On exit 0, use its stdout to decide how to continue to the evidence upsert.
 
-Print (ONLY when an edit was actually made): `  ✓ meta   — synced ## Meta on existing PR`
+- `PR meta refreshed` → print `  ✓ meta   — synced ## Meta on existing PR`.
+- `PR meta already current — no edit` → continue silently.
+- `PR meta not refreshed — <reason>; body left unchanged` → print `  ⚠ meta   — skipped: fab pr-sync refused (<reason>)` with the reason from stdout and continue.
 
 **Evidence upsert** (only when Step 3b-bis produced `{EVIDENCE}` on this invocation). Re-read the body losslessly again. This read reflects the Meta sync and any later author edits. Then apply Step 3b-bis's marker-first rules to that body. If the markers are now ambiguous, write nothing, drop `{MEDIA}`, and print the `⚠ evidence — skipped` line:
 

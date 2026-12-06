@@ -1,0 +1,58 @@
+id: i0gq
+name: 261206-i0gq-harden-pr-meta-splice
+created: 2026-12-06T04:01:57Z
+created_by: sahil-noon
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 6
+    acceptance_count: 35
+    acceptance_completed: 35
+confidence:
+    certain: 12
+    confident: 12
+    tentative: 0
+    unresolved: 0
+    score: 3.0
+    fuzzy: true
+    dimensions:
+        signal: 75.0
+        reversibility: 83.5
+        competence: 79.8
+        disambiguation: 74.0
+stage_metrics:
+    intake: {started_at: "2026-12-06T04:01:57Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-06T04:06:03Z", first_started_at: "2026-12-06T04:01:57Z", active_s: 171}
+    apply: {started_at: "2026-12-06T08:36:56Z", driver: fab-fff, iterations: 5, completed_at: "2026-12-06T08:44:27Z", first_started_at: "2026-12-06T04:06:03Z", active_s: 2561}
+    review: {started_at: "2026-12-06T08:44:27Z", driver: fab-fff, iterations: 5, completed_at: "2026-12-06T08:56:39Z", first_started_at: "2026-12-06T04:20:10Z", active_s: 1733}
+    hydrate: {started_at: "2026-12-06T08:56:39Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-06T09:01:48Z", first_started_at: "2026-12-06T08:56:39Z", active_s: 309}
+    ship: {started_at: "2026-12-06T09:01:48Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-06T09:06:20Z", first_started_at: "2026-12-06T09:01:48Z", active_s: 272}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/760
+change_type_source: explicit
+base_branch: main
+true_impact:
+    added: 1204
+    deleted: 366
+    net: 838
+    excluding:
+        added: 525
+        deleted: 348
+        net: 177
+    tests:
+        added: 291
+        deleted: 184
+        net: 107
+    computed_at: "2026-12-06T09:06:20Z"
+    computed_at_stage: ship
+summary: Refreshes top-of-body marked PR Meta and refuses unmarked Meta without editing the PR body
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-06T09:06:20Z
