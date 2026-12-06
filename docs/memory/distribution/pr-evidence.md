@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "The just demo recipe for Fab PR evidence, covering command lists, isolated Before and After builds, transcript publication, failures, and regression tests."
+description: "The just demo recipe for Fab PR evidence, covering command lists, isolated Before and After builds, transcript publication, failures, regression tests, and how /git-pr consumes it at ship."
 ---
 # PR Evidence Tooling
 
@@ -57,6 +57,10 @@ The `status` demo runs `fab resolve --id`, `fab status current-stage dm01`, and 
 ### Evidence by change type
 
 The `fab/project/context.md` evidence table maps CLI behavior and kit content consumed by commands to fixture demos. PRs that only change prose in `src/kit/skills/` state `No evidence: <reason>` and describe how the agent behavior was validated. That behavior is outside the surface of a deterministic CLI transcript.
+
+### Consumption by `/git-pr`
+
+`/git-pr` Step 3b-bis drives this recipe at ship through the shared interface: `just demo <name> --before <merge-base SHA>` for each demo that covers a changed surface. It reads this repository's evidence table in `fab/project/context.md` to choose demos, and pastes the printed Markdown block into the PR body verbatim. It uploads only the files named by the printed attach line that resolve under `.demo/`. See [Execution Skills](/pipeline/execution-skills.md) for the full evidence step.
 
 ## Design Decisions
 

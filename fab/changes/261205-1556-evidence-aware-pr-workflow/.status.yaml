@@ -1,0 +1,58 @@
+id: 1556
+name: 261205-1556-evidence-aware-pr-workflow
+created: 2026-12-05T21:18:10Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 20
+    acceptance_completed: 20
+confidence:
+    certain: 6
+    confident: 9
+    tentative: 0
+    unresolved: 0
+    score: 3.8
+    fuzzy: true
+    dimensions:
+        signal: 70.7
+        reversibility: 82.7
+        competence: 78.7
+        disambiguation: 73.7
+stage_metrics:
+    intake: {started_at: "2026-12-05T21:18:10Z", driver: fab-new, iterations: 1, completed_at: "2026-12-05T21:23:50Z", first_started_at: "2026-12-05T21:18:10Z", active_s: 240}
+    apply: {started_at: "2026-12-05T22:27:28Z", driver: fab-fff, iterations: 14, completed_at: "2026-12-05T22:27:48Z", first_started_at: "2026-12-05T21:23:50Z", active_s: 1383}
+    review: {started_at: "2026-12-05T22:27:48Z", driver: fab-fff, iterations: 14, completed_at: "2026-12-05T22:29:07Z", first_started_at: "2026-12-05T21:27:24Z", active_s: 2152}
+    hydrate: {started_at: "2026-12-05T22:29:07Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T22:30:28Z", first_started_at: "2026-12-05T22:29:07Z", active_s: 81}
+    ship: {started_at: "2026-12-05T22:30:28Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-05T22:31:29Z", first_started_at: "2026-12-05T22:30:28Z", active_s: 61}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/757
+base_branch: main
+true_impact:
+    added: 881
+    deleted: 32
+    net: 849
+    excluding:
+        added: 160
+        deleted: 13
+        net: 147
+    tests:
+        added: 0
+        deleted: 0
+        net: 0
+    computed_at: "2026-12-05T22:31:29Z"
+    computed_at_stage: ship
+summary: '/git-pr Step 3b-bis adds Before/After evidence or a No evidence: line to every PR body at ship (just demo recipe, by-hand fallback, exact-marker upsert, Meta-sync guard); apply-exit open omits evidence'
+change_type_source: explicit
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-05T22:31:29Z

@@ -119,12 +119,12 @@ Driver (fab-ff / fab-fff) reads _pipeline.md with {driver}/{terminal} bound
 │  ├─ Fork once on plan task count (≤5 → LIGHT / >5 → FULL; --light/--full override, mutually exclusive)
 │  ├─ LIGHT: tasks executed inline (no dispatch, no YAML stage resolution, session model)
 │  ├─ FULL: apply worker dispatched with plan pre-existing (task execution only) via fab dispatch resolve apply -o yaml (dispatch: absent ⇒ native Agent / present ⇒ CLI adapter)
-│  └─ fab status finish intake/apply → PR Boundary: apply-exit open (commit → rebase + lease-push → gh pr create --draft → fab pr-sync; progress.ship untouched)
+│  └─ fab status finish intake/apply → PR Boundary: apply-exit open (commit → rebase + lease-push → gh pr create --draft without the evidence block → fab pr-sync; progress.ship untouched)
 ├─ Step 2 Review → subagent /fab-continue Review (_review.md) — initial dispatch in both lanes
 │  ├─ Pass: finish review → PR Boundary: commit + plain push (no rebase) + fab pr-sync → Step 3
 │  └─ Fail: auto-rework loop ≤{max_cycles} (light: rework inline; full: resume apply worker when reachable; both lanes: continue review when reachable) — rework cycles never push; exhaustion: fab status fail review → STOP
 ├─ Step 3 Hydrate — LIGHT: inline / FULL: hand off to apply worker, with fresh dispatch fallback → fab status finish hydrate → PR Boundary: commit + docs-index refresh + plain push + fab pr-sync
-└─ {terminal} = hydrate → complete (an OPEN draft PR remains for a later /git-pr to finalize) / ship → driver Steps 3.5–4 (3.5 link Linear issue — optional, inline in BOTH lanes / 4 ship — /git-pr finalizes the open PR) → `Pipeline complete.` (review-pr is entered only manually)
+└─ {terminal} = hydrate → complete (an OPEN draft PR remains for a later /git-pr to finalize, adding its PR evidence) / ship → driver Steps 3.5–4 (3.5 link Linear issue — optional, inline in BOTH lanes / 4 ship — /git-pr finalizes the open PR and adds its PR evidence) → `Pipeline complete.` (review-pr is entered only manually)
 ```
 
 `_review` — shared review logic run by the dispatched review worker (a `mode` parameter — full | diff-only — selects whether plan-conformance steps run):
@@ -531,7 +531,7 @@ Procedure. `fab-ff.md` binds only the `fab-ff`/`hydrate` driver delta.
 4. **On pass** — advance to hydrate
 5. **On fail** — auto-rework loop (up to `{max_cycles}` cycles, default 3): triage findings by priority, autonomously select rework path (fix code, revise plan, revise requirements), re-apply (light lane: inline; full lane — resume-first: continue the named `apply-{id}` worker on the native arm when reachable, else dispatch fresh). Continue the reviewer in both lanes for the full re-review. A fresh fallback keeps the review target and mode. Escalation after 2 consecutive fix-code attempts. Stop after `{max_cycles}` failed cycles with summary.
 6. Hydrate into `docs/memory/` (inline in the light lane; in the full lane, continue the apply worker when reachable and dispatch fresh otherwise)
-7. **PR Boundary Procedure** (owned by `_pipeline.md`): the draft PR opens at apply exit (commit → rebase with pre-fetch lease-push → `gh pr create --draft` → `fab pr-sync`); the review-pass and hydrate boundaries commit + plain-push (no rebase) + `fab pr-sync`; the hydrate boundary also refreshes the memory indexes (`fab docs-index docs/memory`, separate commit). Rework cycles never push — one push lands when review passes.
+7. **PR Boundary Procedure** (owned by `_pipeline.md`): the draft PR opens at apply exit (commit → rebase with pre-fetch lease-push → `gh pr create --draft` → `fab pr-sync`); the review-pass and hydrate boundaries commit + plain-push (no rebase) + `fab pr-sync`; the hydrate boundary also refreshes the memory indexes (`fab docs-index docs/memory`, separate commit). Rework cycles never push — one push lands when review passes. No boundary produces PR evidence; the later `/git-pr` adds it (Step 3b-bis).
 
 
 **Flow**:
@@ -580,7 +580,7 @@ User invokes /fab-ff [change-name] [--force]
 4. **Step 2 — Review**: Dispatch the first review to a sub-agent in both lanes for prioritized findings. On failure, triage findings by priority and autonomously select rework path (fix code, revise plan, revise requirements), then re-apply (light lane: inline; full lane — resume-first: continue the named `apply-{id}` worker on the native arm when reachable, else dispatch fresh). Continue the reviewer in both lanes for the full re-review. A fresh fallback keeps the review target and mode. Retry up to `{max_cycles}` cycles (default 3; escalation after 2 consecutive fix-code). Bail with summary after `{max_cycles}` failed cycles.
 5. **Step 3 — Hydrate**: Hydrate into memory inline in the light lane. The full lane continues the apply worker when reachable and dispatches fresh otherwise.
 6. **Step 3.5 — Link Linear Issue (optional)**: Run the `/fab-issue` behavior inline in BOTH lanes (no dispatch and no YAML stage resolution) — its gate chain skips gracefully (an unconfigured project sees zero behavior change), the promptless deferral applies, and a skip never blocks ship.
-7. **Step 4 — Ship**: Run `/git-pr` to commit, push, and create or finalize the PR (dispatched in the full lane, inline in the light lane) — the terminal step; reports `Pipeline complete.` after ship.
+7. **Step 4 — Ship**: Run `/git-pr` to commit, push, and create or finalize the PR, adding its PR evidence (Step 3b-bis) (dispatched in the full lane, inline in the light lane) — the terminal step; reports `Pipeline complete.` after ship.
 
 **Key difference from `/fab-ff`**: The difference is scope only. `/fab-fff` extends through ship (with the optional `/fab-issue` Linear link step before ship); `/fab-ff` stops at hydrate — it is deliberately NOT wired with the link step (no ship stage follows), so `/fab-ff` users run `/fab-issue` manually, and an ff run ends with an OPEN draft PR (opened at apply exit by the bracket's PR Boundary Procedure) that a later `/git-pr` finalizes. Both have the identical single intake gate, no in-bracket clarify, and identical auto-rework (`{max_cycles}`-cycle cap with escalation, default 3). Both accept `--force` to bypass the gate, and both fork once at apply entry into the light/full lane on plan task count (≤ 5 → light), with `--light`/`--full` overrides.
 
@@ -669,7 +669,7 @@ User invokes /fab-proceed
 3. **Step 2 (state)**: `fab status skip {name} apply` (cascades downstream → skipped) then `fab status reset {name} review fab-adopt` (skipped → active, downstream → pending) — yields `apply=skipped, review=active`, **no Go change**; record the fact via `fab status set-summary`.
 4. **Step 3 — Review** (dispatched, `mode: diff-only` — the `_review.md` parameter, also used by a replacement reviewer): the sequencer owns the verdict (pass incl. zero-findings best-effort → `finish review`; fail → auto-rework per `_pipeline.md` budget when autonomous, hand findings back when interactive).
 5. **Step 4 — Hydrate**. Use the full-lane worker handoff and fallback from `_pipeline.md` Step 3. The adoption sequencer finishes hydrate and releases the apply worker. Git and PR writes happen at ship.
-6. **Step 5 — Ship**: Follow `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). The dispatched `/git-pr {name}` syncs `## Meta` on the OPEN PR (its Step 3d, delegated to `fab pr-sync` — marker splice, no-op when current) or creates the PR fresh when `none`, then `finish ship`.
+6. **Step 5 — Ship**: Follow `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). The dispatched `/git-pr {name}` produces PR evidence (its Step 3b-bis — skipped when the adopted PR already carries author-written evidence), syncs `## Meta` and upserts the evidence block on the OPEN PR (its Step 3d; Meta delegated to `fab pr-sync` — marker splice, no-op when current) or creates the PR fresh when `none`, then `finish ship`.
 7. **Step 6 — Land at ship done**: print the honest-state summary and `Next: /git-pr-review`.
 
 **Key properties**:
@@ -688,7 +688,7 @@ User invokes /fab-adopt [<slug>]
 ├─ Bash: fab status skip apply / reset review / set-summary
 ├─ Review (dispatched, mode: diff-only): pass → finish review / fail → auto-rework or hand back
 ├─ Hydrate (full-lane handoff or fresh dispatch) → finish hydrate
-├─ Ship: fab dispatch resolve ship -o yaml → dispatch /git-pr {name} (sync Meta or create PR)
+├─ Ship: fab dispatch resolve ship -o yaml → dispatch /git-pr {name} (evidence + sync Meta, or create PR)
 └─ Land at ship done → summary + Next: /git-pr-review
 ```
 
@@ -1355,7 +1355,7 @@ User invokes /code-dedupe [scope]
 
 ## `/git-pr [<change>] [<type>]`
 
-**Purpose**: Autonomously commit, push, and create or finalize a draft GitHub PR. No questions, no prompts. Covers stage 5 (Ship) of the pipeline. When the bracket already opened the draft PR at apply exit (`_pipeline.md` § PR Boundary Procedure), ship finalizes it — rebase, push, Meta sync via `fab pr-sync`, `fab status add-pr` — instead of creating.
+**Purpose**: Autonomously commit, push, and create or finalize a draft GitHub PR. No questions, no prompts. Covers stage 5 (Ship) of the pipeline. When the bracket already opened the draft PR at apply exit (`_pipeline.md` § PR Boundary Procedure), ship finalizes it — rebase, push, PR evidence, Meta sync via `fab pr-sync`, `fab status add-pr` — instead of creating. Every PR body it writes carries labeled Before/After evidence or a `No evidence: <reason>` line, per the shll pr-evidence standard.
 
 **Arguments** (both optional, in any order — classified by value):
 - `[<change>]` *(optional)* — explicit change to target instead of the active one: any argument that is NOT one of the 7 PR types. Resolved transiently (`.fab-status.yaml` untouched); an explicit argument that fails to resolve STOPs (caller error — never a silent fallback to the active change). Pass the change folder name, not a bare 4-char id: an id spelling a type word (`feat`, `docs`, `test`) would be classified as a type.
@@ -1367,6 +1367,8 @@ User invokes /code-dedupe [scope]
 → "/git-pr — shipping to PR"
 → "  ✓ commit — Add loading spinner to submit button"
 → "  ✓ push   — origin/260101-abcd-add-spinner"
+→ "  ✓ evidence — just demo spinner (before + after)"
+→ "  ✓ body  — meta + summary + changes + evidence"
 → "  ✓ pr     — https://github.com/org/repo/pull/42"
 → "Shipped."
 ```
@@ -1376,14 +1378,16 @@ User invokes /code-dedupe [scope]
 2. Check for uncommitted changes, unpushed commits, and an existing PR. Query the repository default with `fab resolve --default-branch` for the guard. Use `fab resolve --base-branch <change>` to select the PR target for a Fab change. A standalone ship uses the repository default.
 3. Stage and commit any uncommitted changes (message matches repo style)
 4. Fetch and rebase onto `refs/remotes/origin/<base_branch>` (skip with a warning when the ref is missing; an unclear conflict aborts and STOPs the ship stage), then push to remote (sets upstream if none; `--force-with-lease` after a rebase)
-5. Create a draft PR via `gh pr create --base <base_branch>` using the selected PR target, with title derived from intake and body including Summary, Changes, pipeline stats, and stage progress
-6. Record PR URL in `.status.yaml`, mark ship stage done
+5. Produce PR evidence (Step 3b-bis): honor the host's `fab/project/` evidence rules; write `No evidence: <reason>` plus `Validation:` for unobservable changes; when the host exposes `just demo`, run `just demo <name> --before <merge-base>` for each relevant demo, paste its Markdown block verbatim, and upload the media files its attach line names (validated as image or video files under `.demo/`, never executed) with literal `--attach` arguments once the evidence block is in the body; otherwise hand-run Before/After on an isolated rig when feasible, else name the missing evidence — resolved per changed observable surface. Skip when an OPEN PR already carries author-written evidence, when its fab evidence markers are ambiguous (duplicate, unpaired, misordered, or a block that holds a pr-meta marker — skipped with a warning, on both the first read and the 3d re-read), or when its fab evidence block is current for HEAD's code and merge base
+6. Create a draft PR via `gh pr create --base <base_branch>` using the selected PR target, with title derived from intake and body including Summary, Changes, pipeline stats, stage progress, and the marker-delimited `## Evidence` block — or, on an existing OPEN PR, sync Meta and upsert the evidence block via `gh pr edit --body-file`
+7. Record PR URL in `.status.yaml`, mark ship stage done
 
 **Key properties**:
 - Requires `gh` CLI authenticated (`gh auth login`)
 - Stops immediately on the repository default or literal `main`/`master`. Switch branches with `/git-branch` before shipping.
 - Branch-matches-change guard: when a change is resolved, the current branch must equal its folder name (or contain it as a substring) — a mismatch STOPs before any status mutation, commit, or push; no autonomous checkout
-- Idempotent — skips steps already done (no PR created if one exists; `fab pr-sync` no-ops on a current Meta block)
+- Idempotent — skips steps already done (no PR created if one exists; `fab pr-sync` no-ops on a current Meta block; evidence is not re-run while the fab block is current — same merge base and unchanged non-bookkeeping code, per Step 3b-bis)
+- Evidence never blocks the ship — a failed or infeasible run becomes an `**Incomplete evidence:**` line; only a failed evidence body write STOPs
 - Marks the `ship` stage done — the terminal automatic stage; `review-pr` is entered only manually
 
 **Context**: Does not require an active fab change — works as a standalone git tool. With an active change, reads `intake.md` for PR title/summary.
@@ -1399,12 +1403,12 @@ User invokes /code-dedupe [scope]
 ├─ Guards: detached HEAD / on default branch / {pr_state} MERGED → STOP
 ├─ 3a Commit: expected-area guard for untracked files → git add -u + in-area untracked → commit
 ├─ 3a-bis (if {has_fab} + committed): Bash: fab docs-index docs/memory → commit docs/memory drift (no --amend)
-├─ 3a-ter Rebase: capture upstream OID → git fetch origin → STOP if origin/<branch> moved → git rebase refs/remotes/origin/$base_branch (missing ref → warn + skip; unclear conflict → abort + STOP); 3b Push (--force-with-lease=<branch>:<pre-fetch OID> after a rebase); 3c Create PR (no OPEN PR): Read intake → Bash: fab pr-meta → ## Meta block → gh pr create --draft --base <base_branch> (--fill fallback)
-├─ 3d Sync ## Meta on existing OPEN PR via fab pr-sync (marker-delimited splice — refreshes a stale block, adopts a pre-marker bare ## Meta in place; no-op when current)
+├─ 3a-ter Rebase: capture upstream OID → git fetch origin → STOP if origin/<branch> moved → git rebase refs/remotes/origin/$base_branch (missing ref → warn + skip; unclear conflict → abort + STOP); 3b Push (--force-with-lease=<branch>:<pre-fetch OID> after a rebase); 3b-bis Evidence (exact fab evidence markers, no fence reasoning: ambiguous markers — duplicate, unpaired, misordered, or a block holding a pr-meta marker → skip with ⚠ / skip a fab block current for HEAD's tree and merge base / skip author-written evidence; else produce): merge base with the PR's base (none → Incomplete evidence) → host rules → no observable surface → No evidence + Validation; per surface: uncapturable → No evidence / just demo <name> --before <merge-base> (paste block verbatim; attach paths validated under .demo/, never executed) / by hand on an isolated rig (temp HOME, merge-base and HEAD worktrees) / Incomplete evidence; 3c Create PR (no OPEN PR): Read intake → Bash: fab pr-meta → ## Meta + Summary + Changes + ## Evidence block → gh pr create --draft --base <base_branch> --body-file (--fill fallback + evidence upsert) → upload media once
+├─ 3d Sync existing OPEN PR: fresh lossless read on entry → ## Meta via fab pr-sync, skipped with ⚠ (separate messages) when that read's fab evidence markers are ambiguous (an ambiguous body is never written), or when author evidence or a fab evidence marker lies inside the Meta region (the single pr-meta marker pair, else ## Meta / lone start marker → end of body) (marker-delimited splice — refreshes a stale block, adopts a pre-marker bare ## Meta in place; no-op when current), then evidence upsert on the losslessly re-read body (ambiguous markers → leave with ⚠ / current fab block → leave / stale fab block → replace / author evidence → leave / neither → append; gh pr edit --body-file; failure STOPs) → upload media once
 └─ 4a–4c: fab status add-pr + finish ship stage; commit + push .status.yaml/.history.jsonl
 ```
 
-**Tools**: Read (intake — PR title, Summary, Changes), Bash (git, gh, fab resolve, fab status, fab pr-meta, fab pr-sync). `fab pr-meta` renders the marker-wrapped `## Meta` block. On failure or empty output, omit the block. `fab pr-sync` refreshes it on existing PRs.
+**Tools**: Read (intake — PR title, Summary, Changes; `fab/project/` evidence rules), Bash (git, gh, just, fab resolve, fab status, fab pr-meta, fab pr-sync). `fab pr-meta` renders the marker-wrapped `## Meta` block. On failure or empty output, omit the block. `fab pr-sync` refreshes it on existing PRs.
 
 **Sub-agents**: None.
 
