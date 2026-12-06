@@ -459,7 +459,7 @@ func discoverAllSessions(server string) ([]paneEntry, error) {
 //	<5       — skipped
 //
 // The raw option value is resolved to the (state, idle-duration) pair here via
-// pane.AgentDisplayFromOption — the SAME helper the capture reader uses — so
+// pane.AgentDisplayFromOption, so
 // the internal and delegated (rk) paths share one downstream representation.
 func parsePaneLines(output string) ([]paneEntry, error) {
 	var panes []paneEntry
@@ -549,9 +549,7 @@ func matchPanesByFolder(panes []paneEntry, folder string, resolveFunc func(paneE
 // resolvePane resolves a pane entry into a table row. Agent state arrives
 // pre-resolved on the entry (the internal path parses the agent-state
 // option at discovery; the delegated path carries rk's reconciled value) —
-// independent of whether a change is active. This is the three-axis model:
-// Change (from .fab-status.yaml), Agent (from the entry's resolved state), and
-// (not shown here) Process (opt-in via `fab pane process`).
+// independent of the active change (from .fab-status.yaml).
 // wtRoot is the pane's pre-resolved git worktree root from
 // worktreeRootForPane ("" = not a git repo) — threaded in, like mainRoot,
 // so resolvePane never re-spawns `git rev-parse`.

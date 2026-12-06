@@ -38,7 +38,7 @@ This helper owns agent-CLI interaction. The caller chooses the repo, branch, cha
 
 Resolve a launch with gig from the target repo. Use `gig who <role> --json` for the role's composed `result.command.start` argv and environment references. `gig start <role>` launches in the current terminal, while `gig run <role>` takes a headless prompt on stdin. For a specific CLI, resolve the session role with `--cli <name>` so gig still supplies the CLI's fills. Model and effort overrides apply to that query or invocation only. For a pipeline stage, use `fab dispatch resolve <stage> -o yaml` and see `_cli-fab-pane.md` § fab dispatch resolve. Config retirement is documented in `_cli-fab-lifecycle.md` § fab config.
 
-**Open it in a pane.** Run `fab pane open --cli <name> [--role <role>] [-c <dir>]`. Use the returned pane ID with `fab pane ready <pane>`. Inspect a parked screen and re-probe after resolving the wall. When the report is `ready`, use `fab pane deliver <pane> --text "<prompt>"`. To probe a CLI, use this flow with a test prompt and record the actual first-run walls. See `_cli-fab-pane.md` § fab pane for output forms and mechanics.
+**Open it in a pane.** Run `fab pane open --cli <name> [--role <role>] [-c <dir>]`. Once the agent owns the pane, use its ID with `rk mux await --ready <pane>`. Inspect a parked screen and re-probe after resolving the wall. When ready, use `rk mux send <pane> "<prompt>"`. Pass `-L <server>` when open reports a named socket. See `_cli-fab-pane.md` § fab pane for the open report.
 
 For a prompt that can be passed at spawn time, use the composed argv:
 
@@ -49,7 +49,7 @@ rk tab new [--session =<session>] --cwd <dir> --name <name> --ready --json -- <c
 - Pass literal argv tokens after `--`. Pass a supported interactive initial prompt as one trailing token. For skill prompts, embed one leading invocation. A second command joined with `&&` becomes text in the first invocation's arguments. Execute a prerequisite separately or send a second prompt after the first completes.
 - Read `result.session`, `session_rung`, `window_id`, `pane_id`, and `ready` in the JSON receipt. An exact session selector is `--session =S`. For a non-ready verdict, inspect the pane before submitting.
 - `rk tab new` supplies the interactive shell fallback after the agent exits. See `_cli-fab-pane.md` § Interactive-shell launch for fab launches.
-- Spawn-time prompting has no receipt from the agent. Use `open`, `ready`, and `deliver` when receipt matters. For stage-worker sequencing, see `_dispatch.md` § CLI-Adapter Dispatch and `_cli-fab-pane.md` § fab dispatch.
+- Spawn-time prompting has no receipt from the agent. Use the open, probe, and send sequence above when a receipt matters. For stage-worker sequencing, see `_dispatch.md` § CLI-Adapter Dispatch and `_cli-fab-pane.md` § fab dispatch.
 
 #### Skill Prompts
 
@@ -61,18 +61,10 @@ rk tab new [--session =<session>] --cwd <dir> --name <name> --ready --json -- <c
 
 1. **Refresh pane identity.** Use `fab pane map [--all-sessions] [--json]` to check that the pane and socket are current.
 2. **Match intent to state.** Route an unattended command to an idle agent. Use `rk mux send --answer` for a question on a waiting agent after checking the current screen with § Peek. Leave active agents to finish. Unknown state can still allow a send with a warning, so capture before acting. See `rk skill mux` for the gate, explicit override, and named-key inputs. See `_cli-fab-pane.md` § Agent state for the state convention.
-3. **Clear pane mode before raw input.** Use `tmux [-L <server>] display-message -p -t <pane> '#{pane_in_mode}'`. If it prints `1`, run `tmux [-L <server>] send-keys -X -t <pane> cancel` before typing. A mode can consume keys while the send reports success. Unconditional cancel errors outside a mode. A read-only tmux client can permit the mode command while ordinary typing remains blocked. Fab delivery and current `rk mux send` apply the mode check internally.
 
 ### Delivery Probe (the printed-prompt trap)
 
-A slash command visible after a prompt glyph can be printed output. Enter then submits nothing. For fab's verified delivery see `_cli-fab-pane.md` § fab pane → § deliver. With `rk mux send`, a failed probe can leave text staged. Inspect the pane before retrying so a second paste cannot duplicate it. See `rk skill mux` for the send report words.
-
-When driving raw tmux, follow § Pre-Send Validation and use this recovery:
-
-1. Type a literal harmless sentinel such as `XYZTEST` without Enter.
-2. Capture the pane and look for the sentinel in the composer. An echo appended to the visible command shows a live input buffer.
-3. Clear the line with `C-u`, type the intended command, and press Enter.
-4. Capture again and confirm a working indicator such as a spinner, thinking line, or turn start. A successful send call alone gives no confirmation. Inspect the screen before sending again.
+A slash command visible after a prompt glyph can be printed output. Inspect the screen and use rk's receipt to tell whether input was submitted. If rk reports `submit_unverified`, inspect the pane before any resend. A changed composer or a failed staged send can leave the text in the input. See `rk skill mux` for the send contract and `_cli-fab-pane.md` § deliver for dispatch record handling.
 
 ### Peek
 

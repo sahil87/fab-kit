@@ -249,19 +249,32 @@ case "$1" in
       '#{pane_id}') printf '%%17\n' ;;
       '#{pane_pid}') printf '123\n' ;;
     esac ;;
-  kill-pane)
-    while IFS= read -r line; do
-      case "$line" in
-        *'"state":"killed"'*) : > "$FAB_TEST_KILL_GONE"; exit 0 ;;
-      esac
-    done < "$FAB_TEST_KILL_HISTORY"
-    printf 'killed event missing before termination\n' >&2
-    exit 1 ;;
 esac
 `
 	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(fakeTmux), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	const fakeRK = `#!/bin/sh
+case "$*" in
+  'mux send --help') printf 'draft_present\n'; exit 0 ;;
+  'mux kill %17 --force --json')
+    while IFS= read -r line; do
+      case "$line" in
+        *'"state":"killed"'*)
+          : > "$FAB_TEST_KILL_GONE"
+          printf '{"ok":true,"result":{"report":"killed","target":"%%17"}}\n'
+          exit 0 ;;
+      esac
+    done < "$FAB_TEST_KILL_HISTORY"
+    printf 'killed event missing before termination\n' >&2
+    exit 1 ;;
+esac
+exit 2
+`
+	if err := os.WriteFile(filepath.Join(bin, "rk"), []byte(fakeRK), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
 	if out, err := runKill(t, id, stage); err != nil || !strings.HasPrefix(out, "killed ") {
 		t.Fatalf("kill = %q, %v; want successful pane termination", out, err)
 	}

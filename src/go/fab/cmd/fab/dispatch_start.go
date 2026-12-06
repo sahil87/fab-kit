@@ -151,9 +151,15 @@ func (f *launchFlags) resolveMode(cmd *cobra.Command, cfg *config.Config, answer
 	if os.Getenv("TMUX") != "" {
 		tmux = dispatch.TmuxAvailable
 	}
+	timeoutSet := cmd.Flags().Changed("timeout")
+	preference := cfg.GetDispatchMode()
+	hasStart := len(answer.Command.Start) > 0
+	rk := pane.RKAvailable
+	if !f.paneMode && !f.headlessMode && !timeoutSet && !serverSet {
+		rk = dispatch.AutomaticPaneRK(preference, tmux, hasStart, rkCapability)
+	}
 	mode, reason, err := dispatch.SelectMode(f.paneMode, f.headlessMode,
-		cmd.Flags().Changed("timeout"), serverSet, cfg.GetDispatchMode(), native,
-		len(answer.Command.Start) > 0, answer.Can.Run, tmux)
+		timeoutSet, serverSet, preference, native, hasStart, answer.Can.Run, tmux, rk)
 	if err != nil {
 		return "", "", paneTarget{}, err
 	}
@@ -372,9 +378,10 @@ func runDispatchLaunch(cmd *cobra.Command, changeArg, stage string, flags *launc
 			if fallback.tmuxUnavailable {
 				tmux = dispatch.TmuxUnreachable
 			}
+			preference := cfg.GetDispatchMode()
+			hasStart := len(answer.Command.Start) > 0
 			mode, reason, err = dispatch.SelectMode(false, false, false, false,
-				cfg.GetDispatchMode(), native, len(answer.Command.Start) > 0,
-				answer.Can.Run, tmux)
+				preference, native, hasStart, answer.Can.Run, tmux, dispatch.AutomaticPaneRK(preference, tmux, hasStart, rkCapability))
 			if err != nil {
 				return noDispatchCapabilityError(answer.CLI, answer.Model, native, cfg.GetDispatchMode(), err)
 			}
@@ -542,7 +549,8 @@ type paneFallback struct {
 // and the matching paneFallback when it cannot. It performs no state writes and
 // composes no command, so both outcomes are safe before anything is persisted.
 //
-// The two failure shapes, in probe order:
+// Pane mode requires a capable rk. With that prerequisite met, there are two
+// launch failures, in probe order:
 //
 //	(a) the tmux server does not answer — a stale $TMUX inherited from a killed
 //	    server, or no tmux at all (ServerReachable's actionable error).
@@ -553,6 +561,9 @@ type paneFallback struct {
 // checked here for explicit pane and as a defensive invariant. Headless performs
 // no tmux probe.
 func validatePane(answer gig.Answer, server, stage string) *paneFallback {
+	if err := rkCapability().Err(); err != nil {
+		return &paneFallback{err: err}
+	}
 	if probeErr := pane.ServerReachable(server); probeErr != nil {
 		return &paneFallback{
 			tmuxUnavailable: true,

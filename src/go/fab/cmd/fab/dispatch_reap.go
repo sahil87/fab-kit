@@ -20,7 +20,8 @@ func dispatchReapCmd() *cobra.Command {
 			"at its prompt — so across a pipeline the carved worker column fills with dead\n" +
 			"panes. `reap` checks the addressed record. It fires when that record\n" +
 			"is pane-mode AND the derived state is `done` AND dispatch.reap_done is true.\n" +
-			"Every other case leaves the worker alone, reports its reason and exits 0.\n" +
+			"An existing pane record requires a capable rk. An eligible reap calls rk mux kill.\n" +
+			"An ineligible record reports its reason and exits 0.\n" +
 			"A terminal observation records the run's end in .history.jsonl if still open.\n\n" +
 			"After `open --reuse-pane`, two records can name one pane. An eligible reap of the\n" +
 			"completed source ends the stage using that pane. Reap through the receiving record\n" +
@@ -45,10 +46,8 @@ func dispatchReapCmd() *cobra.Command {
 // `both`-scope preference lives. The skill wiring is therefore unconditional and
 // dumb, and every branch below is reachable from that one call.
 //
-// Only REAL errors exit non-zero (no dispatch record, unresolvable change), sharing
-// `status`/`wait`'s message surface via loadDispatchRecord. Every no-op — headless
-// record, non-`done` state, disabled knob, already-gone pane — is a one-line report
-// and exit 0, mirroring `kill`'s idempotent no-op contract.
+// A pane record requires a capable rk. Ineligible dispatches and already-closed
+// panes produce a one-line no-op report and exit 0.
 func runDispatchReap(cmd *cobra.Command, changeArg, stage string) error {
 	dir, id, err := resolveDispatchDir(changeArg)
 	if err != nil {
@@ -58,6 +57,12 @@ func runDispatchReap(cmd *cobra.Command, changeArg, stage string) error {
 	rec, err := loadDispatchRecord(dir, changeArg, stage)
 	if err != nil {
 		return err
+	}
+
+	if rec.IsPane() {
+		if err := rkCapability().Err(); err != nil {
+			return err
+		}
 	}
 
 	// Observe headless workers for history as well. A read failure there
@@ -113,10 +118,8 @@ func runDispatchReap(cmd *cobra.Command, changeArg, stage string) error {
 // resolveDispatchDir: the walk is a cheap upward directory search, and leaving that
 // shared helper's signature alone keeps its three other call sites untouched.
 //
-// It NEVER fails. Reap's exit contract reserves non-zero for exactly two real errors
-// — no dispatch record, unresolvable change — and the skill wiring calls reap
-// unconditionally after every `done`, so an unreadable config must not turn pane
-// hygiene into a pipeline failure. It warns and falls back to the knob's built-in
+// The skill calls reap after every `done`, so an unreadable config must not
+// turn pane hygiene into a pipeline failure. It warns and falls back to the knob's built-in
 // default, which is what an absent key resolves to anyway.
 func dispatchReapEnabled(warn io.Writer) bool {
 	fabRoot, err := resolve.FabRoot()

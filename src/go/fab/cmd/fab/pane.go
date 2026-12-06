@@ -1,41 +1,24 @@
 package main
 
-import (
-	"errors"
-
-	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
-	"github.com/spf13/cobra"
-)
-
-// paneValidationExitCode maps a pane.ValidatePane failure to the pane-family
-// exit-code scheme: 2 = pane missing, 3 = any other tmux failure (dead
-// server, bad socket). Classification rides
-// on the error value (pane.PaneNotFoundError) — no string matching.
-func paneValidationExitCode(err error) int {
-	var nf *pane.PaneNotFoundError
-	if errors.As(err, &nf) {
-		return 2
-	}
-	return 3
-}
+import "github.com/spf13/cobra"
 
 func paneCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "pane",
 		Short: "Tmux pane operations",
-		Long:  "Tmux pane operations: map, capture, process, open, ready, deliver, kill",
+		Long:  "Map existing tmux panes or open a new pane. Use rk mux for pane input and inspection.",
 	}
 
 	cmd.PersistentFlags().StringP("server", "L", "", "Target tmux socket label (passed as 'tmux -L <name>'). Defaults to $TMUX / tmux default socket.")
 
 	cmd.AddCommand(
 		paneMapCmd(),
-		paneCaptureCmd(),
-		paneProcessCmd(),
 		paneOpenCmd(),
-		paneReadyCmd(),
-		paneDeliverCmd(),
-		paneKillCmd(),
+		removedPaneStub("ready", "rk mux await --ready <pane>"),
+		removedPaneStub("deliver", `rk mux send <pane> "<message>"`),
+		removedPaneStub("capture", "rk mux capture <pane>"),
+		removedPaneStub("kill", "rk mux kill <pane>"),
+		removedPaneStub("process", "rk mux process <pane>"),
 	)
 
 	return cmd

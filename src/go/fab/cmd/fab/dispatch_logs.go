@@ -29,7 +29,7 @@ func dispatchLogsCmd() *cobra.Command {
 // scrollback, not a redirected stream. Rather than surface the generic
 // missing-log message (which reads as "the log is gone" and offers no next
 // step), it reports the mode fact and names the pane-mode equivalent,
-// `fab pane capture <pane>` — carrying the dispatch's recorded tmux socket as
+// `rk mux capture <pane>` — carrying the dispatch's recorded tmux socket as
 // `-L <server>` when it has one, so the suggested command is copy-pasteable
 // against the same server the pane actually lives on (a socket-scoped pane is
 // invisible to a default-socket capture).
@@ -70,18 +70,18 @@ func runDispatchLogs(cmd *cobra.Command, changeArg, stage string, tail int) erro
 	return err
 }
 
-// paneCaptureHint renders the copy-pasteable `fab pane capture` command that
+// paneCaptureHint renders the copy-pasteable `rk mux capture` command that
 // reads a pane dispatch's window.
 //
-// The socket is included as `-L <server>` when the dispatch recorded one (the
-// `fab pane` family's persistent `--server`/`-L` flag), because a pane on a
+// The socket is included as `-L <server>` when the dispatch recorded one (rk's
+// socket flag), because a pane on a
 // non-default socket is not reachable from a default-socket capture — a hint
 // omitting it would send the reader to an empty or wrong server. An empty
 // server means the dispatch used tmux's default-socket resolution, so the flag
 // is omitted and the reader inherits the same resolution.
 func paneCaptureHint(server, paneID string) string {
 	if server != "" {
-		return fmt.Sprintf("fab pane capture -L %s %s", server, paneID)
+		return fmt.Sprintf("rk mux capture -L %s %s", server, paneID)
 	}
-	return fmt.Sprintf("fab pane capture %s", paneID)
+	return fmt.Sprintf("rk mux capture %s", paneID)
 }

@@ -20,6 +20,7 @@ metadata:
     - [Pane-arm continuation](#pane-arm-continuation-the-dispatch-present-branch)
   - [CLI-Adapter Dispatch](#cli-adapter-dispatch)
     - [The pane readiness gate](#the-pane-readiness-gate)
+    - [Delivery failures](#delivery-failures)
   - [Dispatch-Prompt Obligations](#dispatch-prompt-obligations-bind-all-three-adapters)
 - [Stage Dispatch Procedure](#stage-dispatch-procedure)
 - [Self-Managed Stage Dispatch (ship/review-pr)](#self-managed-stage-dispatch-shipreview-pr)
@@ -83,13 +84,13 @@ The native arm reaches the worker by its named handle in the current sequencer s
 
 A pane worker writes its result and sits at its prompt after completion. Use verified delivery directly for continuation.
 
-1. **Apply or review rework.** Write `.fab-dispatch/{id}/<stage>-continuation.md` using the continuation rules above. Run `fab dispatch deliver <change> <stage> --prompt-file .fab-dispatch/{id}/<stage>-continuation.md`. Verified delivery clears the previous cycle's result. A failed delivery leaves that result in place for the existing-record check.
+1. **Apply or review rework.** Write `.fab-dispatch/{id}/<stage>-continuation.md` using the continuation rules above. Run `fab dispatch deliver <change> <stage> --prompt-file .fab-dispatch/{id}/<stage>-continuation.md`. For receipt handling, follow § Delivery failures.
 2. **Hydrate.** Before the pane handoff, run the Existing-record check for `hydrate` in § CLI-Adapter Dispatch. Use its normal rows for an absent record or a record for a different worker. For a hydrate record sharing the apply pane, preserve that pane during the check. Compare the recorded pane and socket, and use `pane_pid` to distinguish a restart alias when both records carry it.
    - For a terminal shared record, proceed to the stage-progress check without reaping it. The handoff replaces that record.
    - For a running shared record, hold the replacement and continue observing hydrate. If the record is undelivered and read-only capture clearly shows its prompt was never submitted, use the persisted prompt to finish the existing handoff. Skip kill and reap during this check.
    - Run the stage-progress check for `hydrate` before replacing the record or delivering the unsubmitted prompt. If hydrate is already `done`, return its completion. For a new handoff, pipe the complete prompt into `fab dispatch open <change> hydrate --reuse-pane apply`. On successful open or when finishing an unsubmitted handoff, run `fab dispatch deliver <change> hydrate` directly against the persisted `hydrate-prompt.md`. Skip the sequencer's `ready` loop and judgment rounds.
 3. After verified delivery, wait for and handle the result under the receiving stage per § CLI-Adapter Dispatch steps 2 and 3, including its restart budget. If a continued review qualifies for an automatic restart, use the fresh re-review fallback from § Worker Continuation within that budget. `fab dispatch restart` replays the launch prompt, which may describe an earlier pass.
-4. **Fallback.** A reuse refusal or failed delivery is an unreachable signal and overrides the standing Failure rule. When falling back after reuse created the hydrate record, first run `fab dispatch kill <change> hydrate` to end the abandoned worker and unblock a fresh launch. Then follow the existing-record check and dispatch fresh with the full obligations, including the normal readiness gate on a pane landing.
+4. **Fallback.** A reuse refusal or send failure that rolls back the attempt is an unreachable signal and overrides the standing Failure rule. Follow § Delivery failures when submission is unverified. When falling back after reuse created the hydrate record, first run `fab dispatch kill <change> hydrate` to end the abandoned worker and unblock a fresh launch. Then follow the existing-record check and dispatch fresh with the full obligations, including the normal readiness gate on a pane landing.
 
 ### CLI-Adapter Dispatch
 
@@ -100,7 +101,7 @@ This section owns the launch, wait, recovery, and reap procedure. `_cli-fab-pane
 | Existing `<stage>` record | Before the fresh launch |
 |--------------------------|-------------------------|
 | None (no `.fab-dispatch/{id}/<stage>.yaml`) | Proceed to the stage-progress check below. |
-| `running` with `delivered: false` | See `_cli-fab-pane.md` § deliver for marker semantics. Inspect the pane read-only with `fab pane capture [-L <server>] <pane>`, using `pane` and the optional `server` from the status JSON. If the screen clearly shows no work was submitted (still booting, at a first-run wall, or at an idle prompt with nothing submitted), run `fab dispatch kill <change> <stage>`, then launch. If it shows submitted work, the evidence is ambiguous, or capture fails, follow the live-worker row below. Never send keys to the pane during this check. |
+| `running` with `delivered: false` | See `_cli-fab-pane.md` § deliver for marker semantics. Inspect the pane read-only with `rk mux capture [-L <server>] <pane>`, using `pane` and the optional `server` from the status JSON. If the screen clearly shows no work was submitted (still booting, at a first-run wall, or at an idle prompt with nothing submitted), run `fab dispatch kill <change> <stage>`, then launch. If it shows submitted work, the evidence is ambiguous, or capture fails, follow the live-worker row below. Never send keys to the pane during this check. |
 | `running` otherwise | Hold the fresh launch. Observe the dispatch with step 2's `wait`, following the recovery policy below for timeout classification and the one-restart budget. A second worker for the same stage could edit `plan.md` and return a conflicting result. When the dispatch leaves `running`, re-read its status and follow the matching row. |
 | `done`, `failed`, `failed (no-result)`, or `orphaned` | Run `fab dispatch reap <change> <stage>` before any replacement launch. See `_cli-fab-pane.md` § reap for the guard and its no-op cases. A CLI launch overwrites the record, so reap while it still identifies the old pane. |
 
@@ -170,7 +171,7 @@ Escalation surfaces per-mode evidence, sends `rk notify` per § HexoKit (rk) Ref
 
 - Automatic mode passes no flag. Force `--pane` or `--headless` on `restart` only for a one-shot override. Forced prerequisites hard-error. See `_cli-fab-pane.md` § restart for re-resolution, § start for shared launch rules, flag exclusions, and exact automatic mode messages and descent reasons, § open for fresh pane prerequisites, and § fab dispatch resolve for the ladder and `reason` field.
 - See `_cli-fab-pane.md` § status for the states reachable in pane mode. It inherits the same prompt, wait, recovery, and one-restart budget. Step 3 owns its immediate and deferred reaps.
-- Pane output is tmux scrollback, not `{stage}.log`. Use `fab pane capture [-L <server>] <pane>` for peek/escalation — the socket rides `fab dispatch status <change> <stage> --json` (the `server` key) and the exact socket-included command is printed by `fab dispatch logs <change> <stage>`.
+- Pane output is tmux scrollback, not `{stage}.log`. Use `rk mux capture [-L <server>] <pane>` for peek/escalation — the socket rides `fab dispatch status <change> <stage> --json` (the `server` key) and the exact socket-included command is printed by `fab dispatch logs <change> <stage>`.
 - For the worker contract during steering, see § Dispatch-Prompt Obligations. Pane placement, column/sibling mechanics, identities, fallbacks, and the `opened …` / `delivered …` output forms live only in `_cli-fab-pane.md` § fab dispatch.
 
 #### The pane readiness gate
@@ -178,7 +179,7 @@ Escalation surfaces per-mode evidence, sends `rk notify` per § HexoKit (rk) Ref
 Use the runtime readiness classification in `_cli-fab-pane.md` § ready (under § fab dispatch). Assess a parked pane from the reported capture.
 
 1. **`fab dispatch open <change> <stage>`** with the full stage prompt on stdin. The pane opens; nothing is delivered.
-2. **Loop `fab dispatch ready <change> <stage>`** and branch on the reported word. Every non-`ready` report carries the pane, its socket, and a capture snippet, so you never need a second capture call.
+2. **Loop `fab dispatch ready <change> <stage>`** and branch on the reported word. Read the pane, socket, and any capture snippet from a non-`ready` report. Surface readiness errors on the stage failure path.
 
    | Report | Do |
    |--------|-----|
@@ -186,21 +187,24 @@ Use the runtime readiness classification in `_cli-fab-pane.md` § ready (under �
    | `booting` | wait briefly and re-probe. Boot re-probes do **NOT** consume judgment rounds; after **5 consecutive** `booting` reports treat the pane as `parked` and enter the rounds, so a TUI that never finishes starting cannot spin the loop forever |
    | `parked` | spend a **judgment round** (below) |
 
-3. **`fab dispatch deliver <change> <stage>`**, then continue at step 2 of the numbered procedure (`wait`).
+3. **`fab dispatch deliver <change> <stage>`**. On success continue at step 2 of the numbered procedure (`wait`). For an error, see § Delivery failures.
 
-**Judgment rounds — the carve-out, and its bounds.** A freshly opened pane holds no stage context before successful delivery. In that window you MAY answer the wall yourself with raw `tmux [-L <server>] send-keys -t <pane> …`, reading the snippet to decide what it wants (raw sends first clear any pane mode — `_cli-agents.md` § Pre-Send Validation step 3 owns that guard). A reused pane holds stage context and must receive input only through verified delivery. If delivery fails, follow § Pane-arm continuation.
+**Judgment rounds.** Before delivering the first prompt to a fresh pane, inspect the readiness snippet and answer a recognized first-run wall with `rk mux send <pane> [-L <server>] --key <name>` or `rk mux send <pane> [-L <server>] "<text>"`. Check the surface and socket in the report. A reused pane receives new stage instructions through `fab dispatch deliver`.
 
 - **Budget: at most 2 rounds per gate.** Re-probe after each. Still not `ready` after the second ⇒ escalate.
 - **Login and credential walls escalate IMMEDIATELY and are never answered** — no round is spent, whatever the budget's state.
 - **Escalate, do not descend.** Gate exhaustion surfaces the capture evidence, sends `rk notify` behind the fail-silent `command -v rk` gate, and stops on the existing failure path, leaving the pane **alive** for a human. It does NOT fall back to headless: descent is a pre-launch capability decision, and re-making it here would silently change which adapter ran the stage.
-- A wall that appears mid-stage escalates. When delivery was falsely verified, judgment rounds may resume only for a freshly opened pane that never received its prompt. A reused pane retains the apply context even if the hydrate prompt never landed. Follow the fresh-worker fallback in § Pane-arm continuation for that pane.
+- Escalate a wall that appears mid-stage. Follow the stall guard if delivery may have reached the pane.
 
-**Stall guard for a delivered-but-silent worker.** Apply this guard when the `wait` bound expires with `running`, the result file is absent, and the captured screen is unchanged from the previous round. Diagnose the stall from the capture before choosing an action. Readiness probes can type into a possibly live worker and must not be used for this check.
-
-- If hydrate reused the apply pane, follow the fresh-worker fallback in § Pane-arm continuation. On resume, the shared pane identity in the apply and hydrate records identifies this case.
-- For a freshly opened pane, a first-run wall or a bare shell prompt indicates that delivery never landed. Follow the judgment-round rules above. For any other screen, re-arm `wait`.
+**Stall guard for a delivered-but-silent worker.** When `wait` returns `running` at its bound, the result is absent, and the screen is unchanged from the previous round, inspect with `rk mux capture [-L <server>] <pane>`. Readiness probes can type into a possibly live worker. If the capture shows an error or a worker that has fallen back to a shell, follow the dead-end recovery row and spend the single restart after killing the old worker. For a human-input wall escalate. For a silent screen with ambiguous evidence, re-arm `wait`. A reused hydrate pane still holds apply context, so recover a confirmed dead end through the fresh-worker fallback in § Pane-arm continuation.
 
 The gate **amortizes**: first-run walls are mostly workspace-scoped (trust is per-worktree-path), so the first gate pass in a checkout clears them for every later pane worker there and subsequent gates read `ready` on the first probe. It MAY also be run ahead of apply as a warm-up — same three steps, no special casing.
+
+#### Delivery failures
+
+If delivery reports `submit_unverified` or times out during send, the prompt may already be running. Inspect the recorded pane using the read-only peek above. Follow the wait and recovery policy for what the screen shows. For an ambiguous screen, keep observing the existing attempt. For a confirmed dead end, use the single-restart policy after killing the old worker. Escalate genuine human-input walls. Never resend into that pane on an unverified receipt. This applies to fresh launches and continuations.
+
+For another send failure, use the snippet and error to explain the failure. If the report says the pointer may still be staged, inspect it before taking recovery action. For a failed continuation follow its fallback. For a fresh launch, surface the failure on the existing stage failure path.
 
 ### Dispatch-Prompt Obligations (bind ALL THREE adapters)
 

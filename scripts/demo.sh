@@ -95,31 +95,55 @@ prepare_rig() {
   cat > "$rig/bin/gig" <<'FAKE' || return 1
 #!/bin/bash
 if [[ "${1:-}" == who && "${2:-}" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$ ]]; then
+  role="$2"
+  cli=claude
+  format=
+  option=
   for arg in "${@:3}"; do
-    if [[ "$arg" == --json ]]; then
-      exec cat <<JSON
+    if [[ "$option" == --cli ]]; then
+      cli="$arg"
+    elif [[ "$arg" == --json ]]; then
+      format=json
+    fi
+    option="$arg"
+  done
+  if [[ "$format" == json ]]; then
+    if [[ "$cli" == codex ]]; then
+      model=gpt-6-astra
+      start='["codex", "-m", "gpt-6-astra"]'
+      run='["codex", "exec", "-m", "gpt-6-astra", "-"]'
+      native=false
+      skill_prefix='$'
+    else
+      cli=claude
+      model=opus
+      start='["claude", "--model", "opus", "--effort", "high"]'
+      run='["claude", "-p", "--model", "opus", "--effort", "high"]'
+      native=true
+      skill_prefix=/
+    fi
+    exec cat <<JSON
 {
   "schema": 1,
   "result": {
-    "role": "$2", "registered": true, "preset": "claude",
-    "cli": "claude", "model": "opus", "effort": "high",
+    "role": "$role", "registered": true, "preset": "$cli",
+    "cli": "$cli", "model": "$model", "effort": "high",
     "command": {
-      "start": ["claude", "--model", "opus", "--effort", "high"],
-      "run": ["claude", "-p", "--model", "opus", "--effort", "high"],
+      "start": $start,
+      "run": $run,
       "prompt": "stdin"
     },
-    "env": {}, "can": {"run": true, "effort": ["low", "medium", "high", "xhigh", "max"], "resume": false, "native": true},
-    "skill_prefix": "/"
+    "env": {}, "can": {"run": true, "effort": ["low", "medium", "high", "xhigh", "max"], "resume": false, "native": $native},
+    "skill_prefix": "$skill_prefix"
   },
   "sources": [
-    {"layer": "preset", "name": "claude", "set": {"cli": "claude"}},
-    {"layer": "cli", "name": "claude", "set": {"model": "opus", "effort": "high"}}
+    {"layer": "preset", "name": "$cli", "set": {"cli": "$cli"}},
+    {"layer": "cli", "name": "$cli", "set": {"model": "$model", "effort": "high"}}
   ],
   "warnings": []
 }
 JSON
-    fi
-  done
+  fi
 fi
 printf 'fake gig: %s\n' "$*"
 FAKE

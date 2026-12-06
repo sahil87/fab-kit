@@ -278,6 +278,8 @@ func TestDispatchReap_PaneMode_Integration(t *testing.T) {
 	}
 
 	dir := seedPaneDispatch(t, repoRoot, id, "apply", worker, server)
+	callsPath := filepath.Join(t.TempDir(), "rk-calls")
+	t.Setenv("FAB_TEST_RK_CALLS", callsPath)
 	mustWrite(t, dispatch.PromptPath(dir, "apply"), "prompt\n")
 	mustWrite(t, dispatch.ResultPath(dir, "apply"), "stage: apply\nstatus: success\n")
 
@@ -328,6 +330,11 @@ func TestDispatchReap_PaneMode_Integration(t *testing.T) {
 	}
 	if !strings.Contains(out, "already gone") {
 		t.Errorf("re-reap output = %q, want the already-gone report", out)
+	}
+	calls, err := os.ReadFile(callsPath)
+	wantCall := "mux kill " + worker + " -L " + server + " --force --json\n"
+	if err != nil || string(calls) != wantCall {
+		t.Errorf("rk calls = %q, %v; want %q", calls, err, wantCall)
 	}
 }
 

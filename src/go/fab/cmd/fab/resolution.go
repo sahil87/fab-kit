@@ -9,6 +9,7 @@ import (
 	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/resolve"
 )
 
@@ -52,8 +53,9 @@ func dispatchResolutionFor(a gig.Answer, preference, tmuxEnv string) (*dispatchR
 		tmux = dispatch.TmuxAvailable
 	}
 	native := dispatch.NativeAvailabilityFor(a.Can.Native, agent.HasNativeModel(a.Model))
+	hasStart := len(a.Command.Start) > 0
 	mode, reason, err := dispatch.SelectMode(false, false, false, false, preference,
-		native, len(a.Command.Start) > 0, a.Can.Run, tmux)
+		native, hasStart, a.Can.Run, tmux, dispatch.AutomaticPaneRK(preference, tmux, hasStart, rkCapability))
 	if err != nil {
 		return nil, err
 	}
@@ -75,6 +77,8 @@ func dispatchResolutionFor(a gig.Answer, preference, tmuxEnv string) (*dispatchR
 		Reason:  reason.DescentReason(),
 	}, nil
 }
+
+var rkCapability = pane.RKCapability
 
 // noDispatchCapabilityError reports that no rung at or below the configured
 // dispatch.mode preference is reachable for this CLI. Selection descends

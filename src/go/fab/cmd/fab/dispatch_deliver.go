@@ -20,23 +20,15 @@ func dispatchDeliverCmd() *cobra.Command {
 	var promptFile string
 	cmd := &cobra.Command{
 		Use:   "deliver <change> <stage>",
-		Short: "Hand an opened pane worker its prompt, verifying every step",
-		Long: "Type a one-line pointer to the stage prompt into a pane worker and VERIFY that\n" +
-			"it landed: readiness probe, clear the input line, type the pointer, check that\n" +
-			"it echoed, press Enter, confirm the worker reacted. Any failed check costs one\n" +
-			"attempt; there is exactly one retry, and a second failure reports the pane's\n" +
-			"screen instead of retrying again.\n\n" +
-			"Delivery refuses before typing if another running stage of the same change\n" +
-			"occupies the pane, even if the addressed stage has a result.\n\n" +
-			"Verification is the point. The pointer used to ride the launch command as a\n" +
-			"positional argument, which is fire-and-forget: a CLI that silently drops it\n" +
-			"leaves the worker at an empty prompt while the dispatch reads `running`.\n\n" +
-			"`--prompt-file` points the worker at a different prompt — the pane-arm RESUME:\n" +
-			"a sequencer writes a continuation prompt (triaged findings plus the rework\n" +
-			"action) and delivers it into the still-live apply pane instead of paying a cold\n" +
-			"start. A verified delivery clears the previous attempt's result file, so the\n" +
-			"dispatch reads `running` again; a delivery that never verifies puts it back,\n" +
-			"leaving the dispatch exactly as it was found.",
+		Short: "Send an opened pane worker a pointer to its prompt through rk mux",
+		Long: "Send a one-line pointer to the stage prompt through one rk mux send call.\n" +
+			"Delivery refuses while the foreground is a shell or a stage is still running\n" +
+			"in the pane.\n\n" +
+			"Use --prompt-file to send a continuation into a completed, live worker. Fab\n" +
+			"records the new attempt and clears the previous completion files before\n" +
+			"sending. If rk reports submit_unverified or send times out, inspect before any resend.\n" +
+			"The record remains delivered because the prompt may have been submitted.\n" +
+			"Other send failures restore the previous attempt.",
 		Example: `  # Initial delivery, after the readiness gate reports ready
   fab dispatch deliver b91h apply
 
@@ -52,8 +44,7 @@ func dispatchDeliverCmd() *cobra.Command {
 	return cmd
 }
 
-// runDispatchDeliver publishes a token before typing and records the start
-// after verification. An unverified delivery restores the prior attempt.
+// runDispatchDeliver holds the record lock through the send and its settlement.
 func runDispatchDeliver(cmd *cobra.Command, changeArg, stage, promptFile string) error {
 	dir, id, err := resolveDispatchDir(changeArg)
 	if err != nil {
@@ -79,12 +70,7 @@ func runDispatchDeliver(cmd *cobra.Command, changeArg, stage, promptFile string)
 	if err != nil {
 		return err
 	}
-	pending := preparePaneDelivery(cmd, changeArg, rec)
-
-	// Clear old completion signals before publishing the new token. Retain the
-	// files and their mtimes for rollback and the preceding run's history end.
-	resultPath := dispatch.ResultPath(dir, stage)
-	stash, err := stashSignals(resultPath, dispatch.ExitPath(dir, stage))
+	stash, err := stashSignals(dispatch.ResultPath(dir, stage), dispatch.ExitPath(dir, stage))
 	if err != nil {
 		restoreStash(cmd, stash)
 		return err
@@ -92,22 +78,21 @@ func runDispatchDeliver(cmd *cobra.Command, changeArg, stage, promptFile string)
 	if err := checkDeliveryRecord(dir, stage, rec); err != nil {
 		return err
 	}
-	if err := dispatch.Save(dir, stage, pending); err != nil {
+	gate := pane.NewGate(rec.Server)
+	if snippet, err := gate.CheckTakeover(rec.Pane); err != nil {
 		restoreStash(cmd, stash)
+		writePaneFailureSnippet(cmd, rec.Pane, snippet)
 		return err
 	}
-	if snippet, err := verifyPaneDelivery(cmd, dir, stage, pointerPath, pending); err != nil {
-		restorePaneDelivery(cmd, dir, stage, rec, pending, stash)
-		if snippet != "" {
-			fmt.Fprintf(cmd.ErrOrStderr(), "--- pane %s, last %d lines ---\n%s",
-				rec.Pane, pane.SnippetLines, snippet)
-		}
+
+	pending := preparePaneDelivery(cmd, changeArg, rec)
+	outcome, err := sendPaneDelivery(cmd, gate, dir, stage, pointerPath, rec, pending, stash)
+	if outcome == pane.DeliveryDelivered || outcome == pane.DeliveryUnverified {
+		recordPaneDeliveryHistory(cmd, changeArg, dir, stage, rec, pending, stash)
+	}
+	if err != nil {
 		return err
 	}
-	if err := checkDeliveryRecord(dir, stage, pending); err != nil {
-		return err
-	}
-	recordPaneDeliveryHistory(cmd, changeArg, dir, stage, rec, pending, stash)
 	fmt.Fprintf(cmd.OutOrStdout(), "delivered %s/%s (pane %s, prompt %s)\n",
 		id, stage, rec.Pane, pointerPath)
 	return nil
@@ -115,7 +100,7 @@ func runDispatchDeliver(cmd *cobra.Command, changeArg, stage, promptFile string)
 
 func preparePaneDelivery(cmd *cobra.Command, changeArg string, rec *dispatch.Dispatch) *dispatch.Dispatch {
 	pending := *rec
-	pending.Delivered = false
+	pending.Delivered = true
 	// A history failure still permits delivery, with an empty token.
 	pending.Run = ""
 	withDispatchHistory(cmd, changeArg, func(changeDir string) error {
@@ -137,30 +122,32 @@ func checkDeliveryRecord(dir, stage string, expected *dispatch.Dispatch) error {
 	return nil
 }
 
-func verifyPaneDelivery(cmd *cobra.Command, dir, stage, pointerPath string, pending *dispatch.Dispatch) (string, error) {
-	gate := pane.NewGate(pending.Server)
-	gate.BeforeSubmit = func() error {
-		if err := checkDeliveryRecord(dir, stage, pending); err != nil {
-			return err
-		}
-		// Publish the marker before Enter, so an unlocked status read cannot
-		// see submitted input as undelivered. Failed verification rolls it back.
-		if pending.Delivered {
-			return nil // The first attempt already published it.
-		}
-		submitted := *pending
-		submitted.Delivered = true
-		if err := dispatch.Save(dir, stage, &submitted); err != nil {
-			return err
-		}
-		*pending = submitted
-		return nil
+func sendPaneDelivery(cmd *cobra.Command, gate *pane.Gate, dir, stage, pointerPath string, prior, pending *dispatch.Dispatch, stash []stashedSignal) (pane.DeliveryOutcome, error) {
+	// Once published, the record prevents a blind resend even if fab exits
+	// before it receives rk's receipt.
+	if err := dispatch.Save(dir, stage, pending); err != nil {
+		restoreStash(cmd, stash)
+		return pane.DeliveryFailed, err
 	}
-	warnings, snippet, err := gate.Deliver(pending.Pane, pane.PointerPrompt(pointerPath))
-	for _, w := range warnings {
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %v\n", w)
+
+	outcome, snippet, sendErr := gate.Deliver(pending.Pane, pane.PointerPrompt(pointerPath))
+	if sendErr != nil {
+		writePaneFailureSnippet(cmd, pending.Pane, snippet)
+		if outcome != pane.DeliveryUnverified {
+			restorePaneDelivery(cmd, dir, stage, prior, pending, stash)
+			return outcome, sendErr
+		}
 	}
-	return snippet, err
+	if err := checkDeliveryRecord(dir, stage, pending); err != nil {
+		return pane.DeliveryFailed, errors.Join(sendErr, err)
+	}
+	return outcome, sendErr
+}
+
+func writePaneFailureSnippet(cmd *cobra.Command, paneID, snippet string) {
+	if snippet != "" {
+		fmt.Fprintf(cmd.ErrOrStderr(), "--- pane %s, last %d lines ---\n%s", paneID, pane.SnippetLines, snippet)
+	}
 }
 
 func restorePaneDelivery(cmd *cobra.Command, dir, stage string, prior, pending *dispatch.Dispatch, stash []stashedSignal) {

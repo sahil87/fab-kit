@@ -40,7 +40,7 @@ func dispatchStatusCmd() *cobra.Command {
 // exactly the case a consumer needs to see. A plain bool with omitempty would
 // erase it. It is bookkeeping, never a state — `state` is derived without it.
 // Server is pane-only and omitempty: a socket-scoped pane dispatch carries it so
-// a consumer can assemble a socket-scoped `fab pane capture -L <server> <pane>`
+// a consumer can assemble a socket-scoped `rk mux capture -L <server> <pane>`
 // from --json alone; a default-socket or headless dispatch omits the key
 // (additive evolution — the repo/window_id/pr_url precedent). PanePID mirrors the
 // record's open-time liveness discriminator: pane-only, omitempty, absent for a

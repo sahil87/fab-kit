@@ -826,3 +826,27 @@ func TestDispatchRestart_PaneRefuseHonorsTheResultFile(t *testing.T) {
 		t.Errorf("prompt = %q, want the original start's prompt reused unchanged", string(promptData))
 	}
 }
+
+func TestDispatchRestart_ExplicitPaneRequiresCapableRK(t *testing.T) {
+	repoRoot, id := setupDispatchRepoWithCommands(t, "sh -c 'exit 0'", "sh -c 'sleep 30' _")
+	dir := dispatch.DirFor(repoRoot, id)
+	mustMkdir(t, dir)
+	prompt := dispatch.PromptPath(dir, "apply")
+	mustWrite(t, prompt, "prompt\n")
+	stubDispatchRKCapability(t, pane.RKTooOld)
+	for _, args := range [][]string{{id, "apply", "--pane"}, {id, "apply", "--server", "work"}} {
+		_, stderr, err := runRestartCapturingStderr(t, args...)
+		if err == nil || !strings.Contains(err.Error(), "rk too old") || !strings.Contains(err.Error(), "brew upgrade hexokit") {
+			t.Errorf("restart %v = %v; want old rk and remedy", args, err)
+		}
+		if strings.Contains(stderr, "dispatch selection:") {
+			t.Errorf("explicit restart %v descended: %s", args, stderr)
+		}
+	}
+	if _, err := dispatch.Load(dir, "apply"); !os.IsNotExist(err) {
+		t.Errorf("failed restart wrote a record: %v", err)
+	}
+	if got, err := os.ReadFile(prompt); err != nil || string(got) != "prompt\n" {
+		t.Errorf("saved prompt = %q, %v; want original prompt", got, err)
+	}
+}

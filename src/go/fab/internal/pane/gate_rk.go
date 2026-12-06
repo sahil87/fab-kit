@@ -1,163 +1,159 @@
 package pane
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
-	"os"
 	"os/exec"
-	"strconv"
+	"slices"
 	"strings"
 	"sync"
+	"time"
+	"unicode"
 )
 
-// This file holds the rk-DELEGATED arm of the pane readiness gate: when a
-// sentinel-capable run-kit is on PATH, the mechanical classification
-// (state-present / sentinel echo / parked) is run by `rk mux await --ready`
-// instead of fab's own sentinel/echo/stability choreography — "fab consumes,
-// never reimplements" (docs/specs/agent-messaging.md). The raw-tmux
-// classifier in gate.go stays as the rk-less fallback, byte-identical, and the
-// takeover precondition stays FAB-SIDE ahead of both arms: rk's AwaitReady
-// deliberately classifies a cooked-shell echo as `ready (echo)`
-// (terminals-are-one-standard), which for a dispatch pane is exactly the 57mp
-// false-ready — so rk is never invoked while a shell owns the pane.
+const (
+	rkBinary       = "rk"
+	rkReadyTimeout = 20
+	rkReadyMinCols = 80
+	rkReadyMinRows = 20
 
-// rkReadyTimeout bounds one delegated probe, in seconds (rk's --timeout unit).
-// It is an unexported internal constant with NO flag and NO config field — the
-// settleDelay/stabilityDelay gate-timings precedent: mechanics, not policy.
-// Twenty seconds lets one rk await absorb ordinary boot churn while keeping
-// `fab … ready` a probe (a bound expiry maps to `booting`, so the skill-side
-// re-probe loop and its consecutive-booting allowance stay unrewired).
-const rkReadyTimeout = 20
+	rkHelpDeadline    = 5 * time.Second
+	rkAwaitDeadline   = rkReadyTimeout*time.Second + 5*time.Second
+	rkSendDeadline    = 30 * time.Second
+	rkCaptureDeadline = 5 * time.Second
+	rkKillDeadline    = 5 * time.Second
 
-// rkSentinelToken is the capability discriminant in `rk mux await --help`:
-// `--ready` predates run-kit's sentinel classifier (capture-settle semantics,
-// with the `ready (settled)` false-fire hazard), so the flag's PRESENCE is not
-// capability — the sentinel contract's report word `parked` is. The binary is
-// probed, never the version string (a bottle can predate a same-version
-// source change).
-const rkSentinelToken = "parked"
+	rkReasonDraftPresent = "draft_present"
+	rkReasonGone         = "gone"
 
-// rkAwaitArgs builds the rk argv for the delegated classification probe:
-// `mux await --ready <pane> [-L <server>] --timeout <secs>`. When server is
-// non-empty it appends rk's own `-L <server>` (the mux family takes the same
-// socket flag as fab pane — the rkPanesArgs precedent in cmd/fab/pane_map.go).
-// Extracted for unit-testability of argv construction.
-func rkAwaitArgs(paneID, server string) []string {
-	args := []string{"mux", "await", "--ready", paneID}
-	if server != "" {
-		args = append(args, "-L", server)
-	}
-	return append(args, "--timeout", strconv.Itoa(rkReadyTimeout))
-}
-
-// rkAwaitRunner locates rk on PATH and runs `rk mux await --ready`, returning
-// its raw stdout, raw stderr, and the exec error. Package-level var so the
-// rk-arm mapping tests stub the seam without a live rk or tmux (the
-// rkPanesRunner / setupcheck LookPathFunc precedent).
-var rkAwaitRunner = func(paneID, server string) (string, []byte, error) {
-	if _, err := exec.LookPath("rk"); err != nil {
-		return "", nil, err
-	}
-	return RunCmd("rk", rkAwaitArgs(paneID, server)...)
-}
-
-// rkSentinelProbe is the injectable capability-probe seam: it answers whether
-// the installed rk's `--ready` is the sentinel classifier by running
-// `rk mux await --help` and requiring the sentinel contract's `parked` token.
-// rk absent (LookPath) or a failed help run both answer false — the raw-tmux
-// arm is the degradation, never an error.
-var rkSentinelProbe = func() bool {
-	if _, err := exec.LookPath("rk"); err != nil {
-		return false
-	}
-	out, _, err := RunCmd("rk", "mux", "await", "--help")
-	return err == nil && rkHelpSentinelCapable(out)
-}
-
-// rkHelpSentinelCapable is the pure decision half of the capability probe: the
-// help output is sentinel-capable iff it mentions the `parked` report (present
-// in run-kit ≥ the sentinel `--ready` release, absent from the pre-sentinel
-// capture-settle help).
-func rkHelpSentinelCapable(helpOut string) bool {
-	return strings.Contains(helpOut, rkSentinelToken)
-}
-
-// The capability answer is computed at most ONCE per process: the gate loop
-// re-probes, and a per-probe `rk mux await --help` subprocess would tax every
-// iteration. Guarded by a mutex (not sync.Once) so tests can reset it.
-var (
-	rkCapableMu    sync.Mutex
-	rkCapableKnown bool
-	rkCapableValue bool
+	rkReportReady     = "ready"
+	rkReportParked    = "parked"
+	rkReportSettled   = "settled"
+	rkReportRunning   = "running"
+	rkReportNarrow    = "narrow"
+	rkReportDelivered = "delivered"
+	rkReportKilled    = "killed"
 )
 
-// rkSentinelCapable is the cached capability answer: on the first call it runs
-// the probe seam and memoizes the result for the rest of the process.
-func rkSentinelCapable() bool {
-	rkCapableMu.Lock()
-	defer rkCapableMu.Unlock()
-	if !rkCapableKnown {
-		rkCapableValue = rkSentinelProbe()
-		rkCapableKnown = true
-	}
-	return rkCapableValue
-}
+// DispatchRKLockBudget covers a help probe, the longest operation under a
+// dispatch record lock, and any failure capture, including pipe drain time.
+const DispatchRKLockBudget = rkHelpDeadline +
+	max(rkAwaitDeadline+rkCaptureDeadline, rkSendDeadline+rkCaptureDeadline, rkKillDeadline) +
+	3*subprocessOutputGrace
 
-// rkReportNarrow is rk's "declined to classify" report word: the pane sits
-// under rk's readiness geometry floor. It is not a fab Readiness state — fab
-// never prints it — so it stays a token, not a constant in that set.
-const rkReportNarrow = "narrow"
+// RKAvailability is the installed rk's ability to drive pane dispatch.
+type RKAvailability string
 
-// rkReportToken extracts the classification token from rk's report — the first
-// field of stdout's first line ("ready %5 (echo)" → "ready", "parked %5" →
-// "parked"). Empty or whitespace-only stdout yields "".
-func rkReportToken(stdout string) string {
-	line, _, _ := strings.Cut(stdout, "\n")
-	fields := strings.Fields(line)
-	if len(fields) == 0 {
-		return ""
-	}
-	return fields[0]
-}
-
-// The fail-open warning fires at most ONCE per process: a per-probe warning
-// would spam the gate loop's re-probes, but the gate is a correctness path, so
-// one warning beats the map-enumeration delegation's silence. Guarded by a
-// mutex (not sync.Once) so tests can reset it.
-var (
-	rkWarnMu sync.Mutex
-	rkWarned bool
+const (
+	RKAvailable RKAvailability = "available"
+	RKNotFound  RKAvailability = "rk not found"
+	RKTooOld    RKAvailability = "rk too old (rk mux send lacks " + rkReasonDraftPresent + ")"
 )
 
-// rkWarn is the fail-open warning sink, a var so tests can capture it.
-var rkWarn = func(format string, args ...interface{}) {
-	fmt.Fprintf(os.Stderr, "Warning: "+format+"\n", args...)
+// Err returns the diagnostic shared by explicit pane commands.
+func (a RKAvailability) Err() error {
+	const headless = "For a headless launch, use `fab dispatch start <change> <stage> --headless` or `fab dispatch restart <change> <stage> --headless`."
+	switch a {
+	case RKAvailable:
+		return nil
+	case RKNotFound:
+		return fmt.Errorf("%s. Install HexoKit with `brew install hexokit`. %s", a, headless)
+	default:
+		return fmt.Errorf("%s. Upgrade HexoKit with `brew upgrade hexokit`. %s", a, headless)
+	}
 }
 
-// warnRKFallback reports an unexpected rk-arm failure before the raw-tmux arm
-// classifies the probe instead. rk's stderr is the child's own diagnostic (the
-// StderrError convention); it is surfaced ONLY here — classification snippets
-// stay fab-captured on both arms so the report contract never couples to rk's
-// stderr formatting. A non-default server is named in the warning: the same
-// pane id lives on every socket, so "failed for %17" alone is ambiguous when
-// the delegated arm was aimed at `-L <server>`.
-func warnRKFallback(paneID, server string, err error, stderr []byte) {
-	rkWarnMu.Lock()
-	already := rkWarned
-	rkWarned = true
-	rkWarnMu.Unlock()
-	if already {
-		return
+// runRKCommand is the subprocess seam for pane mechanics and the help probe.
+var runRKCommand = RunCmdContext
+
+func runRK(limit time.Duration, args ...string) (string, []byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	out, stderr, err := runRKCommand(ctx, rkBinary, args...)
+	if err != nil && ctx.Err() != nil {
+		err = ctx.Err()
 	}
-	target := paneID
-	if server != "" {
-		target = fmt.Sprintf("%s on server %s", paneID, server)
+	return out, stderr, err
+}
+
+var rkCapability = sync.OnceValue(probeRKCapability)
+
+// RKCapability probes the installed binary once per process.
+func RKCapability() RKAvailability {
+	return rkCapability()
+}
+
+func probeRKCapability() RKAvailability {
+	if _, err := exec.LookPath(rkBinary); err != nil {
+		return RKNotFound
 	}
-	msg := strings.TrimSpace(string(stderr))
-	if err != nil && msg != "" {
-		rkWarn("rk gate delegation failed for %s (%v: %s); falling back to the raw-tmux classifier", target, err, msg)
-	} else if err != nil {
-		rkWarn("rk gate delegation failed for %s (%v); falling back to the raw-tmux classifier", target, err)
-	} else {
-		rkWarn("rk gate delegation returned an unparsable report for %s; falling back to the raw-tmux classifier", target)
+	out, _, err := runRK(rkHelpDeadline, "mux", "send", "--help")
+	words := strings.FieldsFunc(out, func(r rune) bool {
+		return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	if err != nil || !slices.Contains(words, rkReasonDraftPresent) {
+		return RKTooOld
 	}
+	return RKAvailable
+}
+
+// rkMuxArgs places the server flag after the target for every mux operation.
+// The await verb's leading --ready option is part of its command prefix.
+func rkMuxArgs(command []string, paneID, server string, flags ...string) []string {
+	args := append([]string{"mux"}, command...)
+	args = append(args, paneID)
+	return append(args, WithServer(server, flags...)...)
+}
+
+type rkResult struct {
+	Report string `json:"report"`
+	Detail string `json:"detail"`
+}
+
+type rkFailure struct {
+	Message string `json:"message"`
+	Reason  string `json:"reason"`
+}
+
+func (f *rkFailure) Error() string {
+	if f.Reason == "" {
+		return f.Message
+	}
+	return fmt.Sprintf("%s (%s)", f.Message, f.Reason)
+}
+
+type rkEnvelope struct {
+	OK     *bool      `json:"ok"`
+	Result rkResult   `json:"result"`
+	Error  *rkFailure `json:"error"`
+}
+
+// runRKMuxJSON honors rk's JSON error even when the child exits nonzero.
+// An inconsistent or unreadable envelope is an operational error.
+func runRKMuxJSON(limit time.Duration, args []string) (rkResult, error) {
+	out, stderr, runErr := runRK(limit, args...)
+	var env rkEnvelope
+	valid := json.Unmarshal([]byte(out), &env) == nil && env.OK != nil
+	if runErr == nil && valid && *env.OK && env.Error == nil && env.Result.Report != "" {
+		return env.Result, nil
+	}
+	if !rkCommandTimedOut(runErr) && valid && !*env.OK && env.Error != nil && env.Error.Message != "" {
+		return rkResult{}, env.Error
+	}
+
+	if len(stderr) == 0 {
+		stderr = []byte(out)
+	}
+	if runErr != nil {
+		return rkResult{}, StderrError(fmt.Errorf("rk %s: %w", args[1], runErr), stderr)
+	}
+	return rkResult{}, StderrError(fmt.Errorf("rk %s returned an unreadable JSON response", args[1]), stderr)
+}
+
+// A deadline or a pipe-drain timeout can interrupt a receipt after the
+// subprocess has already acted on the pane.
+func rkCommandTimedOut(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, exec.ErrWaitDelay)
 }

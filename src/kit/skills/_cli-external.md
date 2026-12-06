@@ -86,4 +86,4 @@ For `rk mux send` and `rk mux await` in skills, see `_cli-agents.md` § Pre-Send
 
 ### Pane peek/kill/process (fab-owned — pointer)
 
-See `_cli-agents.md` § Peek for the uses of `rk mux capture`, `rk mux kill`, and `rk mux process`. The rk-less dispatch path uses the fab verbs under `_cli-fab-pane.md` § fab pane.
+See `_cli-agents.md` § Peek for the uses of `rk mux capture`, `rk mux kill`, and `rk mux process`. For stage-worker use, see `_cli-fab-pane.md` § Pane dispatch requirements.

@@ -14,25 +14,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// dispatchOpenCmd selects a pane for the stage, by spawning a worker or by
-// reusing a completed worker. Prompt delivery is a separate step.
-//
-// It exists as its own verb because handing a pane worker its prompt is a
-// separate, VERIFIED step that Go cannot complete unattended. A freshly spawned
-// agent TUI may be booting, or parked behind a trust dialog, a survey, or a login
-// wall, and deciding what a given screen wants is judgment — so the sequence is
-// `open` → `fab dispatch ready` (a mechanical echo probe the sequencer loops
-// over, answering walls itself) → `fab dispatch deliver` (the verified send-keys
-// choreography). The previous single-shot `start --pane` embedded a pointer to
-// the prompt file as a positional spawn argument, which is fire-and-forget: a CLI
-// that silently drops it leaves a worker at an empty prompt while the dispatch
-// reads `running`.
-//
-// Fresh open uses the shared launch path. Both forms of open persist
-// {stage}-prompt.md, which `deliver` later points the worker at.
-//
-// Fresh open selects pane mode explicitly. Unreachable tmux or a missing gig
-// start command fails a fresh launch before writing dispatch state.
+// dispatchOpenCmd opens or reuses a pane and saves the stage prompt. A fresh
+// worker may need first-run judgment before the sequencer can deliver its prompt
+// through rk mux. A fresh open requires rk, reachable tmux, and a gig start
+// command before it writes dispatch state.
 func dispatchOpenCmd() *cobra.Command {
 	// Declared before the command literal so RunE can close over it; addLaunchFlags
 	// binds it to the registered flags before any RunE can run.
@@ -51,8 +36,9 @@ func dispatchOpenCmd() *cobra.Command {
 			"${SHELL:-/bin/sh} -i -c '...', so rc-exported env such as auth tokens is\n" +
 			"present), so prompt delivery no longer depends on whether a CLI\n" +
 			"accepts a positional prompt.\n\n" +
-			"A fresh open selects pane mode explicitly and requires reachable tmux and a\n" +
-			"gig start command. A missing prerequisite fails the fresh launch.\n\n" +
+			"Pane dispatch requires an rk whose mux send help lists draft_present. A fresh\n" +
+			"open also requires reachable tmux and a gig start command. A missing\n" +
+			"prerequisite fails the launch.\n\n" +
 			"With --reuse-pane, open records the live pane of a completed stage in the same\n" +
 			"change and persists the prompt. It spawns nothing and skips gig. The socket\n" +
 			"comes from the source record, so --server is incompatible. On success it prints\n" +
@@ -89,6 +75,9 @@ func dispatchOpenCmd() *cobra.Command {
 			changeArg, stage := args[0], args[1]
 			if !cmd.Flags().Changed("reuse-pane") {
 				return runDispatchLaunch(cmd, changeArg, stage, f, promptFromStdin)
+			}
+			if err := rkCapability().Err(); err != nil {
+				return err
 			}
 			if err := runDispatchReusePane(cmd, changeArg, stage, fromStage); err != nil {
 				return fmt.Errorf("cannot reuse pane for %s/%s: %w; run `fab dispatch open %s %s` to open a fresh worker",

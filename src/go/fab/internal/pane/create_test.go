@@ -161,7 +161,7 @@ func TestSplitFlagsAreDistinct(t *testing.T) {
 }
 
 // TestPointerPromptNamesThePromptFile pins the DELIVERED pointer's shape. It is
-// typed into the pane by `fab pane deliver` / `fab dispatch deliver`, not embedded
+// typed into the pane by `fab dispatch deliver`, not embedded
 // at spawn, so the two properties that matter are that it names the prompt path and
 // that it is a single line — a newline would submit the pointer half-typed.
 func TestPointerPromptNamesThePromptFile(t *testing.T) {

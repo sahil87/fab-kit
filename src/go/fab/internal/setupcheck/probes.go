@@ -11,6 +11,7 @@ import (
 	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 )
 
 // ProbeEnvironment reports the machine facts the config's viability depends
@@ -18,16 +19,15 @@ import (
 // internal/dispatch's TmuxAvailability enum — presence/absence only, the same
 // resolution `fab dispatch resolve` uses; a reachability upgrade is dispatch start's
 // job) and the PATH presence of the pipeline's helper tools. gh/yq absence is
-// Warn (pipeline tooling); rk absence is Info — rk is fail-silent optional
-// tooling by the _preamble convention, so its absence must never read as a
-// problem.
+// Warn (pipeline tooling). rk absence is Info because native and headless
+// dispatch can run without it. ProbeDispatchMode evaluates the pane rung.
 func ProbeEnvironment(lookPath LookPathFunc, tmuxEnv string) []Finding {
 	var findings []Finding
 
 	if tmuxEnv != "" {
 		findings = append(findings, Finding{
 			Check: "environment", Severity: OK, Subject: "tmux",
-			Detail: fmt.Sprintf("$TMUX is set — pane rung viable (tmux %s)", dispatch.TmuxAvailable),
+			Detail: fmt.Sprintf("$TMUX is set (tmux %s)", dispatch.TmuxAvailable),
 		})
 	} else {
 		findings = append(findings, Finding{
@@ -43,7 +43,7 @@ func ProbeEnvironment(lookPath LookPathFunc, tmuxEnv string) []Finding {
 	}{
 		{"gh", Warn, "needed by the ship/review-pr stages"},
 		{"yq", Warn, "needed by kit scripts and skills"},
-		{"rk", Info, "optional tooling — every rk use is fail-silent"},
+		{"rk", Info, "required for pane dispatch"},
 	} {
 		if path, err := lookPath(tool.name); err == nil {
 			findings = append(findings, Finding{
@@ -121,15 +121,9 @@ func ProbeVersions(binaryVersion, kitDir, projectPin string) []Finding {
 	return findings
 }
 
-// ProbeDispatchMode reports whether the configured dispatch.mode preference is
-// viable against the environment and the capabilities of the CLI gig resolves
-// for the `worker` role, reusing internal/dispatch.SelectMode itself so the
-// descent reasons are the EXACT strings a real dispatch would produce ("pane
-// unavailable: no tmux", "pane unavailable: no interactive_command", "native
-// unavailable", "native unavailable: model has no native alias"). A working
-// descent is Warn (the config will silently not do what was asked); no reachable
-// rung at all is Fail. The worker role is the probe subject because stage dispatch
-// is where the ladder runs. With gig missing the probe reads the Claude fallback.
+// ProbeDispatchMode checks whether the worker role's CLI and environment can
+// satisfy the dispatch.mode preference. It uses the dispatch selector's descent
+// reasons. A working descent is Warn and an unreachable ladder is Fail.
 func ProbeDispatchMode(cfg *config.Config, tmuxEnv string) []Finding {
 	preference := cfg.GetDispatchMode()
 
@@ -145,8 +139,10 @@ func ProbeDispatchMode(cfg *config.Config, tmuxEnv string) []Finding {
 		tmux = dispatch.TmuxAvailable
 	}
 	native := dispatch.NativeAvailabilityFor(answer.Can.Native, agent.HasNativeModel(answer.Model))
+	hasStart := len(answer.Command.Start) > 0
+	rk := dispatch.AutomaticPaneRK(preference, tmux, hasStart, pane.RKCapability)
 	mode, reason, err := dispatch.SelectMode(false, false, false, false, preference,
-		native, len(answer.Command.Start) > 0, answer.Can.Run, tmux)
+		native, hasStart, answer.Can.Run, tmux, rk)
 	switch {
 	case err != nil:
 		return []Finding{{

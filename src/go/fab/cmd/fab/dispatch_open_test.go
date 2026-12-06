@@ -1414,3 +1414,17 @@ func TestDispatchOpen_BelowFloorDemotesToSizedWindow(t *testing.T) {
 		t.Errorf("dispatcher pane width = %d, want 80 (no carve happened)", got)
 	}
 }
+
+func TestDispatchOpen_RequiresCapableRKBeforeWritingState(t *testing.T) {
+	repoRoot, id := setupDispatchRepoWithCommands(t, "", "sh -c 'sleep 30' _")
+	stubDispatchRKCapability(t, pane.RKNotFound)
+	for _, args := range [][]string{{id, "apply"}, {id, "apply", "--reuse-pane", "review"}} {
+		_, _, err := runOpenCapturingStderr(t, "prompt", args...)
+		if err == nil || !strings.Contains(err.Error(), "rk not found") || !strings.Contains(err.Error(), "brew install hexokit") {
+			t.Errorf("open %v = %v; want missing rk and remedy", args, err)
+		}
+	}
+	if _, err := os.Stat(dispatch.DirFor(repoRoot, id)); !os.IsNotExist(err) {
+		t.Errorf("failed open wrote dispatch state: %v", err)
+	}
+}

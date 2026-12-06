@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 )
 
 // runFabCLI drives the whole fab CLI in-process through run() — the same entry
@@ -388,5 +389,23 @@ func TestDispatchResolve_HonorsTheMachineDispatchMode(t *testing.T) {
 	_, m := resolveYAML(t, "apply")
 	if d := dispatchBlock(t, m); d["rung"] != "pane" {
 		t.Errorf("rung = %v, want pane from ~/.config/fab-kit/config.yaml dispatch.mode", d["rung"])
+	}
+}
+
+func TestDispatchResolve_DescendsWithoutCapableRK(t *testing.T) {
+	_, fake := agentGigRepo(t, "dispatch:\n  mode: pane\n")
+	t.Setenv("TMUX", "/tmp/tmux-1000/default,1,0")
+	stubDispatchRKCapability(t, pane.RKNotFound)
+
+	fake.Who(t, "worker", gigtest.ClaudeAnswer("worker"))
+	_, native := resolveYAML(t, "apply")
+	if _, present := native["dispatch"]; present {
+		t.Errorf("expected native dispatch with rk missing: %v", native["dispatch"])
+	}
+	fake.Who(t, "worker", gigtest.CodexAnswer("worker"))
+	_, headless := resolveYAML(t, "apply")
+	landing := dispatchBlock(t, headless)
+	if landing["rung"] != "headless" || landing["reason"] != "pane unavailable: rk not found; native unavailable" {
+		t.Errorf("dispatch = %v, want headless with the missing rk reason", landing)
 	}
 }

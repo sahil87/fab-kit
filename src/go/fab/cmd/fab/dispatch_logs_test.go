@@ -107,7 +107,7 @@ func TestDispatchLogs_AliasedPaneNamesNoCaptureTarget(t *testing.T) {
 	if !strings.Contains(msg, "fab dispatch restart") {
 		t.Errorf("error = %q, want it to name the restart recovery", msg)
 	}
-	if strings.Contains(msg, "fab pane capture") {
+	if strings.Contains(msg, "rk mux capture") {
 		t.Errorf("error = %q, must not name a capture target for the impostor pane", msg)
 	}
 }
@@ -132,14 +132,14 @@ func TestDispatchLogs_PaneModeNamesPaneCapture(t *testing.T) {
 		{
 			name:    "no server recorded",
 			server:  "",
-			wantCmd: "fab pane capture %42",
+			wantCmd: "rk mux capture %42",
 			// A bare `-L` would be a broken suggestion with no socket to name.
 			wantGone: "-L",
 		},
 		{
 			name:    "server recorded",
 			server:  "work",
-			wantCmd: "fab pane capture -L work %42",
+			wantCmd: "rk mux capture -L work %42",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

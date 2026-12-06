@@ -1,0 +1,8 @@
+# The rig supplies an rk stub without draft_present. Codex dispatches through the CLI.
+fab pane --help
+fab pane ready %5 --json
+fab pane deliver %5 --text "Read prompt.md and execute it."
+fab pane capture %5 --raw -l 20
+fab pane kill %5
+fab pane process %5 --json
+FAB_DISPATCH_MODE=pane TMUX=/tmp/fab-demo-fictional.sock,1,0 fab dispatch resolve apply --cli codex -o yaml

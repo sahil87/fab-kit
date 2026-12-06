@@ -679,16 +679,8 @@ func TestAgentColumn(t *testing.T) {
 	}
 }
 
-// TestMapCaptureAgentAgreement_NonFabPane pins the invariant that ALL the
-// readers (pane map's resolvePane, and pane capture's ResolvePaneContext)
-// resolve the SAME agent state for a non-fab pane carrying @rk_pane_agent_state.
-// The regression it guards: before the rework, resolvePane's non-git branch
-// hardcoded the em-dash while ResolvePaneContext read the option before its
-// git/fab early returns — so `pane map` could show `idle (…)` for a pane
-// `pane capture` reported as unknown (and vice versa). Both readers now feed
-// the same parseAgentState grammar, so the agent column and the capture state
-// must agree for every raw option value.
-func TestMapCaptureAgentAgreement_NonFabPane(t *testing.T) {
+// A non-Fab pane can have agent state regardless of its worktree context.
+func TestMapAgentState_NonFabPane(t *testing.T) {
 	// A non-git pane cwd — no worktree root, no fab/ dir. This is the class the
 	// old resolvePane branch hardcoded to em-dash.
 	nonGitCWD := t.TempDir()
@@ -721,37 +713,23 @@ func TestMapCaptureAgentAgreement_NonFabPane(t *testing.T) {
 			}
 			mapState, mapDur := row.agentState, row.agentIdleDur
 
-			// CAPTURE path: the shared display helper consumed via
-			// ResolvePaneContext. (ResolvePaneContext's own tmux read is covered
-			// by TestReadAgentStateOption_Integration in internal/pane; here we
-			// assert the two readers agree on the SAME raw value, which is the
-			// invariant the rework restored.)
-			captureState, captureDur := pane.AgentDisplayFromOption(raw)
-
-			if mapState != captureState {
-				t.Errorf("state disagreement for %q: map=%q capture=%q", raw, mapState, captureState)
-			}
-			if mapDur != captureDur {
-				t.Errorf("duration disagreement for %q: map=%q capture=%q", raw, mapDur, captureDur)
+			wantState, wantDur := pane.AgentDisplayFromOption(raw)
+			if mapState != wantState || mapDur != wantDur {
+				t.Errorf("map state = %q %q, want %q %q", mapState, mapDur, wantState, wantDur)
 			}
 		})
 	}
 }
 
-// TestMapCaptureAgentAgreement_Integration drives BOTH readers against a real
-// tmux pane whose cwd is a NON-FAB (non-git) directory, simulating the writer
-// via `tmux set-option -p`. It proves the map column (resolvePane) and the
-// capture state (ResolvePaneContext) agree end-to-end for a non-fab pane —
-// the exact cross-reader divergence the rework fixed. Skipped when tmux is
-// unavailable.
-func TestMapCaptureAgentAgreement_Integration(t *testing.T) {
+// Read a live non-Fab pane's agent-state option and map it to the Agent column.
+func TestMapAgentState_Integration(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not available")
 	}
 
 	nonGitCWD := t.TempDir() // pane cwd with no git repo / no fab dir
 
-	// Private TMUX_TMPDIR (process env — both readers under test shell out to
+	// Private TMUX_TMPDIR (process env — the option reader shells out to
 	// `tmux -L` themselves and must resolve the same socket dir) makes the
 	// socket die with the test; a short fixed name keeps the path in budget.
 	// Helper shared from tmuxsocket_test.go (same package).
@@ -776,17 +754,6 @@ func TestMapCaptureAgentAgreement_Integration(t *testing.T) {
 		t.Fatalf("set-option: %v: %s", err, out)
 	}
 
-	// CAPTURE reader.
-	ctx, err := pane.ResolvePaneContext(paneID, "", server)
-	if err != nil {
-		t.Fatalf("ResolvePaneContext: %v", err)
-	}
-	if ctx.AgentState == nil || *ctx.AgentState != pane.AgentStateWaiting {
-		t.Fatalf("ResolvePaneContext AgentState = %v, want waiting (capture must see the option on a non-fab pane)", ctx.AgentState)
-	}
-
-	// MAP reader — resolve the option off the pane, resolve it to the
-	// structured pair (the discovery-time seam), then run the non-git branch.
 	raw := pane.ReadAgentStateOption(paneID, server)
 	st, dur := pane.AgentDisplayFromOption(raw)
 	row, ok := resolvePane(paneEntry{id: paneID, cwd: nonGitCWD, agentState: st, agentIdleDur: dur}, "", "")
@@ -794,7 +761,7 @@ func TestMapCaptureAgentAgreement_Integration(t *testing.T) {
 		t.Fatal("resolvePane returned ok=false")
 	}
 	if row.agent != pane.AgentStateWaiting {
-		t.Errorf("pane map Agent column = %q, want waiting — map must agree with capture on a non-fab pane", row.agent)
+		t.Errorf("pane map Agent column = %q, want waiting on a non-Fab pane", row.agent)
 	}
 }
 
