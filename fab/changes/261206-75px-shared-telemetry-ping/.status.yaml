@@ -9,7 +9,7 @@ progress:
     apply: skipped
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,25 +33,26 @@ stage_metrics:
     apply: {iterations: 1, first_started_at: "2026-12-06T15:34:06Z", active_s: 22}
     review: {started_at: "2026-12-06T15:34:28Z", driver: fab-adopt, iterations: 1, completed_at: "2026-12-06T15:41:08Z", first_started_at: "2026-12-06T15:34:28Z", active_s: 400}
     hydrate: {started_at: "2026-12-06T15:41:08Z", driver: fab-adopt, iterations: 1, completed_at: "2026-12-06T15:43:18Z", first_started_at: "2026-12-06T15:41:08Z", active_s: 130}
-    ship: {started_at: "2026-12-06T15:43:18Z", driver: fab-adopt, iterations: 1, first_started_at: "2026-12-06T15:43:18Z"}
-prs: []
+    ship: {started_at: "2026-12-06T15:43:18Z", driver: fab-adopt, iterations: 1, completed_at: "2026-12-06T15:46:25Z", first_started_at: "2026-12-06T15:43:18Z", active_s: 187}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/763
 base_branch: main
 change_type_source: explicit
 summary: 'Document usage telemetry: the fab-go runtime and fab-kit manager report as tool fab-kit and the router never does, runCounted/exit/internal.BeforeExit wait for the ping, fab sync outside a managed repo is not counted, the demo rig sets DO_NOT_TRACK=1'
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 1243
+    deleted: 26
+    net: 1217
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 922
+        deleted: 17
+        net: 905
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-06T15:43:18Z"
-    computed_at_stage: hydrate
+        added: 745
+        deleted: 2
+        net: 743
+    computed_at: "2026-12-06T15:46:25Z"
+    computed_at_stage: ship
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-06T15:43:18Z
+last_updated: 2026-12-06T15:46:25Z
