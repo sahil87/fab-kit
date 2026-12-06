@@ -77,7 +77,14 @@ At apply entry, generate requirements, tasks, and acceptance in one pass before 
      colon, as in `A-007 Pattern consistency: ...`.
    - IDs are sequential, three-digit, zero-padded: A-001, A-002, ...
 7. **Assumptions section** (`## Assumptions`): persist every graded decision from steps 3–6 exactly per `_srad.md` § Assumptions Summary Block's plan-artifact rules.
-8. Write the completed plan to `fab/changes/{name}/plan.md`. `fab status refresh` recomputes
+8. **Emit every item unchecked.** Write each `## Tasks` and `## Acceptance` item as `- [ ]`, with
+   no verification, completion, or evidence annotation. Generation runs before any implementation,
+   so nothing is done or verified yet. Apply checks a task only after implementing and testing it,
+   and review checks an acceptance item only after verifying it. Task execution skips checked
+   tasks, so a pre-checked plan silently bypasses implementation and review.
+9. Write the completed plan to `fab/changes/{name}/plan.md`, then confirm it contains no checked
+   items: `grep -c '^- \[x\]' fab/changes/{name}/plan.md` MUST print `0`. If it prints anything
+   else, rewrite those lines unchecked and strip their annotations before continuing. `fab status refresh` recomputes
    `.status.yaml` `plan.generated`, `plan.task_count`, `plan.acceptance_count`, and
    `plan.acceptance_completed`, self-healed at the next `advance`/`finish`/`preflight`; no
    manual `fab status set-acceptance` calls are required at generation time. Skills that wish
