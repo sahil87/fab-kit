@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-06T08:36:56Z", driver: fab-fff, iterations: 5, completed_at: "2026-12-06T08:44:27Z", first_started_at: "2026-12-06T04:06:03Z", active_s: 2561}
     review: {started_at: "2026-12-06T08:44:27Z", driver: fab-fff, iterations: 5, completed_at: "2026-12-06T08:56:39Z", first_started_at: "2026-12-06T04:20:10Z", active_s: 1733}
     hydrate: {started_at: "2026-12-06T08:56:39Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-06T09:01:48Z", first_started_at: "2026-12-06T08:56:39Z", active_s: 309}
-    ship: {started_at: "2026-12-06T09:01:48Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-06T09:01:48Z"}
-prs: []
+    ship: {started_at: "2026-12-06T09:01:48Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-06T09:06:20Z", first_started_at: "2026-12-06T09:01:48Z", active_s: 272}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/760
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 1150
-    deleted: 349
-    net: 801
+    added: 1204
+    deleted: 366
+    net: 838
     excluding:
         added: 525
         deleted: 348
@@ -49,9 +50,9 @@ true_impact:
         added: 291
         deleted: 184
         net: 107
-    computed_at: "2026-12-06T09:01:48Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-06T09:06:20Z"
+    computed_at_stage: ship
 summary: Refreshes top-of-body marked PR Meta and refuses unmarked Meta without editing the PR body
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-06T09:01:48Z
+last_updated: 2026-12-06T09:06:20Z
