@@ -683,191 +683,138 @@ func TestRender_Markers(t *testing.T) {
 	}
 }
 
-// spliceFixture returns a freshly rendered block for the splice cases.
-func spliceFixture() string {
-	return Render(baseData())
-}
-
-// TestSplice covers the three input shapes (marked replace, unmarked adoption,
-// absent prepend), byte-preservation of surrounding prose, and idempotency.
 func TestSplice(t *testing.T) {
-	rendered := spliceFixture()
-	// A stale marked block: same markers, older content (pre-change counts).
-	stale := metaStart + "\n## Meta\n\n| Change ID | Type | Confidence | Plan | Review |\n" +
-		"|-----------|------|------------|------|--------|\n" +
-		"| `rj31` | feat | 4.2/5.0 | 0/8 tasks, 0/9 acceptance | — |\n\n" +
-		"**Pipeline:** intake ✓ → apply → review → hydrate → ship → review-pr\n" + metaEnd
-
+	rendered := Render(baseData())
+	stale := metaStart + "\n## Meta\n\nold marked block\n" + metaEnd
 	const prose = "## Summary\n\nHand-edited prose the sync must never touch.\n"
+	const legacy = "## Meta\n\n| Change ID | Type |\n|---|---|\n| old1 | feat |\n\n"
+	crlf := func(body string) string { return strings.ReplaceAll(body, "\n", "\r\n") }
 
-	t.Run("marked body: replace between markers, prose byte-identical", func(t *testing.T) {
-		body := stale + "\n\n" + prose
-		got := Splice(body, rendered)
-		want := rendered + "\n\n" + prose
-		if got != want {
-			t.Errorf("splice =\n%q\nwant\n%q", got, want)
-		}
-		if strings.Contains(got, "0/8 tasks") {
-			t.Error("stale content survived the splice")
-		}
-	})
+	accepted := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"marked", stale + "\n\n" + prose, rendered + "\n\n" + prose},
+		{"legacy", legacy + prose, rendered + "\n\n" + prose},
+		{"legacy with leading content", "# PR title\n\n" + legacy + prose, "# PR title\n\n" + rendered + "\n\n" + prose},
+		{"legacy as last section", prose + "\n" + legacy, prose + "\n" + rendered},
+		{"prepend", prose, rendered + "\n\n" + prose},
+		{"empty body", "", rendered},
+		{"no terminator", "Only prose", rendered + "\n\nOnly prose"},
+		{
+			name: "marked with fences inside and a bare Meta outside",
+			body: "## Meta\nOutside\n\n" + metaStart + "\n## Meta\n\n```md\n## Notes\n```\n" + metaEnd + "\n" + prose,
+			want: "## Meta\nOutside\n\n" + rendered + "\n" + prose,
+		},
+		{
+			name: "legacy with fence after the boundary",
+			body: legacy + prose + "```sh\necho hello\n```\n",
+			want: rendered + "\n\n" + prose + "```sh\necho hello\n```\n",
+		},
+		{"CRLF marked", crlf(prose + "\n" + stale + "\n\n" + prose), crlf(prose + "\n" + rendered + "\n\n" + prose)},
+		{
+			name: "repro 3: CRLF legacy",
+			body: "## Meta\r\nold\r\n\r\n## Evidence\r\nKEEP-ME\r\n",
+			want: crlf(rendered) + "\r\n\r\n## Evidence\r\nKEEP-ME\r\n",
+		},
+		{"CRLF legacy as last section", crlf(prose + "\n" + legacy), crlf(prose + "\n" + rendered)},
+		{"CRLF prepend", crlf(prose), crlf(rendered + "\n\n" + prose)},
+		{
+			name: "mixed endings with LF first",
+			body: "# PR title\n\n" + crlf(stale) + "\r\n\r\n" + prose,
+			want: "# PR title\n\n" + rendered + "\r\n\r\n" + prose,
+		},
+		{
+			name: "mixed endings with CRLF first",
+			body: "# PR title\r\n\n" + stale + "\n\n" + prose,
+			want: "# PR title\r\n\n" + crlf(rendered) + "\n\n" + prose,
+		},
+	}
 
-	t.Run("unmarked body: bare ## Meta adopted in place, not duplicated", func(t *testing.T) {
-		unmarked := "## Meta\n\n| Change ID | Type |\n|---|---|\n| `old1` | feat |\n"
-		body := unmarked + "\n" + prose
-		got := Splice(body, rendered)
-		want := rendered + "\n\n" + prose
-		if got != want {
-			t.Errorf("adoption =\n%q\nwant\n%q", got, want)
-		}
-		if strings.Count(got, metaHeading) != 1 || strings.Count(got, metaStart) != 1 {
-			t.Errorf("adoption duplicated the Meta block, got:\n%s", got)
-		}
-	})
-
-	t.Run("unmarked body with leading content: prefix preserved", func(t *testing.T) {
-		body := "# PR title\n\n## Meta\n\nold stuff\n\n## Summary\n\nx\n"
-		got := Splice(body, rendered)
-		want := "# PR title\n\n" + rendered + "\n\n## Summary\n\nx\n"
-		if got != want {
-			t.Errorf("adoption =\n%q\nwant\n%q", got, want)
-		}
-	})
-
-	t.Run("unmarked Meta as last section", func(t *testing.T) {
-		body := "## Summary\n\nx\n\n## Meta\n\nold stuff\n"
-		got := Splice(body, rendered)
-		want := "## Summary\n\nx\n\n" + rendered
-		if got != want {
-			t.Errorf("adoption =\n%q\nwant\n%q", got, want)
-		}
-	})
-
-	t.Run("no Meta at all: block prepended ahead of the body", func(t *testing.T) {
-		body := prose
-		got := Splice(body, rendered)
-		want := rendered + "\n\n" + prose
-		if got != want {
-			t.Errorf("prepend =\n%q\nwant\n%q", got, want)
-		}
-	})
-
-	t.Run("empty body", func(t *testing.T) {
-		if got := Splice("", rendered); got != rendered {
-			t.Errorf("empty-body splice = %q, want the rendered block", got)
-		}
-	})
-
-	t.Run("idempotent on every input shape", func(t *testing.T) {
-		bodies := map[string]string{
-			"marked":   stale + "\n\n" + prose,
-			"unmarked": "## Meta\n\nold\n\n" + prose,
-			"absent":   prose,
-			"empty":    "",
-		}
-		for name, body := range bodies {
-			once := Splice(body, rendered)
-			twice := Splice(once, rendered)
-			if twice != once {
-				t.Errorf("%s: second splice diverged\nfirst:\n%q\nsecond:\n%q", name, once, twice)
+	for _, tt := range accepted {
+		t.Run(tt.name, func(t *testing.T) {
+			got, refused := Splice(tt.body, rendered)
+			if got != tt.want || refused != "" {
+				t.Fatalf("Splice = (%q, %q), want (%q, no refusal)", got, refused, tt.want)
 			}
-		}
-	})
-
-	t.Run("pure function: same inputs, same output", func(t *testing.T) {
-		body := stale + "\n\n" + prose
-		if Splice(body, rendered) != Splice(body, rendered) {
-			t.Error("Splice is not deterministic")
-		}
-	})
-
-	t.Run("fence-aware: a ## line inside a fence does not end the span", func(t *testing.T) {
-		// A hand-edited Meta region that quotes markdown. The fenced `## Notes`
-		// must not be read as the next section, or the tail survives the splice.
-		body := "## Meta\n\nold table\n\n```markdown\n## Notes\nmore old meta\n```\n\n" + prose
-		got := Splice(body, rendered)
-		want := rendered + "\n\n" + prose
-		if got != want {
-			t.Errorf("fenced splice =\n%q\nwant\n%q", got, want)
-		}
-		if strings.Contains(got, "more old meta") {
-			t.Error("stale fenced Meta tail survived the splice")
-		}
-	})
-
-	t.Run("fence-aware: a ## Meta inside a fence is not the section start", func(t *testing.T) {
-		body := "# PR title\n\n```markdown\n## Meta\nquoted example\n```\n\n## Meta\n\nreal old meta\n\n" + prose
-		got := Splice(body, rendered)
-		if strings.Contains(got, "real old meta") {
-			t.Error("the real Meta section was not replaced")
-		}
-		if !strings.Contains(got, "quoted example") {
-			t.Error("the fenced example was clobbered")
-		}
-		if strings.Count(got, metaStart) != 1 {
-			t.Errorf("expected exactly one start marker, got:\n%s", got)
-		}
-	})
-
-	t.Run("dangling start marker is absorbed, not doubled", func(t *testing.T) {
-		// A truncated body: start marker present, end marker lost.
-		body := metaStart + "\n## Meta\n\ntruncated old meta\n\n" + prose
-		got := Splice(body, rendered)
-		if strings.Count(got, metaStart) != 1 {
-			t.Errorf("orphaned start marker was not absorbed, got:\n%s", got)
-		}
-		if strings.Contains(got, "truncated old meta") {
-			t.Error("truncated Meta content survived the splice")
-		}
-		if !strings.Contains(got, prose) {
-			t.Error("prose did not survive")
-		}
-	})
-
-	t.Run("fence-aware paths stay idempotent", func(t *testing.T) {
-		for _, body := range []string{
-			"## Meta\n\nold\n\n```markdown\n## Notes\nx\n```\n\n" + prose,
-			metaStart + "\n## Meta\n\ntruncated\n\n" + prose,
-		} {
-			once := Splice(body, rendered)
-			if twice := Splice(once, rendered); twice != once {
-				t.Errorf("not idempotent:\nonce  =%q\ntwice =%q", once, twice)
+			twice, refused := Splice(got, rendered)
+			if twice != got || refused != "" {
+				t.Errorf("second Splice = (%q, %q), want (%q, no refusal)", twice, refused, got)
 			}
-		}
-	})
+		})
+	}
 
-	t.Run("fence-aware: a fenced start-marker example does not pair with the real end marker", func(t *testing.T) {
-		// Human-authored prose quoting the marker convention inside a fence,
-		// sitting BEFORE the real marked Meta block. A raw substring search
-		// would pair the fenced example with the real end marker and delete
-		// everything between them.
-		body := "## Notes\n\n```markdown\n" + metaStart + "\nquoted example\n```\n\n" + stale + "\n\n" + prose
-		got := Splice(body, rendered)
-		want := "## Notes\n\n```markdown\n" + metaStart + "\nquoted example\n```\n\n" + rendered + "\n\n" + prose
-		if got != want {
-			t.Errorf("splice =\n%q\nwant\n%q", got, want)
-		}
-		if strings.Contains(got, "0/8 tasks") {
-			t.Error("stale content survived the splice")
-		}
-		if !strings.Contains(got, "quoted example") {
-			t.Error("the fenced example was clobbered")
-		}
-	})
+	const fenceReason = "unmarked ## Meta section has a code fence at or above it"
+	refusals := []struct {
+		name   string
+		body   string
+		reason string
+	}{
+		{
+			name:   "repro 1: four-backtick fence contains a three-backtick line",
+			body:   "## Meta\nold\n\n````md\n```\n````\n\n## Evidence\nKEEP-ME\n",
+			reason: fenceReason,
+		},
+		{
+			name:   "repro 2: closing fence with a non-breaking space",
+			body:   "## Meta\nold\n```\ncode\n```\u00a0\nstill code\n```\n\n## Evidence\nKEEP-ME\n\n## Changes\nKEEP-TOO\n",
+			reason: fenceReason,
+		},
+		{
+			name:   "repro 4: orphan start before legacy heading",
+			body:   metaStart + "\n\n## Meta\nold\n",
+			reason: "unpaired pr-meta start marker",
+		},
+		{
+			name:   "repro 4: orphan start after legacy heading",
+			body:   "## Meta\nold\n\n## Changes\nx\n\n" + metaStart + "\n",
+			reason: "unpaired pr-meta start marker",
+		},
+		{
+			name:   "repro 5: markers quoted inline around evidence",
+			body:   "Use `" + metaStart + "` to start.\n\n## Evidence\nKEEP-ME\n\nUse `" + metaEnd + "` to end.\n\n## Meta\nold\n",
+			reason: "pr-meta marker not on its own line",
+		},
+		{
+			name:   "quoted start before a marked block",
+			body:   "## Notes\n\n```markdown\n" + metaStart + "\nquoted example\n```\n\n" + stale + "\n\n" + prose,
+			reason: "duplicate pr-meta start marker",
+		},
+		{
+			name:   "quoted end inside a marked block",
+			body:   metaStart + "\n## Meta\n\nold meta\n\n```\n" + metaEnd + "\n```\n\nmore old meta\n" + metaEnd + "\n\n" + prose,
+			reason: "duplicate pr-meta end marker",
+		},
+		{"duplicate markers before unpaired", metaStart + metaStart, "duplicate pr-meta start marker"},
+		{"truncated marked block", metaStart + "\n## Meta\n\ntruncated old meta\n\n" + prose, "unpaired pr-meta start marker"},
+		{"orphan end", prose + "\n" + metaEnd, "unpaired pr-meta end marker"},
+		{"indented marker", " " + stale, "pr-meta marker not on its own line"},
+		{"end marker with trailing space", stale + " \r\n", "pr-meta marker not on its own line"},
+		{"reversed markers", metaEnd + "\n" + stale[:len(stale)-len(metaEnd)], "pr-meta end marker precedes start marker"},
+		{"intervening blank line", metaStart + "\n\n## Meta\n" + metaEnd, "pr-meta start marker not followed by ## Meta"},
+		{"inexact legacy heading", "## Meta \r\nold\r\n", "malformed ## Meta heading"},
+		{"malformed before multiple", legacy + legacy + " ## Meta\n", "malformed ## Meta heading"},
+		{
+			name:   "fenced Meta plus a legacy heading",
+			body:   "# PR title\n\n```markdown\n## Meta\nquoted example\n```\n\n" + legacy + prose,
+			reason: "multiple ## Meta headings",
+		},
+		{"heading inside a legacy fence", legacy + "```markdown\n## Notes\nmore old Meta\n```\n\n" + prose, fenceReason},
+		{"tilde fence in legacy span", legacy + " \t~~~md\nexample\n~~~\n\n" + prose, fenceReason},
+		{"fence above legacy heading", "```md\n" + legacy + "```\n\n" + prose, fenceReason},
+	}
 
-	t.Run("fence-aware: a fenced end marker is not the span end", func(t *testing.T) {
-		// A real marked block whose stale content quotes the end marker inside
-		// a fence. The span must run to the REAL unfenced end marker, not stop
-		// at the fenced quote.
-		body := metaStart + "\n## Meta\n\nold meta\n\n```\n" + metaEnd + "\n```\n\nmore old meta\n" + metaEnd + "\n\n" + prose
-		got := Splice(body, rendered)
-		want := rendered + "\n\n" + prose
-		if got != want {
-			t.Errorf("splice =\n%q\nwant\n%q", got, want)
-		}
-		if strings.Contains(got, "more old meta") {
-			t.Error("stale content past the fenced end-marker quote survived the splice")
-		}
-	})
-
+	for _, tt := range refusals {
+		t.Run(tt.name, func(t *testing.T) {
+			got, refused := Splice(tt.body, rendered)
+			if got != tt.body || refused != tt.reason {
+				t.Fatalf("Splice = (%q, %q), want unchanged body and %q", got, refused, tt.reason)
+			}
+			twice, refused := Splice(got, rendered)
+			if twice != tt.body || refused != tt.reason {
+				t.Errorf("second Splice = (%q, %q), want unchanged body and %q", twice, refused, tt.reason)
+			}
+		})
+	}
 }

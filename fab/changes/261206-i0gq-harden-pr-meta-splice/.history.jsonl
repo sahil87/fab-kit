@@ -1,0 +1,17 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-06T04:01:57Z"}
+{"args":"Implement backlog [i0gq]: make fab pr-sync / prmeta.Splice robust against hand-written markers, Markdown fences, and line endings — delete fenceMask, accept only the Render-emitted marker layout, refuse (stdout notice, exit 0, no write) on any other marker layout or a fence-like legacy span, preserve CRLF","cmd":"fab-proceed","event":"command","ts":"2026-12-06T04:01:57Z"}
+{"delta":"+3.0","event":"confidence","score":3,"trigger":"calc-score","ts":"2026-12-06T04:04:43Z"}
+{"action":"exit","duration_s":171,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-06T04:04:48Z"}
+{"cmd":"fab-switch","event":"command","ts":"2026-12-06T04:05:14Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-06T04:05:57Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-06T04:06:03Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"2d31f03e","rung":"pane","stage":"apply","ts":"2026-12-06T04:08:57Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-06T04:12:22Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-06T04:13:26Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-06T04:14:19Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-06T04:15:43Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-06T04:16:17Z"}
+{"action":"done","event":"task","task":"T006","ts":"2026-12-06T04:16:33Z"}
+{"action":"end","cli":"codex","duration_s":563,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"2d31f03e","rung":"pane","stage":"apply","state":"done","ts":"2026-12-06T04:18:20Z"}
+{"action":"exit","driver":"fab-fff","duration_s":847,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-06T04:20:10Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-06T04:20:10Z"}

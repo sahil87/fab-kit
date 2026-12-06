@@ -57,6 +57,14 @@ fab pr-sync <change> --type <type> [--issues "DEV-1 DEV-2"]
 
 See § fab pr-meta for the argument and marker contract. Sync targets the checked-out branch's open PR. Detached HEAD, a branch whose name does not contain the resolved change folder, missing fab context, and a failed PR lookup all refuse before editing.
 
-A marked Meta block is replaced through its closing marker. An unmarked `## Meta` is replaced through the next `## ` heading or the end of the body. If no Meta exists, the marked block is prepended. Every other byte of the body stays intact. Anything inside the replaced span is lost, though, and on an unmarked body the end of that span can depend on fenced code. Author evidence or an evidence block inside the Meta block, or below a bare `## Meta`, is therefore at risk, so `git-pr.md` Step 3d checks for it before syncing. Step 3b-bis maintains the `<!-- fab evidence:start -->` block.
+A body containing either marker substring is eligible only when each marker occurs exactly once on its own line, the start precedes the end, and `## Meta` immediately follows the start line. Sync replaces from the start line through the end-marker text. Without markers, sync adopts a single exact `## Meta` section up to the next line starting with `## ` or the end of the body. A line with extra whitespace that trims to `## Meta` causes refusal. Legacy adoption also refuses when any line at or above the section boundary starts with three backticks or three tildes after trimming leading spaces and tabs. With neither markers nor Meta headings, sync prepends the block.
 
-On success, stdout is `PR meta refreshed` after an edit or `PR meta already current — no edit` for a byte-identical body. A failed edit returns non-zero. For caller timing, see `_pipeline.md` § PR Boundary Procedure and `git-pr.md` Step 3d.
+Line matching strips one trailing carriage return. The first line terminator selects CRLF or LF for the fresh block and inserted separators, with LF as the default. Every byte outside the replaced span stays intact. See `git-pr.md` Steps 3b-bis and 3d for the evidence block and the pre-sync evidence guard.
+
+The command exits 0 and reports its outcome on stdout.
+
+- `PR meta refreshed` after an edit.
+- `PR meta already current — no edit` for a byte-identical result.
+- `PR meta not refreshed — <reason>; body left unchanged` for every unsupported layout. The command skips the edit.
+
+A failed edit returns non-zero. For caller timing, see `_pipeline.md` § PR Boundary Procedure and `git-pr.md` Step 3d.
