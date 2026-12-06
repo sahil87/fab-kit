@@ -13,7 +13,7 @@ Key conversation decisions (user approved the direction with "go ahead"):
 
 - **No fence parsing at all** — delete `fenceMask`.
 - **Accept exactly one marker layout** — the one `Render` emits — and refuse every other marker layout.
-- **Legacy unmarked `## Meta`** is still adopted, but only when its span contains nothing fence-like.
+- **Legacy unmarked `## Meta`** is no longer adopted, and the marked block must sit at the top of the body. *(Scope decision, 2026-12-06: after three review-rework cycles kept finding layouts around legacy adoption and the content above the block, the user chose "require top-of-body, drop legacy adoption". This replaces the original "adopt when fence-free" direction.)*
 - **Refuse = stdout notice, exit 0, no write.**
 - **CRLF**: match with trailing `\r` stripped; emit the body's line ending.
 - **Rejected**: fixing the heuristic fence parser (length-aware, indent-limited, asymmetric open/close). Tried across five review rounds in #757; each fix exposed a new breaking layout. Correct CommonMark fence handling is a full parser, and every gap means deleted user content.
@@ -69,7 +69,9 @@ None self-heal on a second sync (the damage is stable). Deletions are recoverabl
    - the line immediately after the start line is exactly `## Meta` (`\r`-stripped).
 
    If all hold → replace from the start line through the end line inclusive with the rendered block. Anything else → **refuse** (duplicates, lone start, lone end, end before start, marker not on its own whole line, start not immediately followed by `## Meta`). No fence check is applied inside the marked span — it is fab-owned.
-3. **No markers, a bare `## Meta` line exists** (legacy pre-marker body) → adopt only when safe:
+3. **Superseded by the 2026-12-06 scope decision.** A body with no markers but any Meta heading variant is now **refused**, never adopted, and the marked block must start the body with only blank lines before it. The original guarded-adoption rule below is kept for history.
+
+   Original: **No markers, a bare `## Meta` line exists** (legacy pre-marker body) → adopt only when safe:
    - the span runs from the `## Meta` line through the line before the next line starting with `## ` (`\r`-stripped), or to EOF;
    - refuse if the span contains any fence-like line — a line whose left-trimmed (`\r`-stripped) text starts with ` ``` ` or `~~~`;
    - refuse if the body has more than one `## Meta` line (err toward refusing);
@@ -104,7 +106,7 @@ On refusal the returned body must be the unchanged input (or ignored by the call
 - `multiple ## Meta headings`
 - `unmarked ## Meta section contains a code fence`
 
-**Idempotency.** `Splice(Splice(b, r), r) == Splice(b, r)` on every accepted path (marked replace, legacy adopt, prepend), for both LF and CRLF bodies. The output of every accepted path is itself the accepted marked layout. A refused body stays refused (unchanged) on re-run.
+**Idempotency.** `Splice(Splice(b, r), r) == Splice(b, r)` on every accepted path (marked replace and prepend; legacy adoption was dropped on 2026-12-06), for both LF and CRLF bodies. The output of every accepted path is itself the accepted marked layout. A refused body stays refused (unchanged) on re-run.
 
 Update the `Splice` doc comment and the `metaHeading` / marker-constant comments to the new contract (they currently describe fence-aware matching and dangling-marker absorption).
 
@@ -124,11 +126,11 @@ Update the `Splice` doc comment and the `metaHeading` / marker-constant comments
 - **The five repro cases as regression fixtures** (inputs verbatim from § Why). New expected behavior:
   1. four-backtick legacy span → refused (fence-like line in the legacy span), body unchanged;
   2. U+00A0 closing fence → refused (fence-like line), body unchanged;
-  3. CRLF legacy body (`"## Meta\r\nold\r\n\r\n## Evidence\r\nKEEP-ME\r\n"`-style) → adopted in place, exactly one Meta, output uses CRLF throughout (no bare `\n` line terminators), `## Evidence` preserved;
+  3. CRLF legacy body (`"## Meta\r\nold\r\n\r\n## Evidence\r\nKEEP-ME\r\n"`-style) → originally adopted; refused since the 2026-12-06 scope decision. CRLF preservation is tested on the marked and prepend paths instead. Original expectation: adopted in place, exactly one Meta, output uses CRLF throughout (no bare `\n` line terminators), `## Evidence` preserved;
   4. lone start marker + bare `## Meta` (both sub-layouts) → refused, body unchanged;
   5. inline-quoted start and end markers in separate places → refused (marker not on its own line), body unchanged.
 - **Refusal tests** for each refusal reason: duplicate start, duplicate end, lone start, lone end, end before start, start not followed by `## Meta`, marker not whole-line, multiple `## Meta` (no markers), fenced legacy span (``` and ~~~).
-- **Happy paths still supported**: marked replace (prose byte-identical), legacy adopt (with and without leading content; Meta as last section), prepend, empty body.
+- **Happy paths still supported**: marked replace (prose byte-identical), prepend (legacy adopt dropped on 2026-12-06: unmarked `## Meta` bodies and content above the marked block now refuse), empty body.
 - **CRLF**: marked replace on a CRLF body preserves CRLF and surrounding bytes; prepend on a CRLF body uses CRLF separators and a CRLF-converted block.
 - **Idempotency** on every accepted path, LF and CRLF.
 - **Existing fence-aware tests updated to the new spec (refuse rather than parse)** — not the implementation bent to old tests:
@@ -144,7 +146,7 @@ Update the `Splice` doc comment and the `metaHeading` / marker-constant comments
 `src/go/fab/cmd/fab/pr_sync_test.go` (`TestSyncPRBody`):
 
 - refused body → refused outcome with reason, **write not called**, no error;
-- existing no-op / applied / read-failure cases keep passing (the "stale body" case uses a legacy unmarked body with no fence, still adopted);
+- existing no-op / applied / read-failure cases keep passing (the "stale body" case uses a stale marked block, since legacy adoption was dropped on 2026-12-06);
 - a test of the stdout notice + exit 0 for the refused outcome (via the cobra command with stubbed `prBodyReader`/`prBodyWriter` if a fab-root fixture is practical, otherwise by testing the outcome→message mapping as a helper).
 
 ### 4. CLI reference (`src/kit/skills/_cli-fab-pr.md` § fab pr-sync)
@@ -183,7 +185,7 @@ CLI output changes → `just demo <name> --before` with a `docs/demos/<name>.dem
 
 ## Affected Memory
 
-- `pipeline/schemas`: (modify) § "`fab pr-sync` Subcommand and the Meta Splice Contract" — new exact-layout splice contract (single accepted marker layout, guarded legacy adoption, prepend, refused outcome with stdout notice + exit 0 + no write, CRLF preservation, idempotency); remove `fenceMask` and dangling-start-marker absorption; add a Design Decision "Meta splice refuses rather than parses fences".
+- `pipeline/schemas`: (modify) § "`fab pr-sync` Subcommand and the Meta Splice Contract" — new exact-layout splice contract (single accepted marker layout, top-of-body marked replace, no legacy adoption (refused), prepend, refused outcome with stdout notice + exit 0 + no write, CRLF preservation, idempotency); remove `fenceMask` and dangling-start-marker absorption; add a Design Decision "Meta splice refuses rather than parses fences".
 - `pipeline/execution-skills`: (modify) the `/git-pr` Step 3d Meta-guard bullet and the "PR Body Scans Use Exact Markers, Never Fence Parsing" decision — drop the `[i0gq]` pointer and the "judges legacy span ends by fences" claim; record how Step 3d handles a pr-sync refusal.
 
 ## Impact
@@ -209,7 +211,7 @@ CLI output changes → `just demo <name> --before` with a `docs/demos/<name>.dem
 | 1 | Certain | Delete `fenceMask`; no fence parsing of any kind in `Splice` | Discussed — user approved "go ahead"; heuristic parser rejected after five #757 review rounds | S:95 R:80 A:90 D:95 |
 | 2 | Certain | Accept only the `Render` marker layout (whole-line start immediately followed by `## Meta`, whole-line end, each exactly once, start before end); every other marker layout refuses | Discussed — user-approved direction, stated verbatim in the backlog item and conversation | S:95 R:75 A:90 D:90 |
 | 3 | Certain | Refusal = stdout notice, exit 0, no write | Discussed — exit 0 required so unattended `_pipeline.md` PR boundaries are not aborted | S:95 R:80 A:90 D:95 |
-| 4 | Certain | Legacy unmarked `## Meta` still adopted (span to next `## ` or EOF) only when the span holds no fence-like line; otherwise refuse | Discussed — user-approved direction | S:90 R:75 A:85 D:85 |
+| 4 | Certain | Legacy unmarked `## Meta` is refused, never adopted, and the marked block must start the body (only blank lines before it) | User scope decision 2026-12-06 ("require top-of-body, drop legacy adoption"), replacing the original guarded-adoption direction | S:90 R:75 A:85 D:85 |
 | 5 | Certain | No Meta and no markers → prepend as today | Discussed — unchanged behavior | S:90 R:90 A:95 D:95 |
 | 6 | Certain | CRLF: match lines with trailing `\r` stripped; rendered block and inserted separators use the body's line ending | Discussed — fixes repro case 3 without mixing line endings | S:90 R:80 A:85 D:80 |
 | 7 | Certain | Idempotency holds on every accepted path (LF and CRLF); refused bodies stay unchanged on re-run | Discussed + Constitution III | S:90 R:85 A:95 D:95 |

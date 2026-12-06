@@ -34,27 +34,30 @@ import (
 var pipelineStages = []string{"intake", "apply", "review", "hydrate", "ship"}
 
 // Render wraps its output in these whole-line markers. Splice accepts one
-// occurrence of each, in order, with metaHeading immediately after metaStart.
+// occurrence of each at the top of the body, with metaHeading immediately
+// after metaStart and only Meta-shaped lines between the heading and metaEnd.
 const (
 	metaStart = "<!-- fab pr-meta:start -->"
 	metaEnd   = "<!-- fab pr-meta:end -->"
 )
 
-// metaHeading starts the rendered block's content and identifies the legacy
-// section eligible for adoption in a body without markers.
+// metaHeading is the exact heading required after the start marker.
 const metaHeading = "## Meta"
 
 const (
-	refuseDuplicateStart  = "duplicate pr-meta start marker"
-	refuseDuplicateEnd    = "duplicate pr-meta end marker"
-	refuseUnpairedStart   = "unpaired pr-meta start marker"
-	refuseUnpairedEnd     = "unpaired pr-meta end marker"
-	refuseInlineMarker    = "pr-meta marker not on its own line"
-	refuseMarkerOrder     = "pr-meta end marker precedes start marker"
-	refuseMissingHeading  = "pr-meta start marker not followed by ## Meta"
-	refuseMalformedMeta   = "malformed ## Meta heading"
-	refuseMultipleMeta    = "multiple ## Meta headings"
-	refuseLegacyCodeFence = "unmarked ## Meta section has a code fence at or above it"
+	refuseDuplicateStart = "duplicate pr-meta start marker"
+	refuseDuplicateEnd   = "duplicate pr-meta end marker"
+	refuseUnpairedStart  = "unpaired pr-meta start marker"
+	refuseUnpairedEnd    = "unpaired pr-meta end marker"
+	refuseInlineMarker   = "pr-meta marker not on its own line"
+	refuseMarkerOrder    = "pr-meta end marker precedes start marker"
+	refuseMissingHeading = "pr-meta start marker not followed by ## Meta"
+	refuseMarkedContent  = "pr-meta block contains non-Meta content"
+	refuseContentAbove   = "content above pr-meta block"
+	refuseMultipleMeta   = "multiple ## Meta headings"
+	refuseUnmarkedMeta   = "unmarked ## Meta section"
+	refuseBareCR         = "body contains a bare carriage return"
+	refuseInvalidRender  = "rendered Meta block is not a valid pr-meta block"
 )
 
 // Data holds every resolved input the Meta block renderer needs. It is produced
@@ -142,23 +145,37 @@ func renderMetaBody(d Data) string {
 	return b.String()
 }
 
-// Splice installs fresh Render output by replacing an exact marked block,
-// adopting an eligible legacy Meta section, or prepending when Meta is absent.
-// It preserves bytes outside the replaced span and uses the body's first line
-// ending for inserted lines. Unsupported layouts return body and a refusal
-// reason. Both accepted and refused results are stable on repeated calls.
+// Splice validates fresh Render output before replacing a marked block at the
+// top of the body or prepending when Meta is absent. It preserves bytes
+// outside the replaced span and uses the body's first line ending for inserted
+// lines. Unsupported layouts, including unmarked Meta, return body and a
+// refusal reason. Both accepted and refused results are stable on repeat calls.
 func Splice(body, rendered string) (out string, refused string) {
+	start, end, reason := markedSpan(rendered)
+	if reason != "" || start != 0 || end != len(rendered) {
+		return body, refuseInvalidRender
+	}
+
+	start, end, reason = markedSpan(body)
+	if reason != "" {
+		return body, reason
+	}
+	if start < 0 && hasMetaHeading(body) {
+		return body, refuseUnmarkedMeta
+	}
+
 	eol := bodyLineEnding(body)
+	rendered = strings.ReplaceAll(rendered, "\r\n", "\n")
 	if eol == "\r\n" {
 		rendered = strings.ReplaceAll(rendered, "\n", eol)
 	}
-
-	start := strings.Index(body, metaStart)
-	end := strings.Index(body, metaEnd)
-	if start >= 0 || end >= 0 {
-		return spliceMarked(body, rendered, start, end)
+	if start >= 0 {
+		return body[:start] + rendered + body[end:], ""
 	}
-	return spliceUnmarked(body, rendered, eol)
+	if body == "" {
+		return rendered, ""
+	}
+	return rendered + eol + eol + body, ""
 }
 
 func bodyLineEnding(body string) string {
@@ -168,81 +185,124 @@ func bodyLineEnding(body string) string {
 	return "\n"
 }
 
+func hasBareCarriageReturn(body string) bool {
+	for {
+		cr := strings.IndexByte(body, '\r')
+		if cr < 0 {
+			return false
+		}
+		if cr+1 == len(body) || body[cr+1] != '\n' {
+			return true
+		}
+		body = body[cr+2:]
+	}
+}
+
 // cutBodyLine strips one trailing CR for matching while keeping rest verbatim.
 func cutBodyLine(body string) (line, rest string) {
 	line, rest, _ = strings.Cut(body, "\n")
 	return strings.TrimSuffix(line, "\r"), rest
 }
 
-func spliceMarked(body, rendered string, start, end int) (string, string) {
-	switch {
-	case start >= 0 && strings.Contains(body[start+len(metaStart):], metaStart):
-		return body, refuseDuplicateStart
-	case end >= 0 && strings.Contains(body[end+len(metaEnd):], metaEnd):
-		return body, refuseDuplicateEnd
-	case end < 0:
-		return body, refuseUnpairedStart
-	case start < 0:
-		return body, refuseUnpairedEnd
+// markedSpan returns the byte range of a valid marked block. It checks for
+// bare carriage returns first. An unmarked body with supported line endings
+// has no span and no refusal.
+func markedSpan(body string) (start, end int, refused string) {
+	if hasBareCarriageReturn(body) {
+		return -1, -1, refuseBareCR
 	}
 
-	endOfMarker := end + len(metaEnd)
+	start = strings.Index(body, metaStart)
+	endMarker := strings.Index(body, metaEnd)
+	switch {
+	case start < 0 && endMarker < 0:
+		return -1, -1, ""
+	case start >= 0 && strings.Contains(body[start+len(metaStart):], metaStart):
+		return -1, -1, refuseDuplicateStart
+	case endMarker >= 0 && strings.Contains(body[endMarker+len(metaEnd):], metaEnd):
+		return -1, -1, refuseDuplicateEnd
+	case endMarker < 0:
+		return -1, -1, refuseUnpairedStart
+	case start < 0:
+		return -1, -1, refuseUnpairedEnd
+	}
+
+	end = endMarker + len(metaEnd)
 	startTail, next := cutBodyLine(body[start+len(metaStart):])
-	endTail, _ := cutBodyLine(body[endOfMarker:])
+	endTail, _ := cutBodyLine(body[end:])
 	if startTail != "" || endTail != "" ||
-		(start > 0 && body[start-1] != '\n') || (end > 0 && body[end-1] != '\n') {
-		return body, refuseInlineMarker
+		(start > 0 && body[start-1] != '\n') || (endMarker > 0 && body[endMarker-1] != '\n') {
+		return -1, -1, refuseInlineMarker
 	}
-	if end < start {
-		return body, refuseMarkerOrder
+	if endMarker < start {
+		return -1, -1, refuseMarkerOrder
 	}
-	if heading, _ := cutBodyLine(next); heading != metaHeading {
-		return body, refuseMissingHeading
+	heading, contents := cutBodyLine(next)
+	if heading != metaHeading {
+		return -1, -1, refuseMissingHeading
 	}
-	return body[:start] + rendered + body[endOfMarker:], ""
+	contentStart := len(body) - len(contents)
+	if reason := markedContentRefusal(body[:start], body[contentStart:endMarker], body[end:]); reason != "" {
+		return -1, -1, reason
+	}
+	return start, end, ""
 }
 
-func spliceUnmarked(body, rendered, eol string) (string, string) {
-	start, end := -1, len(body)
-	var duplicateHeading, hasFence bool
-	for rest := body; rest != ""; {
-		offset := len(body) - len(rest)
-		line, next := cutBodyLine(rest)
-		rest = next
-
-		// Continue looking for malformed or duplicate headings after finding
-		// the next section, but only look for fences through the Meta boundary.
-		switch {
-		case line == metaHeading:
-			if start < 0 {
-				start = offset
-			} else {
-				duplicateHeading = true
-			}
-		case strings.TrimSpace(line) == metaHeading:
-			return body, refuseMalformedMeta
-		case end == len(body) && start >= 0 && strings.HasPrefix(line, "## "):
-			end = offset
-		case end == len(body) && !hasFence:
-			trimmed := strings.TrimLeft(line, " \t")
-			hasFence = strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")
+func markedContentRefusal(prefix, contents, suffix string) string {
+	for contents != "" {
+		line, next := cutBodyLine(contents)
+		contents = next
+		if !isMetaShaped(line) {
+			return refuseMarkedContent
 		}
 	}
 
-	switch {
-	case duplicateHeading:
-		return body, refuseMultipleMeta
-	case body == "":
-		return rendered, ""
-	case start < 0:
-		return rendered + eol + eol + body, ""
-	case hasFence:
-		return body, refuseLegacyCodeFence
-	case end < len(body):
-		return body[:start] + rendered + eol + eol + body[end:], ""
-	default:
-		return body[:start] + rendered, ""
+	if strings.TrimSpace(prefix) != "" {
+		return refuseContentAbove
 	}
+	if hasMetaHeading(suffix) {
+		return refuseMultipleMeta
+	}
+	return ""
+}
+
+func isMetaShaped(line string) bool {
+	return strings.TrimSpace(line) == "" ||
+		strings.HasPrefix(line, "|") ||
+		strings.HasPrefix(line, "<sub>") ||
+		strings.HasPrefix(line, "**Pipeline") ||
+		strings.HasPrefix(line, "**Impact") ||
+		strings.HasPrefix(line, "**Issues")
+}
+
+func hasMetaHeading(body string) bool {
+	for body != "" {
+		line, next := cutBodyLine(body)
+		if isMetaHeadingVariant(line, next) {
+			return true
+		}
+		body = next
+	}
+	return false
+}
+
+func isMetaHeadingVariant(line, rest string) bool {
+	if strings.TrimSpace(line) == "Meta" {
+		underline, _ := cutBodyLine(rest)
+		underline = strings.Trim(underline, " \t")
+		return underline != "" && (strings.Trim(underline, "-") == "" || strings.Trim(underline, "=") == "")
+	}
+
+	fields := strings.Fields(line)
+	if len(fields) < 2 || fields[0] != "##" || fields[1] != "Meta" {
+		return false
+	}
+	for _, field := range fields[2:] {
+		if strings.Trim(field, "#") != "" {
+			return false
+		}
+	}
+	return true
 }
 
 // renderTable renders the 5-column Meta table (header + separator + single row).

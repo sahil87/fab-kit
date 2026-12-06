@@ -436,12 +436,12 @@ Print: `  ✓ pr     — <PR URL>`
 **Meta** (only when `{has_fab}`). Guard first, without reasoning about fences. On entry to this step, re-read the body losslessly. Evidence production may have run long enough for the author to edit the PR, so base every check below on this fresh read. Then work out the **Meta region** from whole-line markers:
 
 - When there is exactly one `<!-- fab pr-meta:start -->` line followed by exactly one `<!-- fab pr-meta:end -->` line, the region runs from the start line through the end line.
-- Otherwise, use a conservative region from the first `## Meta` line or lone start marker to the end of the body.
+- Otherwise, use a conservative region from the first `## Meta` line or lone start marker to the end of the body for the evidence guard.
 
 Apply Step 3b-bis's marker scan to the fresh read, then decide:
 
 - **Fab evidence markers ambiguous**: skip the sync and write nothing to the body in this step, because an ambiguous body is never written. Print `  ⚠ meta   — skipped: ambiguous fab evidence markers; keep one evidence start/end pair outside the Meta block`, and continue.
-- **Author-evidence signal or `<!-- fab evidence:` line inside the region**: skip the sync, because it would delete that evidence or split the evidence block. Print `  ⚠ meta   — skipped: evidence sits inside the ## Meta region; move it below the Meta block to enable sync`, and continue.
+- **Author-evidence signal or `<!-- fab evidence:` line inside the region**: skip the sync to protect the existing evidence. Print `  ⚠ meta   — skipped: evidence sits inside the ## Meta region`, and continue.
 
 Otherwise, run `fab pr-sync` with the resolved inputs (`_cli-fab-pr.md` § fab pr-sync):
 

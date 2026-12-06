@@ -134,8 +134,9 @@ func TestSyncPRBody(t *testing.T) {
 		}
 	})
 
-	t.Run("stale body: applies the spliced body exactly once", func(t *testing.T) {
-		stale := "## Meta\n\nold unmarked block\n\n## Summary\n\nhand-edited\n"
+	t.Run("stale marked body: applies the spliced body exactly once", func(t *testing.T) {
+		const summary = "\n\n## Summary\n\nhand-edited\n"
+		stale := "<!-- fab pr-meta:start -->\n## Meta\n\n**Pipeline**: old\n<!-- fab pr-meta:end -->" + summary
 		var written string
 		writes := 0
 		outcome, reason, err := syncPRBody(rendered,
@@ -154,27 +155,36 @@ func TestSyncPRBody(t *testing.T) {
 		if writes != 1 {
 			t.Errorf("write called %d times, want 1", writes)
 		}
-		want := rendered + "\n\n## Summary\n\nhand-edited\n"
+		want := rendered + summary
 		if written != want {
 			t.Errorf("written body =\n%q\nwant\n%q", written, want)
 		}
 	})
 
-	t.Run("ambiguous body: refused, no write", func(t *testing.T) {
-		body := "<!-- fab pr-meta:start -->\n" + rendered
-		outcome, reason, err := syncPRBody(rendered,
-			func() (string, error) { return body, nil },
-			func(string) error {
-				t.Fatal("write must not be called on refusal")
-				return nil
-			})
-		if err != nil {
-			t.Fatalf("syncPRBody: %v", err)
-		}
-		if outcome != prSyncRefused || reason != "duplicate pr-meta start marker" {
-			t.Errorf("syncPRBody = (%v, %q), want duplicate start marker refusal", outcome, reason)
-		}
-	})
+	refusals := []struct {
+		name   string
+		body   string
+		reason string
+	}{
+		{"duplicate start marker", "<!-- fab pr-meta:start -->\n" + rendered, "duplicate pr-meta start marker"},
+		{"unmarked Meta", "## Meta\n\n**Pipeline**: old\n\n## Summary\n\nhand-edited\n", "unmarked ## Meta section"},
+	}
+	for _, tt := range refusals {
+		t.Run(tt.name, func(t *testing.T) {
+			outcome, reason, err := syncPRBody(rendered,
+				func() (string, error) { return tt.body, nil },
+				func(string) error {
+					t.Fatal("write must not be called on refusal")
+					return nil
+				})
+			if err != nil {
+				t.Fatalf("syncPRBody: %v", err)
+			}
+			if outcome != prSyncRefused || reason != tt.reason {
+				t.Errorf("syncPRBody = (%v, %q), want refused with %q", outcome, reason, tt.reason)
+			}
+		})
+	}
 
 	t.Run("read failure (no open PR): error, no write", func(t *testing.T) {
 		wrote := false

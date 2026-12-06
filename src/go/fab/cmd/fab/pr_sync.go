@@ -53,12 +53,14 @@ func prSyncCmd() *cobra.Command {
 			"pr-meta) and reads the current PR body via gh. A marked block must " +
 			"have exactly one occurrence each of `<!-- fab pr-meta:start -->` and " +
 			"`<!-- fab pr-meta:end -->`, in order on their own lines, with " +
-			"`## Meta` immediately after the start marker.\n\n" +
-			"Without markers, a single exact `## Meta` section is adopted up to " +
-			"the next `## ` heading or end of body. A heading with extra " +
-			"whitespace or a line starting with three backticks or tildes " +
-			"(after spaces and tabs) at or above that boundary prevents adoption. " +
-			"When there are no markers or Meta headings, the block is prepended. " +
+			"`## Meta` immediately after the start marker. Only blank or whitespace-only " +
+			"lines may precede the block. Lines between the heading and end marker " +
+			"must be blank or start at column 0 with `|`, `<sub>`, `**Pipeline`, " +
+			"`**Impact`, or `**Issues`. A second Meta heading after the block causes " +
+			"refusal. The fresh render must consist entirely of a valid marked block.\n\n" +
+			"If neither marker occurs, any Meta heading, including a Setext variant, " +
+			"causes refusal. When neither markers nor Meta headings are present, the " +
+			"block is prepended. Bare carriage returns cause refusal before layout checks. " +
 			"Inserted lines follow the body's first line ending.\n\n" +
 			"Unsupported layouts produce a refusal notice on stdout and exit 0 " +
 			"without editing. Accepted updates use `gh pr edit --body-file -` " +
