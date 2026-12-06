@@ -338,16 +338,19 @@ Field semantics:
 
 ## `fab pr-sync` Subcommand and the Meta Splice Contract
 
-`fab pr-sync <change> --type <type> [--issues "<space-joined IDs>"]` (`cmd/fab/pr_sync.go`) refreshes the marker-delimited `## Meta` block of the current branch's open PR: it renders the block (the same `prmeta.Gather` + `prmeta.Render` inputs as `fab pr-meta`, with the same `Data.Version` provenance seam), reads the PR's current body via `gh pr view --json body`, splices the fresh block in, compares, and applies via `gh pr edit --body-file -` **only when the body changed** — a second run with unchanged inputs is a no-op and issues no edit (`PR meta already current — no edit`). Exit `0` covers both the refreshed (`PR meta refreshed`) and no-op outcomes; the exit is **non-zero with no side effects** when there is no fab context (change unresolved or `.status.yaml` absent) or no open PR on the branch — mirroring `fab pr-meta`'s graceful-degradation contract. The two `gh` calls sit behind runner-variable seams (`prBodyReader`/`prBodyWriter`, the `cmd/fab` stubbing convention) so tests need no live `gh`.
+`fab pr-sync <change> --type <type> [--issues "<space-joined IDs>"]` refreshes Meta on the checked-out branch's open PR. It uses the same `prmeta.Gather`, `prmeta.Render`, and binary version inputs as `fab pr-meta`. It reads the body with `gh pr view --json body` and calls `gh pr edit --body-file -` only for an accepted splice that changes bytes. The read and write calls use the `prBodyReader` and `prBodyWriter` test seams in `cmd/fab/pr_sync.go`.
 
-**The splice contract** (`prmeta.Splice(body, rendered string) string` — pure, no I/O, no network) handles three input shapes, all idempotent (`Splice(Splice(body, r), r)` is byte-identical to `Splice(body, r)`):
+`prmeta.Splice(body, rendered string) (out, refused string)` is pure. It validates the fresh render as one complete marked block before inspecting the existing body. Invalid renders, including a render with a bare carriage return or an extra marker substring, return `rendered Meta block is not a valid pr-meta block`.
 
-- **Markers present** — everything from `<!-- fab pr-meta:start -->` through `<!-- fab pr-meta:end -->` inclusive is replaced; every other byte (`## Summary`, `## Changes`, human edits) is preserved exactly. Those two sections are authored once at PR create and never refreshed.
-- **Bare `## Meta` heading, no markers** (a pre-marker PR body) — the whole unmarked section (heading through the next top-level `## ` heading, or end of body) is **adopted**: replaced in place by the marker-wrapped block, never duplicated. The heading scans are fence-aware (`fenceMask`) so a `## ` line inside a fenced code block is never mistaken for a section boundary.
-- **No `## Meta` at all** — the marker-wrapped block is prepended ahead of the existing body.
-- A **dangling start marker** (start present, end lost) counts as the span start, so the orphan is absorbed rather than left above the freshly spliced block as a second marker.
+- **Marked body.** Each marker substring, `<!-- fab pr-meta:start -->` and `<!-- fab pr-meta:end -->`, must occur exactly once on its own line and in that order. The start line must be followed immediately by exact `## Meta`. Lines between the heading and end marker must be blank, whitespace-only, or start at column zero with `|`, `<sub>`, `**Pipeline`, `**Impact`, or `**Issues`. The prefix may contain only blank or whitespace-only lines, and the suffix may contain no Meta heading variant. A valid splice replaces from the start line through the end-marker text and preserves every byte outside that span.
+- **Unmarked Meta.** A body with a Meta heading variant and no marker substrings returns `unmarked ## Meta section`. Variants include exact `## Meta`, the whitespace-separated fields `##` and `Meta` with optional closing hash fields, and a Setext `Meta` heading. The Setext match requires a line that trims to `Meta` followed by a nonempty line of all hyphens or all equals signs after trimming spaces and tabs.
+- **Meta-free body.** With neither marker substrings nor Meta heading variants, the splice prepends the rendered block and two line endings. An empty body receives just the block.
 
-**Consumers**: `_pipeline.md` § PR Boundary Procedure (every stage boundary — the apply-exit open, review-pass, and hydrate) and `/git-pr` Step 3d (the ship-stage sync on an existing OPEN PR) — see [execution-skills.md](/pipeline/execution-skills.md). The sequencer calls it; stage workers never do — dispatch prompts never name `fab pr-sync`. The marker constants (`metaStart`/`metaEnd`) mirror `internal/memoryindex`'s `manualStart`/`manualEnd` naming — the same HTML-comment marker convention `fab docs-index` uses for its manual block — but the splice code is written fresh in `internal/prmeta` (see the Design Decision below).
+A carriage return without a following line feed returns `body contains a bare carriage return` before body layout checks. Line matching strips the carriage return from CRLF. The first terminator sets the line ending for the fresh block and inserted separators, with LF as the default. Repeating an accepted splice with the same render produces identical bytes. Repeating a refusal preserves the same body and reason.
+
+The command exits 0 and reports `PR meta refreshed` after an edit, `PR meta already current — no edit` for a byte-identical result, or `PR meta not refreshed — <reason>; body left unchanged` on refusal. A refusal returns the original body byte-for-byte and skips the write. Missing Fab context, detached HEAD, branch/change mismatch, a failed PR lookup, and a failed edit return non-zero.
+
+The sequencer calls `fab pr-sync` at the apply-exit open, review-pass, and hydrate PR boundaries. `/git-pr` calls it in Step 3d for an existing open PR. See [Execution Skills](/pipeline/execution-skills.md).
 
 ## `.status.yaml` Identity Fields
 
@@ -462,10 +465,26 @@ The `{stage}.yaml` schema is `internal/dispatch.Dispatch`, written atomically. I
 *Introduced by*: 261007-gyp9-early-draft-pr-live-meta
 
 ### The Meta Splice Is Written Fresh, Not Reused from `memoryindex`
-**Decision**: The marker constants and splice live in `internal/prmeta`, following `internal/memoryindex/adoption.go`'s *convention* (HTML-comment marker pair, adopt-on-first-run) without calling its functions.
+**Decision**: The marker constants and splice live in `internal/prmeta`. The HTML-comment marker pair follows the convention used by the memory index's manual block.
 **Why**: `adoptNavigation` merges table rows with per-row seeding, loss detection, and tombstone handling — it is row-semantic, not span-semantic. The Meta splice is a flat span replacement. Reusing it would mean bending a row merger into a span replacer; the shared asset is the convention, not the code.
 **Rejected**: Exporting a generic splice from `memoryindex` for both callers (the two operations genuinely differ; a shared abstraction would have to carry row semantics the Meta block does not have).
 *Introduced by*: 261007-gyp9-early-draft-pr-live-meta
+
+### Meta splice refuses rather than parses fences
+
+**Decision**
+
+`prmeta.Splice` refreshes the exact marked layout at the top of a PR body, with only whitespace above it and Meta-shaped lines inside it. It prepends when the body has neither markers nor a Meta heading variant. Unsupported layouts receive a refusal and retain every input byte.
+
+**Why**
+
+The top-of-body check and exact marker rules restrict replacement to the generated span. A skipped refresh preserves the author's body when the layout is ambiguous.
+
+**Rejected**
+
+Heuristic fence parsing, detection of enclosing HTML or Markdown contexts, and recognition of legacy sections by heading or table shape. These checks can confuse examples or author-owned sections with generated Meta.
+
+*Introduced by*: 261206-i0gq-harden-pr-meta-splice
 
 ## Future Enhancements
 
