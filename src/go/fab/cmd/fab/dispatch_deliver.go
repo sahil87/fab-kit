@@ -26,7 +26,7 @@ func dispatchDeliverCmd() *cobra.Command {
 			"in the pane.\n\n" +
 			"Use --prompt-file to send a continuation into a completed, live worker. Fab\n" +
 			"records the new attempt and clears the previous completion files before\n" +
-			"sending. If rk reports submit_unverified, inspect the pane before any resend.\n" +
+			"sending. If rk reports submit_unverified or send times out, inspect before any resend.\n" +
 			"The record remains delivered because the prompt may have been submitted.\n" +
 			"Other send failures restore the previous attempt.",
 		Example: `  # Initial delivery, after the readiness gate reports ready
@@ -86,10 +86,13 @@ func runDispatchDeliver(cmd *cobra.Command, changeArg, stage, promptFile string)
 	}
 
 	pending := preparePaneDelivery(cmd, changeArg, rec)
-	if err := verifyPaneDelivery(cmd, gate, dir, stage, pointerPath, rec, pending, stash); err != nil {
+	outcome, err := sendPaneDelivery(cmd, gate, dir, stage, pointerPath, rec, pending, stash)
+	if outcome == pane.DeliveryDelivered || outcome == pane.DeliveryUnverified {
+		recordPaneDeliveryHistory(cmd, changeArg, dir, stage, rec, pending, stash)
+	}
+	if err != nil {
 		return err
 	}
-	recordPaneDeliveryHistory(cmd, changeArg, dir, stage, rec, pending, stash)
 	fmt.Fprintf(cmd.OutOrStdout(), "delivered %s/%s (pane %s, prompt %s)\n",
 		id, stage, rec.Pane, pointerPath)
 	return nil
@@ -119,22 +122,26 @@ func checkDeliveryRecord(dir, stage string, expected *dispatch.Dispatch) error {
 	return nil
 }
 
-func verifyPaneDelivery(cmd *cobra.Command, gate *pane.Gate, dir, stage, pointerPath string, prior, pending *dispatch.Dispatch, stash []stashedSignal) error {
+func sendPaneDelivery(cmd *cobra.Command, gate *pane.Gate, dir, stage, pointerPath string, prior, pending *dispatch.Dispatch, stash []stashedSignal) (pane.DeliveryOutcome, error) {
 	// Once published, the record prevents a blind resend even if fab exits
 	// before it receives rk's receipt.
 	if err := dispatch.Save(dir, stage, pending); err != nil {
 		restoreStash(cmd, stash)
-		return err
+		return pane.DeliveryFailed, err
 	}
-	outcome, snippet, err := gate.Deliver(pending.Pane, pane.PointerPrompt(pointerPath))
-	if err != nil {
+
+	outcome, snippet, sendErr := gate.Deliver(pending.Pane, pane.PointerPrompt(pointerPath))
+	if sendErr != nil {
+		writePaneFailureSnippet(cmd, pending.Pane, snippet)
 		if outcome != pane.DeliveryUnverified {
 			restorePaneDelivery(cmd, dir, stage, prior, pending, stash)
+			return outcome, sendErr
 		}
-		writePaneFailureSnippet(cmd, pending.Pane, snippet)
-		return err
 	}
-	return checkDeliveryRecord(dir, stage, pending)
+	if err := checkDeliveryRecord(dir, stage, pending); err != nil {
+		return pane.DeliveryFailed, errors.Join(sendErr, err)
+	}
+	return outcome, sendErr
 }
 
 func writePaneFailureSnippet(cmd *cobra.Command, paneID, snippet string) {

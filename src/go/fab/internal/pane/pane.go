@@ -74,6 +74,10 @@ func RunCmd(name string, args ...string) (string, []byte, error) {
 	return RunCmdContext(context.Background(), name, args...)
 }
 
+// Limit waits on pipes inherited by descendants after the child exits or
+// cancellation kills it. Unbounded calls keep their usual output behavior.
+const subprocessOutputGrace = time.Second
+
 // RunCmdContext is RunCmd with a caller-supplied context (via
 // exec.CommandContext) for callers that must bound the subprocess — a
 // deadline/cancel kills the child and surfaces as the returned error. The
@@ -81,6 +85,9 @@ func RunCmd(name string, args ...string) (string, []byte, error) {
 // the policy (timeout value) belongs to the caller, not this package.
 func RunCmdContext(ctx context.Context, name string, args ...string) (string, []byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	if _, bounded := ctx.Deadline(); bounded {
+		cmd.WaitDelay = subprocessOutputGrace
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -162,7 +169,7 @@ func validatePaneResult(paneID, out string, stderr []byte, err error) error {
 // Capture returns rk's raw capture bytes for the named pane.
 func Capture(server, paneID string, lines int) (string, error) {
 	args := rkMuxArgs([]string{"capture"}, paneID, server, "--raw", "-l", strconv.Itoa(lines))
-	out, stderr, err := runRK(args...)
+	out, stderr, err := runRK(rkCaptureDeadline, args...)
 	if err != nil {
 		return "", StderrError(fmt.Errorf("rk capture for pane %s: %w", paneID, err), stderr)
 	}

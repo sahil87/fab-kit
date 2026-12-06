@@ -9,6 +9,7 @@ import (
 	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/lockfile"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/resolve"
 	"github.com/spf13/cobra"
 )
@@ -98,9 +99,9 @@ func resolveDispatchDir(changeArg string) (dir, id string, err error) {
 	return dispatch.DirFor(repoRoot, id), id, nil
 }
 
-// Allow for the rk send, three history-lock waits (prior end, start,
-// reconciliation), and a margin for subprocess and file I/O.
-const dispatchRecordLockTimeout = 45*time.Second + 3*lockfile.DefaultTimeout + 10*time.Second
+// Allow for rk, three history-lock waits (prior end, start, reconciliation),
+// and a margin for tmux identity queries and file I/O.
+const dispatchRecordLockTimeout = pane.DispatchRKLockBudget + 3*lockfile.DefaultTimeout + 10*time.Second
 
 func lockDispatchRecord(dir, stage string) (func(), error) {
 	if _, ok := agent.GigRoleForStage(stage); !ok {

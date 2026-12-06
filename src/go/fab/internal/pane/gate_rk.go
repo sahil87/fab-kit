@@ -1,12 +1,15 @@
 package pane
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 )
 
@@ -15,6 +18,12 @@ const (
 	rkReadyTimeout = 20
 	rkReadyMinCols = 80
 	rkReadyMinRows = 20
+
+	rkHelpDeadline    = 5 * time.Second
+	rkAwaitDeadline   = rkReadyTimeout*time.Second + 5*time.Second
+	rkSendDeadline    = 30 * time.Second
+	rkCaptureDeadline = 5 * time.Second
+	rkKillDeadline    = 5 * time.Second
 
 	rkReasonDraftPresent = "draft_present"
 	rkReasonGone         = "gone"
@@ -28,6 +37,12 @@ const (
 	rkReportKilled    = "killed"
 )
 
+// DispatchRKLockBudget covers a help probe, the longest operation under a
+// dispatch record lock, and any failure capture, including pipe drain time.
+const DispatchRKLockBudget = rkHelpDeadline +
+	max(rkAwaitDeadline+rkCaptureDeadline, rkSendDeadline+rkCaptureDeadline, rkKillDeadline) +
+	3*subprocessOutputGrace
+
 // RKAvailability is the installed rk's ability to drive pane dispatch.
 type RKAvailability string
 
@@ -39,19 +54,28 @@ const (
 
 // Err returns the diagnostic shared by explicit pane commands.
 func (a RKAvailability) Err() error {
+	const headless = "For a headless launch, use `fab dispatch start <change> <stage> --headless` or `fab dispatch restart <change> <stage> --headless`."
 	switch a {
 	case RKAvailable:
 		return nil
 	case RKNotFound:
-		return fmt.Errorf("%s; install HexoKit with `brew install hexokit` or choose headless dispatch with `--headless`", a)
+		return fmt.Errorf("%s. Install HexoKit with `brew install hexokit`. %s", a, headless)
 	default:
-		return fmt.Errorf("%s; upgrade HexoKit with `brew upgrade hexokit` or choose headless dispatch with `--headless`", a)
+		return fmt.Errorf("%s. Upgrade HexoKit with `brew upgrade hexokit`. %s", a, headless)
 	}
 }
 
-// runRK is the subprocess seam for pane mechanics and the help probe.
-var runRK = func(args ...string) (string, []byte, error) {
-	return RunCmd(rkBinary, args...)
+// runRKCommand is the subprocess seam for pane mechanics and the help probe.
+var runRKCommand = RunCmdContext
+
+func runRK(limit time.Duration, args ...string) (string, []byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	out, stderr, err := runRKCommand(ctx, rkBinary, args...)
+	if err != nil && ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	return out, stderr, err
 }
 
 var rkCapability = sync.OnceValue(probeRKCapability)
@@ -65,7 +89,7 @@ func probeRKCapability() RKAvailability {
 	if _, err := exec.LookPath(rkBinary); err != nil {
 		return RKNotFound
 	}
-	out, _, err := runRK("mux", "send", "--help")
+	out, _, err := runRK(rkHelpDeadline, "mux", "send", "--help")
 	words := strings.FieldsFunc(out, func(r rune) bool {
 		return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
@@ -108,24 +132,28 @@ type rkEnvelope struct {
 
 // runRKMuxJSON honors rk's JSON error even when the child exits nonzero.
 // An inconsistent or unreadable envelope is an operational error.
-func runRKMuxJSON(args []string) (rkResult, error) {
-	out, stderr, runErr := runRK(args...)
+func runRKMuxJSON(limit time.Duration, args []string) (rkResult, error) {
+	out, stderr, runErr := runRK(limit, args...)
 	var env rkEnvelope
 	valid := json.Unmarshal([]byte(out), &env) == nil && env.OK != nil
-	if valid && !*env.OK && env.Error != nil && env.Error.Message != "" {
-		return rkResult{}, env.Error
-	}
-	if runErr != nil {
-		if len(stderr) == 0 {
-			stderr = []byte(out)
-		}
-		return rkResult{}, StderrError(fmt.Errorf("rk %s: %w", args[1], runErr), stderr)
-	}
-	if valid && *env.OK && env.Error == nil && env.Result.Report != "" {
+	if runErr == nil && valid && *env.OK && env.Error == nil && env.Result.Report != "" {
 		return env.Result, nil
 	}
+	if !rkCommandTimedOut(runErr) && valid && !*env.OK && env.Error != nil && env.Error.Message != "" {
+		return rkResult{}, env.Error
+	}
+
 	if len(stderr) == 0 {
 		stderr = []byte(out)
 	}
+	if runErr != nil {
+		return rkResult{}, StderrError(fmt.Errorf("rk %s: %w", args[1], runErr), stderr)
+	}
 	return rkResult{}, StderrError(fmt.Errorf("rk %s returned an unreadable JSON response", args[1]), stderr)
+}
+
+// A deadline or a pipe-drain timeout can interrupt a receipt after the
+// subprocess has already acted on the pane.
+func rkCommandTimedOut(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, exec.ErrWaitDelay)
 }

@@ -382,7 +382,7 @@ func KillPane(paneID, server string) error {
 	if paneID == "" {
 		return fmt.Errorf("no pane recorded for this dispatch")
 	}
-	result, err := runRKMuxJSON(rkMuxArgs([]string{"kill"}, paneID, server, "--force", "--json"))
+	result, err := runRKMuxJSON(rkKillDeadline, rkMuxArgs([]string{"kill"}, paneID, server, "--force", "--json"))
 	if err != nil {
 		if IsPaneMissing([]byte(err.Error())) {
 			return nil

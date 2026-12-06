@@ -156,7 +156,7 @@ func (f *launchFlags) resolveMode(cmd *cobra.Command, cfg *config.Config, answer
 	hasStart := len(answer.Command.Start) > 0
 	rk := pane.RKAvailable
 	if !f.paneMode && !f.headlessMode && !timeoutSet && !serverSet {
-		rk = automaticPaneRK(preference, tmux, hasStart)
+		rk = dispatch.AutomaticPaneRK(preference, tmux, hasStart, rkCapability)
 	}
 	mode, reason, err := dispatch.SelectMode(f.paneMode, f.headlessMode,
 		timeoutSet, serverSet, preference, native, hasStart, answer.Can.Run, tmux, rk)
@@ -381,7 +381,7 @@ func runDispatchLaunch(cmd *cobra.Command, changeArg, stage string, flags *launc
 			preference := cfg.GetDispatchMode()
 			hasStart := len(answer.Command.Start) > 0
 			mode, reason, err = dispatch.SelectMode(false, false, false, false,
-				preference, native, hasStart, answer.Can.Run, tmux, automaticPaneRK(preference, tmux, hasStart))
+				preference, native, hasStart, answer.Can.Run, tmux, dispatch.AutomaticPaneRK(preference, tmux, hasStart, rkCapability))
 			if err != nil {
 				return noDispatchCapabilityError(answer.CLI, answer.Model, native, cfg.GetDispatchMode(), err)
 			}

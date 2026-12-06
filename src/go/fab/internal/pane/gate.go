@@ -57,7 +57,7 @@ func (g *Gate) Probe(paneID string) (Readiness, string, error) {
 	}
 
 	args := rkMuxArgs([]string{"await", "--ready"}, paneID, g.server, "--timeout", strconv.Itoa(rkReadyTimeout), "--json")
-	result, err := runRKMuxJSON(args)
+	result, err := runRKMuxJSON(rkAwaitDeadline, args)
 	state, err := classifyReadiness(paneID, result, err)
 	if state == ReadyReady {
 		return state, "", nil
@@ -119,7 +119,7 @@ func (g *Gate) CheckTakeover(paneID string) (string, error) {
 // their record and use the receipt to decide whether to roll it back.
 func (g *Gate) Deliver(paneID, pointer string) (DeliveryOutcome, string, error) {
 	args := rkMuxArgs([]string{"send"}, paneID, g.server, "--force", "--json", pointer)
-	result, err := runRKMuxJSON(args)
+	result, err := runRKMuxJSON(rkSendDeadline, args)
 	if err == nil {
 		if result.Report == rkReportDelivered {
 			return DeliveryDelivered, "", nil
@@ -129,13 +129,13 @@ func (g *Gate) Deliver(paneID, pointer string) (DeliveryOutcome, string, error) 
 
 	snippet, _ := g.captureSnippet(paneID)
 	var failure *rkFailure
-	if !errors.As(err, &failure) {
-		return DeliveryFailed, snippet, err
-	}
-	switch failure.Reason {
-	case rkReasonSubmitUnverified:
+	hasReceipt := errors.As(err, &failure)
+	switch {
+	case rkCommandTimedOut(err), hasReceipt && failure.Reason == rkReasonSubmitUnverified:
 		return DeliveryUnverified, snippet, fmt.Errorf("%w\nthe prompt may have been submitted; inspect the pane before any resend", err)
-	case rkReasonComposerChanged, rkReasonStagedSendFailed:
+	case !hasReceipt:
+		return DeliveryFailed, snippet, err
+	case failure.Reason == rkReasonComposerChanged || failure.Reason == rkReasonStagedSendFailed:
 		err = fmt.Errorf("%w\nthe pointer may still be staged in the input", err)
 	}
 	return DeliveryNotSubmitted, snippet, err

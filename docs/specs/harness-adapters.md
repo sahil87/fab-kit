@@ -254,11 +254,11 @@ Mechanics, all fixed by this spec:
   `fab dispatch deliver` MUST refuse if the pane's foreground command is a shell. Under the
   per-stage record lock it MUST stash prior completion files, then save `delivered: true` and
   the new run token before calling `rk mux send <pane> [-L <server>] --force --json "<pointer>"`
-  once. A verified delivery keeps the record and starts the run in history. A `submit_unverified`
-  failure keeps the delivered record and discards the stash because submission may already have
-  happened. Other send failures restore the prior record and stashed files. Fab MUST report
-  failures with rk's diagnostic and the snippet when available. A possibly submitted prompt
-  requires inspection before any retry.
+  once. A confirmed delivery, a `submit_unverified` receipt, or a send timeout keeps the delivered
+  record. In each case, Fab closes the prior run from its stashed result, starts the new run in
+  history, and discards the stash. Other send failures restore the prior record and stashed files.
+  Fab MUST report failures with rk's diagnostic and the snippet when available. A possibly
+  submitted prompt requires inspection before any retry.
 - **Readiness is a mechanical check followed by sequencer judgment.** Fab MUST read the
   foreground command before probing. A shell foreground MUST return `booting` with a
   read-only capture. After agent takeover, `fab dispatch ready` MUST use one

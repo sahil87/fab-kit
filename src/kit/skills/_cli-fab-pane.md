@@ -97,13 +97,15 @@ Worktree-local state lives at `.fab-dispatch/{id}/`, with `id` the stable 4-char
 
 ### Pane dispatch requirements
 
-Pane dispatch requires HexoKit on PATH with `draft_present` in `rk mux send --help`. Fab checks once per process. Automatic selection skips pane when rk is missing or too old and tries native, then headless. Explicit pane requests and `ready`, `deliver`, `kill`, and `reap` on an existing pane record exit `1` with the cause and an install or upgrade hint.
+Pane dispatch requires HexoKit on PATH with `draft_present` in `rk mux send --help`. Fab checks once per process. Automatic selection skips pane when rk is missing or too old and tries native, then headless. Explicit pane requests and `ready`, `deliver`, `kill`, and `reap` on an existing pane record exit `1` with the cause and a HexoKit install or upgrade hint. For a headless launch, use `fab dispatch start <change> <stage> --headless` or `fab dispatch restart <change> <stage> --headless`.
+
+Fab allows 25 seconds for the rk readiness command around its own 20-second wait, 30 seconds for send, and 5 seconds each for capture, kill, and the capability probe. It allows one additional second to drain subprocess output.
 
 ### Worker run history
 
 `{stage}.yaml` holds the latest attempt. The change's append-only `.history.jsonl` keeps the recorded attempts across resets, restarts, and archive. See `_cli-fab.md` § fab log (extended) for the event shape.
 
-- **Profile and start.** `start` and `open` save the resolved `cli`, `model`, and `effort` with launch `kind: fresh`. `restart` uses `kind: restart`. `open --reuse-pane` copies the source profile with `kind: reuse`. Headless `start` and `restart` append a start after launch and record save. Pane workers get their start and `run` token through § deliver. Their worker time begins at verified delivery. The record's `started_at` still records open time.
+- **Profile and start.** `start` and `open` save the resolved `cli`, `model`, and `effort` with launch `kind: fresh`. `restart` uses `kind: restart`. `open --reuse-pane` copies the source profile with `kind: reuse`. Headless `start` and `restart` append a start after launch and record save. Pane workers get their start and `run` token through § deliver. Their worker time begins when Fab records a send that was confirmed or may have submitted the prompt. The record's `started_at` still records open time.
 - **Relaunch.** After the running-worker guard passes, `start`, fresh `open`, `restart`, and the target of `open --reuse-pane` close the prior run before clearing its attempt files. Pane reuse also closes the source run as `done` using the source result's mtime. Refusals append no events.
 - **Terminal observation.** `wait`, `status`, and `reap` append ends for observed terminal states. They read the record's `run` before and after reading result, exit, and liveness signals. The token must be nonempty and match across both reads. An end closes at most one open CLI run with that token. It copies the profile from that run's start. A repeated observation adds no end.
 - **End time.** `done` uses the result file's mtime. Headless `failed` and `failed (no-result)` use the exit file's mtime. `orphaned` uses observation time, which is also the fallback when an mtime is unavailable. `kill` records `killed` at kill time before terminating a running worker. For an already-terminal worker it records the observed outcome. A termination error still surfaces after the end is recorded.
@@ -236,10 +238,10 @@ Deliver checks that the prompt file exists and that the foreground command has l
 | rk receipt | Fab outcome |
 |------------|-------------|
 | `delivered` | Keeps the new record and prints `delivered <id>/<stage> (pane %N, prompt <path>)`. |
-| `submit_unverified` | Keeps the delivered record and discards the stashed files. The prompt may have been submitted. Inspect the pane before any resend. |
+| `submit_unverified` or a send timeout | Keeps the delivered record and discards the stashed files. The prompt may have been submitted. Inspect the pane before any resend. |
 | Other failure, exec error, or unreadable receipt | Restores the prior record and completion files, including their mtimes. For `composer_changed` or `staged_send_failure`, the pointer may still be staged in the input. |
 
-Failures exit `1` with rk's message, its reason when present, and the snippet when available. Each delivery issues one send. On success, Fab closes an open prior run at its saved result file's mtime and appends the new start with the record's launch kind, or `continuation` when `--prompt-file` was supplied. If the new result is already present, it appends the matching end before returning.
+Failures exit `1` with rk's message, its reason when present, and the snippet when available. Each delivery issues one send. On a confirmed or unverified submission, Fab closes an open prior run at its saved result file's mtime and appends the new start with the record's launch kind, or `continuation` when `--prompt-file` was supplied. If the new result is already present, it appends the matching end before returning.
 
 ### restart — `fab dispatch restart <change> <stage> [--timeout <secs>] [--pane] [--headless] [--server <name>]`
 

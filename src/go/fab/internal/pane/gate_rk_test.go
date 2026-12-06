@@ -1,6 +1,7 @@
 package pane
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,13 +9,19 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func stubRK(t *testing.T, runner func(...string) (string, []byte, error)) {
 	t.Helper()
-	old := runRK
-	runRK = runner
-	t.Cleanup(func() { runRK = old })
+	old := runRKCommand
+	runRKCommand = func(ctx context.Context, name string, args ...string) (string, []byte, error) {
+		if _, ok := ctx.Deadline(); !ok || name != "rk" {
+			t.Errorf("rk call lacks deadline or has wrong executable %q", name)
+		}
+		return runner(args...)
+	}
+	t.Cleanup(func() { runRKCommand = old })
 }
 
 func TestRKCapability(t *testing.T) {
@@ -56,6 +63,29 @@ func TestRKCapability(t *testing.T) {
 				t.Errorf("help calls = %d, want %d", calls, tt.calls)
 			}
 		})
+	}
+}
+
+func TestRunRKDeadline(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "rk"), []byte("#!/bin/sh\nexec /bin/sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	_, _, err := runRK(100*time.Millisecond, "mux", "send")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("rk send error = %v, want context deadline exceeded", err)
+	}
+}
+
+func TestRKAvailabilityErrorsNameValidHeadlessCommands(t *testing.T) {
+	for _, capability := range []RKAvailability{RKNotFound, RKTooOld} {
+		err := capability.Err()
+		for _, want := range []string{string(capability), "fab dispatch start <change> <stage> --headless", "fab dispatch restart <change> <stage> --headless"} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s error = %v, want %q", capability, err, want)
+			}
+		}
 	}
 }
 
@@ -101,7 +131,7 @@ func TestRKMuxJSON(t *testing.T) {
 			stubRK(t, func(...string) (string, []byte, error) {
 				return tt.out, []byte(tt.stderr), tt.runErr
 			})
-			got, err := runRKMuxJSON([]string{"mux", "test", "%5", "--json"})
+			got, err := runRKMuxJSON(rkSendDeadline, []string{"mux", "test", "%5", "--json"})
 			if got != tt.want {
 				t.Errorf("result = %+v, want %+v", got, tt.want)
 			}

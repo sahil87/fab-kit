@@ -73,6 +73,15 @@ func NativeAvailabilityFor(capability, hasNativeModel bool) NativeAvailability {
 	return NativeAvailable
 }
 
+// AutomaticPaneRK probes rk only when the pane rung has met its other
+// prerequisites. The caller uses the result as an input to SelectMode.
+func AutomaticPaneRK(preference string, tmux TmuxAvailability, hasStart bool, probe func() pane.RKAvailability) pane.RKAvailability {
+	if preference == string(ModePane) && tmux == TmuxAvailable && hasStart {
+		return probe()
+	}
+	return pane.RKAvailable
+}
+
 // SelectMode resolves the explicit-signal-first launch ladder. When no explicit
 // signal is present, preference is a ceiling and selection descends only through
 // pane → native → headless. A missing prerequisite skips its rung; no rung yields

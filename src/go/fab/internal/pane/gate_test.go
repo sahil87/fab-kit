@@ -1,8 +1,10 @@
 package pane
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -74,6 +76,7 @@ func TestProbe(t *testing.T) {
 		{name: "gone", stdout: `{"ok":false,"error":{"message":"pane gone: %17","reason":"gone"}}`, runErr: exit, wantError: "pane %17"},
 		{name: "narrow", stdout: `{"ok":true,"result":{"report":"narrow","target":"%17","detail":"62x40"}}`, wantError: "62x40, below rk's 80x20 readiness floor", captures: true},
 		{name: "other failure", stdout: `{"ok":false,"error":{"message":"uncertain probe"}}`, runErr: exit, wantError: "uncertain probe", captures: true},
+		{name: "await deadline", runErr: context.DeadlineExceeded, wantError: "context deadline exceeded", captures: true},
 		{name: "unparsable", stdout: "unexpected response", wantError: "unexpected response", captures: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -158,6 +161,9 @@ func TestDeliver(t *testing.T) {
 	}{
 		{name: "delivered", stdout: `{"ok":true,"result":{"report":"delivered","target":"%17","enter":true}}`, want: DeliveryDelivered},
 		{name: "unverified", reason: "submit_unverified", want: DeliveryUnverified, wantError: "inspect the pane before any resend"},
+		{name: "deadline without receipt", runErr: context.DeadlineExceeded, want: DeliveryUnverified, wantError: "inspect the pane before any resend"},
+		{name: "deadline with partial receipt", stdout: `{"ok":false,"error":{"message":"probe failed","reason":"probe_failure"}}`, runErr: context.DeadlineExceeded, want: DeliveryUnverified, wantError: "context deadline exceeded"},
+		{name: "stalled output pipes", runErr: exec.ErrWaitDelay, want: DeliveryUnverified, wantError: "inspect the pane before any resend"},
 		{name: "draft", reason: "draft_present", want: DeliveryNotSubmitted},
 		{name: "unrecognized", reason: "composer_unrecognized", want: DeliveryNotSubmitted},
 		{name: "changed", reason: "composer_changed", want: DeliveryNotSubmitted, wantError: "the pointer may still be staged in the input"},

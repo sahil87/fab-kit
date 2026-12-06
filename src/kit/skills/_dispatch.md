@@ -202,7 +202,7 @@ The gate **amortizes**: first-run walls are mostly workspace-scoped (trust is pe
 
 #### Delivery failures
 
-If delivery reports `submit_unverified`, the prompt may already be running. Inspect the recorded pane using the read-only peek above. Follow the wait and recovery policy for what the screen shows. For an ambiguous screen, keep observing the existing attempt. For a confirmed dead end, use the single-restart policy after killing the old worker. Escalate genuine human-input walls. Never resend into that pane on an unverified receipt. This applies to fresh launches and continuations.
+If delivery reports `submit_unverified` or times out during send, the prompt may already be running. Inspect the recorded pane using the read-only peek above. Follow the wait and recovery policy for what the screen shows. For an ambiguous screen, keep observing the existing attempt. For a confirmed dead end, use the single-restart policy after killing the old worker. Escalate genuine human-input walls. Never resend into that pane on an unverified receipt. This applies to fresh launches and continuations.
 
 For another send failure, use the snippet and error to explain the failure. If the report says the pointer may still be staged, inspect it before taking recovery action. For a failed continuation follow its fallback. For a fresh launch, surface the failure on the existing stage failure path.
 

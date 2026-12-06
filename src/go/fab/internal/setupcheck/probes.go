@@ -121,15 +121,9 @@ func ProbeVersions(binaryVersion, kitDir, projectPin string) []Finding {
 	return findings
 }
 
-// ProbeDispatchMode reports whether the configured dispatch.mode preference is
-// viable against the environment and the capabilities of the CLI gig resolves
-// for the `worker` role, reusing internal/dispatch.SelectMode itself so the
-// descent reasons are the EXACT strings a real dispatch would produce ("pane
-// unavailable: no tmux", "pane unavailable: no interactive_command", "native
-// unavailable", "native unavailable: model has no native alias"). A working
-// descent is Warn (the config will silently not do what was asked); no reachable
-// rung at all is Fail. The worker role is the probe subject because stage dispatch
-// is where the ladder runs. With gig missing the probe reads the Claude fallback.
+// ProbeDispatchMode checks whether the worker role's CLI and environment can
+// satisfy the dispatch.mode preference. It uses the dispatch selector's descent
+// reasons. A working descent is Warn and an unreachable ladder is Fail.
 func ProbeDispatchMode(cfg *config.Config, tmuxEnv string) []Finding {
 	preference := cfg.GetDispatchMode()
 
@@ -146,10 +140,7 @@ func ProbeDispatchMode(cfg *config.Config, tmuxEnv string) []Finding {
 	}
 	native := dispatch.NativeAvailabilityFor(answer.Can.Native, agent.HasNativeModel(answer.Model))
 	hasStart := len(answer.Command.Start) > 0
-	rk := pane.RKAvailable
-	if preference == string(dispatch.ModePane) && tmux == dispatch.TmuxAvailable && hasStart {
-		rk = pane.RKCapability()
-	}
+	rk := dispatch.AutomaticPaneRK(preference, tmux, hasStart, pane.RKCapability)
 	mode, reason, err := dispatch.SelectMode(false, false, false, false, preference,
 		native, hasStart, answer.Can.Run, tmux, rk)
 	switch {

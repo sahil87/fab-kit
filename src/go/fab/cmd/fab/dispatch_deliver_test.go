@@ -695,20 +695,34 @@ func testFailedContinuation(t *testing.T, reason string) {
 	}
 }
 
-func TestDispatchDeliver_UnverifiedSubmissionPreventsResend(t *testing.T) {
+func TestDispatchDeliver_UnverifiedSubmissionPreservesHistoryAndPreventsResend(t *testing.T) {
 	repoRoot, id := setupDispatchRepo(t, "")
 	const stage, server = "apply", "fabtest-send-unverified"
 	_, paneID := newTmuxPane(t, server, readyPaneCommand, 80)
 	dir := seedPaneDispatch(t, repoRoot, id, stage, paneID, server)
-	mustWrite(t, dispatch.PromptPath(dir, stage), "prompt\n")
-	mustWrite(t, dispatch.ResultPath(dir, stage), "status: success\n")
+	continuation := filepath.Join(dir, "apply-continuation.md")
+	mustWrite(t, continuation, "continue the change\n")
+	resultPath := dispatch.ResultPath(dir, stage)
+	mustWrite(t, resultPath, "status: success\n")
+	priorResultTime := time.Now().Add(-time.Minute).UTC().Truncate(time.Second)
+	if err := os.Chtimes(resultPath, priorResultTime, priorResultTime); err != nil {
+		t.Fatal(err)
+	}
 	mustWrite(t, dispatch.ExitPath(dir, stage), "0\n")
+	priorRecord, err := dispatch.Load(dir, stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	priorRecord.Delivered = true
+	if err := dispatch.Save(dir, stage, priorRecord); err != nil {
+		t.Fatal(err)
+	}
 	prior := seedDispatchHistory(t, repoRoot, stage)
 	t.Setenv("FAB_TEST_RK_SEND_FAILURE", "submit_unverified")
 	callLog := filepath.Join(t.TempDir(), "rk-calls")
 	t.Setenv("FAB_TEST_RK_CALLS", callLog)
 
-	out, stderr, err := runDeliver(t, id, stage)
+	out, stderr, err := runDeliver(t, id, stage, "--prompt-file", continuation)
 	if out != "" || err == nil || !strings.Contains(err.Error(), "inspect the pane before any resend") || !strings.Contains(stderr, "READY-PANE") {
 		t.Fatalf("deliver = %q, %q, %v; want an unverified submission and pane evidence", out, stderr, err)
 	}
@@ -721,15 +735,33 @@ func TestDispatchDeliver_UnverifiedSubmissionPreventsResend(t *testing.T) {
 			t.Errorf("previous signal %s was restored (%v)", path, err)
 		}
 	}
+	historyPath := dispatchHistoryPath(repoRoot)
+	events := readDispatchEvents(t, historyPath)
+	if len(events) != 3 || events[0]["action"] != "start" || events[0]["run"] != prior ||
+		events[1]["action"] != "end" || events[1]["run"] != prior || events[1]["state"] != "done" ||
+		events[1]["ts"] != priorResultTime.Format(time.RFC3339) ||
+		events[2]["action"] != "start" || events[2]["run"] != rec.Run || events[2]["kind"] != "continuation" {
+		t.Fatalf("want prior run closed at its result time and unverified run started, got %v", events)
+	}
+
 	if state, err := runStatus(t, id, stage); err != nil || state != "running\n" {
 		t.Errorf("status = %q, %v; want running", state, err)
 	}
-	if _, _, err := runDeliver(t, id, stage); err == nil || !strings.Contains(err.Error(), "still running") {
+	if _, _, err := runDeliver(t, id, stage, "--prompt-file", continuation); err == nil || !strings.Contains(err.Error(), "still running") {
 		t.Errorf("second deliver = %v; want mid-stage refusal", err)
 	}
 	calls, err := os.ReadFile(callLog)
 	if err != nil || strings.Count(string(calls), "mux send ") != 1 {
 		t.Errorf("rk calls = %q, %v; want one send", calls, err)
+	}
+
+	mustWrite(t, resultPath, "status: success\nsummary: continuation completed\n")
+	if state, err := runStatus(t, id, stage); err != nil || state != "done\n" {
+		t.Fatalf("status after result = %q, %v; want done", state, err)
+	}
+	events = readDispatchEvents(t, historyPath)
+	if len(events) != 4 || events[3]["action"] != "end" || events[3]["run"] != rec.Run || events[3]["state"] != "done" {
+		t.Errorf("want a paired end for the unverified run, got %v", events)
 	}
 }
 

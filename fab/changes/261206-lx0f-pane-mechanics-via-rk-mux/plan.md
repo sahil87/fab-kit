@@ -39,7 +39,7 @@ After the existing guards, delivery MUST refuse with `pane is booting, not ready
 - **THEN** the record is delivered, history records the start, and stdout is `delivered <id>/<stage> (pane %N, prompt <path>)`.
 
 #### R4: The record is settled from rk's receipt
-On `submit_unverified` the record MUST stay delivered, the stashed result and exit files MUST NOT be restored, and the command MUST exit non-zero with rk's message, the snippet, and a line saying the prompt may have been submitted and the pane must be inspected before any resend. On every other failure (`draft_present`, `composer_unrecognized`, `composer_changed`, `probe_failure`, `staged_send_failure`, an rk exec error, unparsable output) the prior record and the stashed files MUST be restored and the command MUST exit non-zero with rk's message, the `reason` when present, and the snippet when capturable. For `composer_changed` and `staged_send_failure` the message MUST add that the pointer may still be staged in the input.
+On `submit_unverified` the record MUST stay delivered, the stashed result and exit files MUST NOT be restored, and the command MUST exit non-zero with rk's message, the snippet, and a line saying the prompt may have been submitted and the pane must be inspected before any resend. On every other failure (`draft_present`, `composer_unrecognized`, `composer_changed`, `probe_failure`, `staged_send_failure`, an rk exec error, unparsable output) the prior record and the stashed files MUST be restored and the command MUST exit non-zero with rk's message, the `reason` when present, and the snippet when capturable. For `composer_changed` and `staged_send_failure` the message MUST add that the pointer may still be staged in the input. A send that fab's own deadline kills (added in review cycle 1) MUST be settled like `submit_unverified`: Enter may have been sent, so the record stays delivered.
 
 - **GIVEN** rk reports `submit_unverified`
 - **WHEN** `fab dispatch deliver` returns
@@ -139,15 +139,15 @@ The CLI reference `src/kit/skills/_cli-fab-pane.md` and the skills `_dispatch.md
 
 ### Phase 1: Setup
 
-- [x] T001 Add the rk seam in `internal/pane` (rewrite `gate_rk.go`; a new file is fine): a stubbable runner, argv builders with `-L`, typed parsing of the await and send JSON envelopes, the three-valued capability with the `draft_present` help-token probe cached once per process, and one cause-and-remedy error for a missing or too-old rk. Table tests in `internal/pane/gate_rk_test.go` using the intake's JSON documents. <!-- R1 -->
+- [x] T001 Add the rk seam in `internal/pane` (rewrite `gate_rk.go`; a new file is fine): a stubbable runner, argv builders with `-L`, typed parsing of the await and send JSON envelopes, the three-valued capability with the `draft_present` help-token probe cached once per process, and one cause-and-remedy error for a missing or too-old rk. Table tests in `internal/pane/gate_rk_test.go` using the intake's JSON documents. <!-- R1 --> <!-- rework: review cycle 1 — bound every rk call with a named deadline (RunCmdContext) and derive dispatchRecordLockTimeout from it; RKAvailability.Err must not suggest --headless to verbs that lack it; fold the duplicated stderr-fallback block in runRKMuxJSON -->
 
 ### Phase 2: Core Implementation
 
 - [x] T002 Rewrite `Gate.Probe` in `internal/pane/gate.go` to the single arm (shell precondition, one await call, the R2 mapping, the `narrow` error, snippets through `Capture` + `Snippet`). Rewrite `internal/pane/gate_test.go` for the mapping table. <!-- R2 -->
 - [x] T003 Replace `Gate.Deliver` in `internal/pane/gate.go` with a single-send delivery that returns a typed outcome (delivered, unverified, not submitted with reason, error) plus a snippet; remove `BeforeSubmit`, the retry loop and the echo/busy checks. Tests for every receipt reason. <!-- R3 -->
-- [x] T004 Rewire `cmd/fab/dispatch_deliver.go` (`verifyPaneDelivery`, `restorePaneDelivery`, `runDispatchDeliver`) to save the delivered record before the send and settle it per R4, including the `submit_unverified` branch that keeps the record and drops the stash. Update `cmd/fab/dispatch_deliver_test.go`. <!-- R4 -->
+- [x] T004 Rewire `cmd/fab/dispatch_deliver.go` (`verifyPaneDelivery`, `restorePaneDelivery`, `runDispatchDeliver`) to save the delivered record before the send and settle it per R4, including the `submit_unverified` branch that keeps the record and drops the stash. Update `cmd/fab/dispatch_deliver_test.go`. <!-- R4 --> <!-- rework: review cycle 1 — on submit_unverified, record the prior run's end from the stashed result and the new run's start before dropping the stash, so .history.jsonl stays paired; rename verifyPaneDelivery to say what it does -->
 - [x] T005 Reimplement `pane.Capture` and `pane.KillPane` over rk (`internal/pane/pane.go`, `internal/pane/create.go`), keep the missing-pane no-op, and change `paneCaptureHint` in `cmd/fab/dispatch_logs.go`. Update `dispatch_kill_test.go`, `dispatch_reap_test.go`, `dispatch_logs_test.go` and the affected `internal/pane` tests. <!-- R5 -->
-- [x] T006 Add the rk capability input to `dispatch.SelectMode` (`internal/dispatch/pane_mode.go`) with the two descent reasons; supply it from `launchFlags.resolveMode` (`cmd/fab/dispatch_start.go`) and `dispatchResolutionFor` (`cmd/fab/resolution.go`); hard-error in `validatePane` for explicit pane; guard `ready`, `deliver`, `kill`, `reap` on an existing pane record. Update `internal/dispatch/dispatch_test.go` and the `cmd/fab` dispatch tests (`dispatch_open_test.go`, `dispatch_restart_test.go`, `dispatch_resolve_test.go`, `dispatch_start_test.go`, `dispatch_ready_test.go`). <!-- R6 -->
+- [x] T006 Add the rk capability input to `dispatch.SelectMode` (`internal/dispatch/pane_mode.go`) with the two descent reasons; supply it from `launchFlags.resolveMode` (`cmd/fab/dispatch_start.go`) and `dispatchResolutionFor` (`cmd/fab/resolution.go`); hard-error in `validatePane` for explicit pane; guard `ready`, `deliver`, `kill`, `reap` on an existing pane record. Update `internal/dispatch/dispatch_test.go` and the `cmd/fab` dispatch tests (`dispatch_open_test.go`, `dispatch_restart_test.go`, `dispatch_resolve_test.go`, `dispatch_start_test.go`, `dispatch_ready_test.go`). <!-- R6 --> <!-- rework: review cycle 1 — one shared helper for the lazy pane-rung rk probe (cmd/fab/resolution.go automaticPaneRK and internal/setupcheck/probes.go duplicate it) -->
 
 ### Phase 3: Integration & Edge Cases
 
@@ -158,8 +158,8 @@ The CLI reference `src/kit/skills/_cli-fab-pane.md` and the skills `_dispatch.md
 
 - [x] T009 Rewrite `src/kit/skills/_cli-fab-pane.md` for the built surface (contents list, `fab pane` intro, § open, removed sections, `fab dispatch` § ready / deliver / kill / reap / logs / open / start / resolve). <!-- R9 -->
 - [x] T010 Update `src/kit/skills/_dispatch.md` (readiness gate, judgment rounds via `rk mux send`, stall guard, peek command, the unverified-delivery branch), `_cli-agents.md`, `_cli-external.md`, `_cli-fab.md`; sweep `src/go/fab/cmd/fab/skill.md` and `docs/site/skill.md`. Run the deployed-content citation guard test. <!-- R9 -->
-- [x] T011 Amend `docs/specs/harness-adapters.md` to the single-arm rule and native fallback; add the migration note `src/kit/migrations/2.33.5-to-2.34.0.md` (no data change; removed verbs, the rk requirement, how to check). <!-- R9 -->
-- [x] T012 Add `docs/demos/pane-rk-delegation.demo` (removed-verb stubs; `fab dispatch resolve apply` with no capable rk on PATH) and check the CLI-surface change against `shll standards`. <!-- R9 -->
+- [x] T011 Amend `docs/specs/harness-adapters.md` to the single-arm rule and native fallback; add the migration note `src/kit/migrations/2.33.5-to-2.34.0.md` (no data change; removed verbs, the rk requirement, how to check). <!-- R9 --> <!-- rework: review cycle 1 — the migration note needs a ## Pre-check section like every other migration -->
+- [x] T012 Add `docs/demos/pane-rk-delegation.demo` (removed-verb stubs; `fab dispatch resolve apply` with no capable rk on PATH) and check the CLI-surface change against `shll standards`. <!-- R9 --> <!-- rework: review cycle 1 — the demo must show the descent reason: resolve with a CLI that has no native capability so the headless rung prints 'pane unavailable: rk …' -->
 
 ## Execution Order
 
@@ -172,47 +172,47 @@ The CLI reference `src/kit/skills/_cli-fab-pane.md` and the skills `_dispatch.md
 
 ### Functional Completeness
 
-- [ ] A-001 R1: Every rk call for pane mechanics goes through one seam in `internal/pane`, passes `-L` for a named server, and the capability is cached and stubbable.
-- [ ] A-002 R2: `fab dispatch ready` returns the mapped word for each rk report and types nothing.
-- [ ] A-003 R3: `fab dispatch deliver` makes one `rk mux send --force --json` call after saving the delivered record, with no retry.
-- [ ] A-004 R4: The record and stash are settled per receipt: kept on `submit_unverified`, restored on every other failure.
-- [ ] A-005 R5: Capture and kill run through rk; an already-gone pane is a successful no-op for kill and reap; `dispatch logs` names `rk mux capture`.
-- [ ] A-006 R6: The pane rung is skipped with the named reason when rk is missing or too old, and explicit pane requests fail before any state write.
-- [ ] A-007 R7: The five verbs are gone and each stub exits 2 with its `rk mux` pointer; `fab pane --help` lists only `map` and `open`.
-- [ ] A-008 R9: The CLI reference, the dispatch skill, the spec, the migration note and the demo exist and match the built surface.
+- [x] A-001 R1: Every rk call for pane mechanics goes through one seam in `internal/pane`, passes `-L` for a named server, and the capability is cached and stubbable.
+- [x] A-002 R2: `fab dispatch ready` returns the mapped word for each rk report and types nothing.
+- [x] A-003 R3: `fab dispatch deliver` makes one `rk mux send --force --json` call after saving the delivered record, with no retry.
+- [x] A-004 R4: The record and stash are settled per receipt: kept on `submit_unverified`, restored on every other failure. <!-- re-verified after review cycle 1: a send that hits fab's deadline (`context.DeadlineExceeded` or `exec.ErrWaitDelay`) has no trustworthy receipt and is now kept like `submit_unverified`, as the sequencer's rework directed. Every receipt failure and every exec error without a timeout still restores (`TestDeliver`, `TestDispatchDeliver_FailedContinuationStaysRecoverable`) -->
+- [x] A-005 R5: Capture and kill run through rk; an already-gone pane is a successful no-op for kill and reap; `dispatch logs` names `rk mux capture`.
+- [x] A-006 R6: The pane rung is skipped with the named reason when rk is missing or too old, and explicit pane requests fail before any state write.
+- [x] A-007 R7: The five verbs are gone and each stub exits 2 with its `rk mux` pointer; `fab pane --help` lists only `map` and `open`.
+- [x] A-008 R9: The CLI reference, the dispatch skill, the spec, the migration note and the demo exist and match the built surface.
 
 ### Behavioral Correctness
 
-- [ ] A-009 R2: A shell-foreground pane reports `booting` and rk is not invoked.
-- [ ] A-010 R2: `settled` on a non-shell pane and a `draft_present` readiness failure both report `parked` with a snippet.
-- [ ] A-011 R4: After `submit_unverified`, status reads `running` and a second deliver is refused by the mid-stage guard.
+- [x] A-009 R2: A shell-foreground pane reports `booting` and rk is not invoked. <!-- verified: `rk mux await` is never called on a shell foreground (`TestProbe` "shell" case); the only rk call is the read-only `rk mux capture --raw` that R2's snippet clause requires -->
+- [x] A-010 R2: `settled` on a non-shell pane and a `draft_present` readiness failure both report `parked` with a snippet.
+- [x] A-011 R4: After `submit_unverified`, status reads `running` and a second deliver is refused by the mid-stage guard.
 
 ### Removal Verification
 
-- [ ] A-012 R8: No non-test Go file under `src/go/fab` types into a pane with `send-keys`, and the sentinel, echo-count, retry and fail-open code is gone.
-- [ ] A-013 R8: The process-tree code (Linux and macOS) is deleted and nothing references it.
-- [ ] A-014 R8: No exported symbol in `internal/pane` is left without a caller by this change.
+- [x] A-012 R8: No non-test Go file under `src/go/fab` types into a pane with `send-keys`, and the sentinel, echo-count, retry and fail-open code is gone.
+- [x] A-013 R8: The process-tree code (Linux and macOS) is deleted and nothing references it.
+- [x] A-014 R8: No exported symbol in `internal/pane` is left without a caller by this change. <!-- verified with one exception: `ReadAgentStateOption` lost its last production caller (`ResolvePaneContext`). It is kept under R8's "the agent-state option reads MUST stay" clause and listed under Deletion Candidates -->
 
 ### Scenario Coverage
 
-- [ ] A-015 R6: `fab dispatch resolve` descends to native (no `dispatch` key) or to headless with the rk reason, covered by tests.
-- [ ] A-016 R7: A removed verb invoked with arbitrary flags reaches the pointer message, covered by a test.
+- [x] A-015 R6: `fab dispatch resolve` descends to native (no `dispatch` key) or to headless with the rk reason, covered by tests.
+- [x] A-016 R7: A removed verb invoked with arbitrary flags reaches the pointer message, covered by a test.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-017 R2: `narrow` is an error naming the geometry, the floor and the config keys; unparsable rk output is an error and never a classification.
-- [ ] A-018 R4: `composer_changed` and `staged_send_failure` say the pointer may still be staged; an rk exec error restores the prior record.
-- [ ] A-019 R6: `ready`, `deliver`, `kill` and `reap` on an existing pane record fail with the cause-and-remedy message when rk is not available.
+- [x] A-017 R2: `narrow` is an error naming the geometry, the floor and the config keys; unparsable rk output is an error and never a classification.
+- [x] A-018 R4: `composer_changed` and `staged_send_failure` say the pointer may still be staged; an rk exec error restores the prior record.
+- [x] A-019 R6: `ready`, `deliver`, `kill` and `reap` on an existing pane record fail with the cause-and-remedy message when rk is not available.
 
 ### Code Quality
 
-- [ ] A-020 Pattern consistency: New code follows the package's seams (stubbable runner vars, pure decision functions, named constants for report words and reasons).
-- [ ] A-021 No unnecessary duplication: One argv builder and one envelope parser serve every rk call; `removedStub` is reused.
-- [ ] A-022 No god functions: no new function over 50 lines without a clear reason.
-- [ ] A-023 No magic strings: rk report words, reasons, the probe token and the timeout are named constants.
-- [ ] A-024 CLI reference and tests updated with the command changes (`_cli-fab-pane.md`), per the constitution.
-- [ ] A-025 Deployed kit content cites no fab-kit-only path; the citation guard test passes.
-- [ ] A-026 Sibling sweep: the old phrases (`fab pane ready`, `fab pane deliver`, `fab pane capture`, `fab pane kill`, `fab pane process`, `raw-tmux`, `FAB-READY-PROBE`) are swept across `src/` and `docs/specs/`.
+- [x] A-020 Pattern consistency: New code follows the package's seams (stubbable runner vars, pure decision functions, named constants for report words and reasons).
+- [x] A-021 No unnecessary duplication: One argv builder and one envelope parser serve every rk call; `removedStub` is reused.
+- [x] A-022 No god functions: no new function over 50 lines without a clear reason.
+- [x] A-023 No magic strings: rk report words, reasons, the probe token and the timeout are named constants.
+- [x] A-024 CLI reference and tests updated with the command changes (`_cli-fab-pane.md`), per the constitution.
+- [x] A-025 Deployed kit content cites no fab-kit-only path; the citation guard test passes.
+- [x] A-026 Sibling sweep: the old phrases (`fab pane ready`, `fab pane deliver`, `fab pane capture`, `fab pane kill`, `fab pane process`, `raw-tmux`, `FAB-READY-PROBE`) are swept across `src/` and `docs/specs/`.
 
 ## Notes
 
@@ -220,6 +220,12 @@ The CLI reference `src/kit/skills/_cli-fab-pane.md` and the skills `_dispatch.md
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
 - Develop and test against stubs. A binary of the hexokit PR head is not required for `just test`; the installed `rk` (v3.28.1) reads as "too old" by design.
+
+## Deletion Candidates
+
+- `src/go/fab/internal/pane/pane.go:460` `ReadAgentStateOption` — its only production caller, `ResolvePaneContext`, was deleted with `fab pane capture`. Only `TestReadAgentStateOption_Integration` and `TestMapAgentState_Integration` still call it, because `pane map` reads the option through list-panes format fields.
+- `src/go/fab/internal/pane/pane.go:270` `ListPanePIDs` (with `panePIDsRunner`, `parsePanePIDLines`, `listPanePIDsTimeout`) — no production caller. Its doc comment, edited in this diff, still describes the removed operator tick.
+- `src/go/fab/cmd/fab/pane_map.go:84` `paneEntry.hasAgent` comment — "the tick walks the process tree" refers to process-tree code this change deleted. The field is copied between structs but never used in a decision.
 
 ## Assumptions
 

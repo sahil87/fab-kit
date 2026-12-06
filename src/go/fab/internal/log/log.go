@@ -215,7 +215,7 @@ func DispatchStart(changeDir string, run DispatchRun, publish func(string) error
 }
 
 // NewDispatchToken prepares the token saved before rk receives a pane prompt.
-// A successful receipt lets the caller append the matching start.
+// A send that may have submitted the prompt gets a matching start.
 func NewDispatchToken(changeDir string) (string, error) {
 	events, err := readDispatchHistory(changeDir)
 	if err != nil {
@@ -224,7 +224,7 @@ func NewDispatchToken(changeDir string) (string, error) {
 	return newDispatchToken(events), nil
 }
 
-// DispatchStartWithToken appends a verified pane start with a prepared token.
+// DispatchStartWithToken appends a pane start with a prepared token.
 func DispatchStartWithToken(changeDir string, run DispatchRun, token string) error {
 	if token == "" {
 		return fmt.Errorf("missing dispatch run token")

@@ -109,6 +109,33 @@ func TestPaneWorkerAlive(t *testing.T) {
 	}
 }
 
+func TestAutomaticPaneRK(t *testing.T) {
+	for _, tt := range []struct {
+		name, preference string
+		tmux             TmuxAvailability
+		hasStart         bool
+		want             pane.RKAvailability
+		wantCalls        int
+	}{
+		{"pane candidate", "pane", TmuxAvailable, true, pane.RKTooOld, 1},
+		{"native preference", "native", TmuxAvailable, true, pane.RKAvailable, 0},
+		{"no tmux", "pane", TmuxAbsent, true, pane.RKAvailable, 0},
+		{"unreachable tmux", "pane", TmuxUnreachable, true, pane.RKAvailable, 0},
+		{"no start command", "pane", TmuxAvailable, false, pane.RKAvailable, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			got := AutomaticPaneRK(tt.preference, tt.tmux, tt.hasStart, func() pane.RKAvailability {
+				calls++
+				return pane.RKTooOld
+			})
+			if got != tt.want || calls != tt.wantCalls {
+				t.Errorf("got %q with %d probes, want %q with %d probes", got, calls, tt.want, tt.wantCalls)
+			}
+		})
+	}
+}
+
 // TestSelectMode exhausts the configured descent ladder plus explicit precedence.
 func TestSelectMode(t *testing.T) {
 	tests := []struct {

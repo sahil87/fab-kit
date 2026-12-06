@@ -55,7 +55,7 @@ func dispatchResolutionFor(a gig.Answer, preference, tmuxEnv string) (*dispatchR
 	native := dispatch.NativeAvailabilityFor(a.Can.Native, agent.HasNativeModel(a.Model))
 	hasStart := len(a.Command.Start) > 0
 	mode, reason, err := dispatch.SelectMode(false, false, false, false, preference,
-		native, hasStart, a.Can.Run, tmux, automaticPaneRK(preference, tmux, hasStart))
+		native, hasStart, a.Can.Run, tmux, dispatch.AutomaticPaneRK(preference, tmux, hasStart, rkCapability))
 	if err != nil {
 		return nil, err
 	}
@@ -79,14 +79,6 @@ func dispatchResolutionFor(a gig.Answer, preference, tmuxEnv string) (*dispatchR
 }
 
 var rkCapability = pane.RKCapability
-
-// Probe rk only when automatic selection can reach the pane rung.
-func automaticPaneRK(preference string, tmux dispatch.TmuxAvailability, hasStart bool) pane.RKAvailability {
-	if preference == string(dispatch.ModePane) && tmux == dispatch.TmuxAvailable && hasStart {
-		return rkCapability()
-	}
-	return pane.RKAvailable
-}
 
 // noDispatchCapabilityError reports that no rung at or below the configured
 // dispatch.mode preference is reachable for this CLI. Selection descends
