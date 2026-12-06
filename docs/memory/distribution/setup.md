@@ -36,9 +36,15 @@ The fab-go binary ships a read-only environment doctor as the `fab setup check` 
 Probe set:
 
 - **CLI roster** — every CLI that one of gig's shipped roles (`session`, `worker`, `review`, `fast`) resolves to — presets, repo files and hooks included, since gig answers — with its capabilities taken from gig's answer (`start` present, `can.run`, `can.native`; presence grammar, "here is how", never "select this mode") and binary presence on PATH. The leading executable token is resolved through nested `sh -c '...'` wrappers, so agy/kimi resolve to `agy`/`kimi`, never `sh`. A resolved CLI whose executables are missing is **failure-severity** (dispatch would break mid-pipeline); a present one earns an OK finding. With gig missing the roster is the Claude Code fallback. A CLI no role resolves to is not probed — which CLIs exist is gig's to say (`gig clis`).
-- **Environment facts** — `$TMUX` presence (pane-rung viability, classified with `internal/dispatch`'s tmux signal) and PATH presence of `gh`/`yq` (warning when absent — pipeline tooling) and `rk` (informational — fail-silent optional tooling, never a problem).
+- **Environment facts.** The report shows `$TMUX` presence and the PATH status of `gh`, `yq`, and `rk`. Missing `gh` or `yq` warns. Missing rk is informational in this list. The dispatch viability check accounts for pane mode's rk requirement.
 - **Version triplet and skew** — the running binary's version, the kit cache's `VERSION`, and the project pin `fab/.fab-version`, with mismatches reported as warnings; (see [distribution.md](/distribution/distribution.md) § Version Skew Detection).
-- **Config sanity** — an unviable `dispatch.mode` is reported with the exact descent-reason strings `internal/dispatch.SelectMode` produces (`pane unavailable: no tmux`, `pane unavailable: no interactive_command`, `native unavailable`, `native unavailable: model has no native alias` — the probe resolves the `worker` role through gig — the built-in Claude fallback when gig is missing — and applies the native-alias rule to that answer's model; a worker CLI with `can.run: false` and no `start` argv has no reachable rung): a working descent is warning-severity, no reachable rung is failure-severity. An unreadable project config is failure-severity, with the remaining probes still running against the empty config. Outside a fab repo the doctor degrades to the system+env tiers instead of erroring.
+- **Config sanity.** The check resolves gig's `worker` and uses the same
+  selector and lazy rk capability probe as dispatch. It reports the exact
+  [descent reason](/runtime/dispatch.md#requirement-pane-capability-and-automatic-descent).
+  A viable descent warns and a ladder with no reachable rung fails. An
+  unreadable project config fails this check and the remaining probes use
+  the empty project layer. Outside a Fab repo, the doctor uses the system
+  and environment layers.
 
 Exit contract: **0** healthy or warnings-only, **1** when any failure-severity finding exists (returned as an operational error through the existing `run()` classification, with a stderr summary line), **2** usage errors via the binary-wide `markRunReached` seam. Informational findings never affect the exit code.
 

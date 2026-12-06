@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "Agent-state divestment: fab reads the `@rk_pane_agent_state` tmux pane option (`state:epoch_seconds[:pid]`; active/waiting/idle, absent = unknown; legacy `@rk_agent_state` read as a fallback during run-kit's deprecation window) via plain tmux — a data convention, NOT a run-kit software dependency; run-kit's `rk agent setup` is the writer. The former `.fab-runtime.yaml` `_agents` producer pipeline is deleted; fab is a pure consumer via the pure `parseAgentState` parser + `FormatIdleDuration`."
+description: "HexoKit agent-state ownership, the tmux pane option and legacy fallback, and how pane map resolves and displays activity."
 ---
 # Runtime Agents
 
@@ -8,9 +8,12 @@ description: "Agent-state divestment: fab reads the `@rk_pane_agent_state` tmux 
 
 ## Overview
 
-fab determines an agent's lifecycle state by **reading** a tmux pane user option, `@rk_pane_agent_state`, with plain tmux commands. It does **not** produce that state, and it does **not** depend on run-kit software being installed — the option is a data convention in tmux, read with `tmux show-options`/`list-panes`, so fab reads it whether or not run-kit is present. (When rk *is* installed, `fab pane map` prefers rk's already-reconciled state, arriving with its delegated `rk mux panes --json` enumeration — see [pane-commands.md](/runtime/pane-commands.md); the plain-tmux read remains `map`'s fail-open fallback and `capture`'s path.)
-
-This is a divestment (ioku): fab-kit **stopped producing** agent active/idle lifecycle state and became a **pure consumer** of a shared convention. Agent-state detection was never core fab — it is a tmux-context observation feature that got bolted onto fab because no owner existed. run-kit is that owner now: its `rk agent setup` global agent-harness hooks write `@rk_pane_agent_state` for Claude Code, Codex, Copilot, Gemini, and OpenCode. fab reads it in two places — `fab pane map` (Agent column) and `fab pane capture` (header). See [pane-commands.md](/runtime/pane-commands.md) for those readers and [hooks-may-enhance-never-own.md](/pipeline/hooks-may-enhance-never-own.md) for the principle this strengthens.
+HexoKit's `rk agent setup` hooks write agent activity to the tmux pane option
+`@rk_pane_agent_state`. Fab's `pane map` reads reconciled state from
+`rk mux panes --json` when available. Direct tmux enumeration reads the same
+option convention when rk enumeration is unavailable. See
+[Pane Commands](/runtime/pane-commands.md) for map and
+[Stage Dispatch](/runtime/dispatch.md) for the rk requirement on pane workers.
 
 ## Requirements
 
@@ -38,29 +41,35 @@ The option name follows run-kit's `@rk_<scope>_<name>` scheme — tmux format ex
 
 **Schema ownership is run-kit's.** The `"<state>:<epoch_seconds>[:<pid>]"` grammar and the option name are run-kit's contract (`docs/specs/agent-state.md` in run-kit; constitution Principle X "Hooks Carry Only the Underivable"). When run-kit changes the format or the name, adapting fab's reader is a fab-kit change (xdmh is one such adaptation) — the divergence risk is accepted.
 
-**No run-kit software dependency.** fab reads the option with `tmux show-options -pv -t <pane> @rk_pane_agent_state` — repeated for `@rk_agent_state` only when that is unset — (capture) and the `#{@rk_pane_agent_state}` + `#{@rk_agent_state}` fields in the `list-panes -F` format string, canonical field preferred (map's rk-absent fallback path — map's delegated path consumes rk's reconciled state from `rk mux panes --json` instead of reading the option). These are plain tmux commands against a pane option — a *data* convention, not a link against run-kit. fab works identically whether run-kit wrote the option or nobody did (nobody → unknown everywhere, the honest fallback). All commands behave identically **outside tmux** too: with no tmux server there is no pane to read, so there is simply no agent state — no runtime file is written or read anywhere.
+**Map reads** use the `#{@rk_pane_agent_state}` and `#{@rk_agent_state}`
+fields of `tmux list-panes -F` on the direct path. The canonical field wins
+when nonempty. The delegated path takes rk's reconciled state directly.
+For a standalone capture with state, use `rk mux capture --json`.
 
 #### Scenario: idle pane resolves to a duration
 
 - **GIVEN** a pane whose `@rk_pane_agent_state` is `idle:1751800000`
-- **WHEN** any reader (`map`/`capture`) resolves that pane's state
+- **WHEN** direct tmux enumeration in `fab pane map` resolves the pane
 - **THEN** the state is `idle` and the idle duration is `now - 1751800000`, formatted via `FormatIdleDuration`
 - **AND** a pane with no `@rk_pane_agent_state` option resolves to unknown (`—` / em-dash in displays)
 
 #### Scenario: legacy-only pane still resolves; canonical wins when both are set
 
 - **GIVEN** a pane written by a pre-rename hook generation carrying only `@rk_agent_state = active:1751800000`
-- **WHEN** `ReadAgentStateOption` or `parsePaneLines` resolves that pane
+- **WHEN** map parses the direct tmux enumeration
 - **THEN** the state is `active` (legacy fallback)
 - **AND** a pane carrying `@rk_pane_agent_state = waiting:1751790000:48213` beside a stale `@rk_agent_state = idle:1600000000` resolves to `waiting`
 
 ### The Parser (`parseAgentState`) and Display Helper
 
-The `"<state>:<epoch>[:<pid>]"` parse lives in a **single pure function** `parseAgentState(raw string) (state string, epoch int64, ok bool)` in `src/go/fab/internal/pane/pane.go`, reused by all three readers so there is one authority for the grammar and it is unit-testable without a tmux server. It accepts exactly two or three colon-separated segments; `ok` is false for an empty value, any other segment count, a non-integer epoch, a non-positive or non-integer pid, or a state token outside `{active, waiting, idle}`. State tokens and both option names are named constants (`AgentStateActive`/`AgentStateWaiting`/`AgentStateIdle`, `AgentStateOption = "@rk_pane_agent_state"`, `LegacyAgentStateOption = "@rk_agent_state"`) — no magic strings.
+The `"<state>:<epoch>[:<pid>]"` parse lives in a **single pure function** `parseAgentState(raw string) (state string, epoch int64, ok bool)` in `src/go/fab/internal/pane/pane.go`, used by the display helpers so the grammar is unit-testable without a tmux server. It accepts exactly two or three colon-separated segments; `ok` is false for an empty value, any other segment count, a non-integer epoch, a non-positive or non-integer pid, or a state token outside `{active, waiting, idle}`. State tokens and both option names are named constants (`AgentStateActive`/`AgentStateWaiting`/`AgentStateIdle`, `AgentStateOption = "@rk_pane_agent_state"`, `LegacyAgentStateOption = "@rk_agent_state"`) — no magic strings.
 
-`AgentDisplayFromOption(raw) (state, idleDuration string)` maps a raw option value to a display state plus an idle duration string (populated **only** for `idle`). `ResolvePaneContext` reads the raw option via `ReadAgentStateOption(paneID, server)` (a targeted `show-options -pv` for the canonical name, repeated for the legacy name only when the first read is unset/empty; guarded against an empty paneID) and sets `AgentState` (`active`/`waiting`/`idle`, nil when unknown) + `AgentIdleDuration` (only for idle). Agent state is resolved for **every** pane class — before the not-a-git-repo / no-fab-dir early returns — so `map`/`capture` agree on non-fab panes.
-
-**`FormatIdleDuration` survives** in `internal/pane/pane.go` — it formats the epoch-derived idle durations of the new readers (the one piece of the old code that carries forward, because idle duration is still meaningful).
+`AgentDisplayFromOption(raw)` maps a raw option value to a display state
+and, for idle panes, a duration rendered by `FormatIdleDuration`. Map
+resolves the pair for every pane class before applying worktree and change
+context. The retained `ReadAgentStateOption` helper reads one pane through
+two targeted `show-options -pv` calls as needed and is covered by integration
+tests. Map production enumeration uses the batched fields above.
 
 #### Scenario: only a well-formed value parses
 
@@ -85,14 +94,21 @@ The entire `.fab-runtime.yaml` `_agents` producer subsystem was **deleted wholes
 - **GIVEN** the `fab hook` command family was removed (no `stop`/`user-prompt`/`session-start`/`artifact-write`/`sync` subcommands)
 - **WHEN** an un-migrated `.claude/settings.local.json` still fires `fab hook <x>` (before the settings-cleanup migrations run)
 - **THEN** it errors with a cobra unknown-command message on stderr and a non-zero exit — no `.fab-runtime.yaml` is created (nothing writes it anymore); the `2.13.6-to-2.14.0` migration removes the entry in the checkout it runs in, and the `2.15.7-to-2.15.8` migration (weoh) re-sweeps it out of every worktree — including the main checkout, whose settings file every worktree session resolves through (see [distribution/migrations.md](/distribution/migrations.md) § `2.15.7-to-2.15.8`)
-- **AND** all three pane readers resolve agent state from `@rk_pane_agent_state`, so a codex/copilot/gemini pane (invisible to the old Claude-only pipeline) is covered once its option is set
+- **AND** `fab pane map` displays agent state for any instrumented pane
 
 ## Design Decisions
 
-### Consumer-not-producer: read a shared convention, own nothing
-**Decision**: fab-kit stops producing agent active/idle lifecycle state and becomes a pure **consumer** of the `@rk_pane_agent_state` tmux pane-option convention. run-kit's `rk agent setup` is the sole writer; fab reads with plain tmux commands and depends on no run-kit software.
-**Why**: **Independence** — fab-kit must function fully wherever it runs, with or without tmux, with or without run-kit. Agent-state detection was never core fab; it is a tmux-context observation feature bolted on because no owner existed. run-kit is that owner now. Reading a shared convention (a) drops a whole producer subsystem (hooks, GC, PID walker, flock, runtime file) that was **dead weight outside tmux** — hooks fired and wrote `_agents` entries nothing ever read (no `tmux_pane` to match) — and (b) fixes **Claude-only blindness for free**: the old pipeline tracked only Claude Code's hooks, so the CLI-side send gate was blind to codex/copilot/gemini agents; run-kit's harness hooks cover them all. It also adds a **richer `waiting` state** (blocked on a human) that the Stop-only pipeline could not observe (a mid-turn permission prompt fires no Stop). The read is a *data* convention in tmux, not a software link — so the independence principle holds: no run-kit binary need exist for fab to read (or degrade to unknown).
-**Rejected**: Keeping the producer subsystem (two writers' worth of drift risk, a per-hook-event latency tax, and permanent Claude-only blindness). Making run-kit a hard dependency (violates independence — fab must work with run-kit absent). Waiting for the writer before landing the reader (accepted: fab reads a not-yet-written option and degrades to unknown, the honest fallback).
+### HexoKit writes the shared agent state
+
+**Decision**: Read agent activity from the HexoKit pane-option convention.
+Map accepts rk's reconciled enumeration or reads the option through tmux.
+
+**Why**: One writer covers the supported harnesses. Map can still show
+available data through direct tmux enumeration, and absent instrumentation
+maps to unknown.
+
+**Rejected**: Independent Fab hooks or a Fab-owned runtime state file.
+
 *Introduced by*: 260705-ioku-divest-agent-state-production
 
 ### Epoch suffix mandatory; unknown is a first-class outcome
@@ -101,10 +117,17 @@ The entire `.fab-runtime.yaml` `_agents` producer subsystem was **deleted wholes
 **Rejected**: Optional epoch (loses duration and the staleness signal). Distinct outcomes for absent-vs-malformed (no reader acts on the distinction; one "unknown" is enough). A v1 staleness heuristic (simplest correct reader wins; `--force` already covers the stuck-active case).
 *Introduced by*: 260705-ioku-divest-agent-state-production
 
-### Single pure `parseAgentState`, reused by both readers
-**Decision**: The `"<state>:<epoch>"` parse is one pure function in `internal/pane/pane.go`, consumed by `map`/`capture`; `map`'s fallback path reads via the `list-panes -F` format string (its delegated path takes rk's reconciled state, no option read), `capture` via a targeted `show-options -pv`.
-**Why**: A single grammar authority is tmux-free unit-testable and eliminates the per-reader drifting-copies anti-pattern. `map` already runs `list-panes -F`, so adding `#{@rk_pane_agent_state}` is zero extra subprocesses (and the tmux-server disambiguation problem evaporates — a pane option lives on exactly one server's pane); `capture` operates on a single pane it already probes, so a targeted `show-options -pv` is the minimal read.
-**Rejected**: Parsing inline at each reader (drifting copies). A `show-options` per pane in `map` (extra subprocess per pane — explicitly forbidden).
+### One parser for pane option values
+
+**Decision**: `parseAgentState` validates the option grammar in one pure
+function. The direct map path resolves the display pair during enumeration.
+
+**Why**: Batched tmux format fields keep per-pane reads out of the map
+path, and the display grammar can be tested independently of tmux.
+
+**Rejected**: Re-parsing the displayed value or invoking `show-options` for
+every pane in map.
+
 *Introduced by*: 260705-ioku-divest-agent-state-production
 
 ### Dual-read via two targeted `show-options -pv` calls, not one format read
@@ -115,6 +138,6 @@ The entire `.fab-runtime.yaml` `_agents` producer subsystem was **deleted wholes
 
 ### Tolerate, don't consume, the pid segment
 **Decision**: `parseAgentState` accepts two or three segments, validates a present pid as a positive integer, and discards it.
-**Why**: Current run-kit hooks write `state:epoch:pid` for rk's PID-liveness reconciler; a last-colon split would read `waiting:1751790000` as the state token and resolve every current value to unknown. Validating rather than ignoring the segment honours run-kit's "malformed ⇒ wholly unknown" contract, and fab has no consumer for the pid itself. The discard has one load-bearing consequence: nothing rewrites the option when the agent process exits, so the value is **stale after exit** — the reason exit detection keys on `pane_current_command` (the foreground process) instead of agent state or a pid-liveness heuristic.
+**Why**: Current run-kit hooks write `state:epoch:pid` for rk's PID-liveness reconciler; a last-colon split would read `waiting:1751790000` as the state token and resolve every current value to unknown. Validating rather than ignoring the segment honours run-kit's "malformed ⇒ wholly unknown" contract, and fab has no consumer for the pid itself. The discard has one load-bearing consequence: nothing rewrites the option when the agent process exits, so the value is **stale after exit** — dispatch reads `pane_current_command` for takeover and checks pane identity and liveness separately from the state option.
 **Rejected**: Splitting on the first colon and ignoring the tail (accepts garbage the writer contract calls malformed). Surfacing the pid in `fab pane` output (no consumer; rk owns liveness). Reading the pid segment for fab-side liveness checks (would still leave the stale-state problem — the option is not rewritten on exit — and duplicates rk's reconciler).
 *Introduced by*: 260828-xdmh-rk-pane-agent-state-option; *Updated by*: 260829-1xqx-agent-exit-shell-fallback (the stale-after-exit consequence named, as the `agent_exited` predicate's motivation)

@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "How fab picks agents — gig answers which CLI, model and effort play a role (session/worker/review/fast); the fixed stage→role map, `fab dispatch resolve` (selector grammar, YAML document, rung ladder fed by gig capabilities), Claude fallback when gig is absent, the removed `fab agent`/`fab resolve-agent` stubs, and the ignored retired-key notice."
+description: "How fab picks agents — gig answers which CLI, model and effort play a role (session/worker/review/fast); the fixed stage→role map, `fab dispatch resolve` (selector grammar, YAML document, rung selection using gig, tmux, and rk capabilities), Claude fallback when gig is absent, the removed `fab agent`/`fab resolve-agent` stubs, and the ignored retired-key notice."
 ---
 # Agent Resolution (gig)
 
@@ -92,11 +92,11 @@ The stage→role map is Go policy (`internal/agent/gigroles.go`), not user-overr
 
 `dispatch.mode` (`pane`, `native`, `headless`; default `native`; scope `both`) is a **ceiling**: selection starts at that rung and moves only downward pane → native → headless. `dispatch.SelectMode` receives gig-derived inputs from one answer for `role(stage)` with cwd = repo root:
 
-- **pane-capable** = `len(command.start) > 0` (and tmux reachable);
+- **pane-capable** = a gig `command.start`, tmux availability, and a capable rk.
 - **headless-capable** = `can.run`;
 - **native** = `dispatch.NativeAvailabilityFor(can.native, agent.HasNativeModel(model))` — available when the CLI declares native **and** the model is empty or has a native Agent-tool alias; otherwise "no native capability" or "model has no native alias".
 
-The first possible rung wins; selection fails only when no rung at or below the preference is possible. Descent causes are strings: `pane unavailable: no tmux`, `pane unavailable: tmux unreachable`, `pane unavailable: no interactive_command` (the text kept for "no start command"), `native unavailable`, `native unavailable: model has no native alias`. `fab dispatch resolve`, `fab dispatch start|restart|open` and the `fab doctor` dispatch probe (`setupcheck.ProbeDispatchMode`, resolving `worker`) use the same predicate and selector. `fab dispatch start` still refuses the native rung.
+The first possible rung wins. Selection fails when no rung at or below the preference is possible. Descent causes are strings: `pane unavailable: no tmux`, `pane unavailable: tmux unreachable`, `pane unavailable: no interactive_command` (missing gig `start`), `pane unavailable: rk not found`, `pane unavailable: rk too old (rk mux send lacks draft_present)`, `native unavailable`, `native unavailable: model has no native alias`. `fab dispatch resolve`, launch selection, and `fab setup check` share the automatic pane predicate and selector. An explicit `open` validates pane prerequisites directly. `fab dispatch start` points to native dispatch when that rung wins.
 
 #### Scenario: a non-native CLI descends
 

@@ -17,7 +17,7 @@ The operator — the long-lived coordination session that tracks agents across t
 | Surface | What the operator uses it for |
 |---------|-------------------------------|
 | `gig who session` / `gig start session` | Not a fab surface: gig resolves and starts the `session` role, which is what `rk operator` launches. fab keeps no operator selector, alias or launcher; the roles fab itself resolves are in [clis-and-profiles.md](/runtime/clis-and-profiles.md) |
-| `fab pane map`, `fab pane capture`, `fab pane open/ready/deliver` | Pane observation and CLI-generic spawn/deliver primitives; see [pane-commands.md](/runtime/pane-commands.md) and [agent-primitives.md](/runtime/agent-primitives.md) |
+| `fab pane map`, `fab pane open` | Pane listing and record-free agent spawn. Pane interaction uses `rk mux`. See [pane-commands.md](/runtime/pane-commands.md) and [agent-primitives.md](/runtime/agent-primitives.md) |
 | `fab dispatch *` | The stage-dispatch machinery the operator's spawned agents run on; see [dispatch.md](/runtime/dispatch.md) |
 | `fab status set-base-branch <change> <branch>` | Records a change's dependency branch (stacked-PR topology) in `.status.yaml`; see [pipeline/schemas.md](/pipeline/schemas.md) |
 | `.status.yaml` reads, `/fab-new` and `/fab-proceed` spawn prompts | The per-change state and the prompts the operator hands the agents it spawns |
