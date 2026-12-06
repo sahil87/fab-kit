@@ -200,6 +200,7 @@ func versionGuard(fabVersion, systemVersion string) error {
 	if verErr == nil && compareSemver(fabVersion, installed) <= 0 {
 		if os.Getenv(reexecEnvVar) == "" {
 			fmt.Printf("Re-running with fab-kit v%s...\n", installed)
+			BeforeExit()
 			// Success replaces this process; reaching the next line means it failed.
 			if err := reexecFabKit(installed); err != nil {
 				fmt.Fprintf(os.Stderr, "WARN: cannot re-exec upgraded fab-kit: %v\n", err)

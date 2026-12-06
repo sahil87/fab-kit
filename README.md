@@ -671,6 +671,14 @@ See [companions.md](https://github.com/sahil87/fab-kit/blob/main/docs/specs/comp
 - **[Glossary](https://github.com/sahil87/fab-kit/blob/main/docs/specs/glossary.md)** - all Fab terminology defined
 - **[Contributing](https://github.com/sahil87/fab-kit/blob/main/CONTRIBUTING.md)** - developing, extending, and releasing Fab Kit
 
+## Telemetry
+
+On each UTC day you use it, fab-kit reports once that it ran: its name and version, the machine's OS and CPU type, how it was installed, and a random ID shared by the HexoKit tools on that machine. It sends no names, paths, commands, or content, and nothing at all from CI. A one-time notice is printed before the first report, and nothing is sent for 24 hours after it.
+
+Turn it off with `shll telemetry disable`, or set `DO_NOT_TRACK=1`.
+
+The public numbers are at [telemetry.hexokit.com](https://telemetry.hexokit.com). The exact payload is in the [telemetry contract](https://github.com/sahil87/shll/blob/main/src/telemetry/contract-v1.md).
+
 ## Development
 
 Building Fab Kit from source requires Go and `just` (see [Developing Fab Kit](#developing-fab-kit) above).

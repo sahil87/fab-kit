@@ -21,7 +21,7 @@ func doctorCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			failures := runDoctorChecks(cmd, porcelain)
-			os.Exit(failures)
+			exit(failures)
 			return nil
 		},
 	}

@@ -101,7 +101,7 @@ func runPaneOpen(cmd *cobra.Command, cli, role, dir string, jsonFlag bool) error
 	// Reachability before spawn: a dead socket must never half-launch.
 	if err := pane.ServerReachable(server); err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "Error: %s\n", err)
-		os.Exit(3)
+		exit(3)
 	}
 
 	// A pane ID belongs to its own server. With --server, open a new window.
@@ -112,7 +112,7 @@ func runPaneOpen(cmd *cobra.Command, cli, role, dir string, jsonFlag bool) error
 	paneID, err := pane.OpenPlainPane(server, target, absDir, spawn.WithInteractiveShell(resolvedCmd))
 	if err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "Error: %s\n", err)
-		os.Exit(3)
+		exit(3)
 	}
 
 	out := cmd.OutOrStdout()

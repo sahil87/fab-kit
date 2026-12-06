@@ -98,6 +98,25 @@ func TestVersionGuard_PostStateUpdatedReexecs(t *testing.T) {
 	}
 }
 
+func TestVersionGuard_ReexecRunsBeforeExitFirst(t *testing.T) {
+	// A successful re-exec replaces the process, so nothing after it runs:
+	// BeforeExit has to come first.
+	overrideGuardSeams(t, false, "1.0.0", nil)
+	var order []string
+	orig := BeforeExit
+	BeforeExit = func() { order = append(order, "before-exit") }
+	t.Cleanup(func() { BeforeExit = orig })
+	stubReexec(t, func(string) error {
+		order = append(order, "re-exec")
+		return fmt.Errorf("stub: exec returned")
+	})
+
+	_ = versionGuard("1.0.0", "0.9.0")
+	if len(order) != 2 || order[0] != "before-exit" || order[1] != "re-exec" {
+		t.Errorf("guard ran %v, want [before-exit re-exec]", order)
+	}
+}
+
 func TestVersionGuard_ReexecLoopGuard(t *testing.T) {
 	// A process started by a previous re-exec must never re-exec again — it
 	// fails with the re-run error instead of looping.

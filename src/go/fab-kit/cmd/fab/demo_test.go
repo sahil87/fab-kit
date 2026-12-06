@@ -467,6 +467,8 @@ func checkDemoEnvironment(t *testing.T, report, tmp string) {
 	want := map[string]string{
 		"HOME": home, "PATH": filepath.Join(rig, "bin") + ":/usr/bin:/bin",
 		"TERM": "xterm-256color", "LANG": "C.UTF-8", "NO_COLOR": "1",
+		// The rig's builds carry a release stamp; they never report usage.
+		"DO_NOT_TRACK": "1",
 	}
 	if !maps.Equal(env, want) {
 		t.Errorf("demo environment = %q, want %q", env, want)

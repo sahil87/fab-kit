@@ -163,7 +163,7 @@ prepare_fixture() (
   local rig="$1" version="$2"
   cd "$rig/work" || return 1
   env -i HOME="$rig/home" PATH="$rig/bin:$SYSTEM_PATH" TERM="$DEMO_TERM" LANG="$DEMO_LANG" NO_COLOR=1 \
-    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    DO_NOT_TRACK=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
     GIT_AUTHOR_NAME='Fab Demo' GIT_AUTHOR_EMAIL=demo@example.com GIT_AUTHOR_DATE="$DEMO_DATE" \
     GIT_COMMITTER_NAME='Fab Demo' GIT_COMMITTER_EMAIL=demo@example.com GIT_COMMITTER_DATE="$DEMO_DATE" \
     bash -euc '
@@ -195,7 +195,7 @@ run_command() (
   fi
   cd "$rig/work" || return 1
   "${runner[@]}" -i HOME="$rig/home" PATH="$rig/bin:$SYSTEM_PATH" \
-    TERM="$DEMO_TERM" LANG="$DEMO_LANG" NO_COLOR=1 bash -c "$command" </dev/null
+    TERM="$DEMO_TERM" LANG="$DEMO_LANG" NO_COLOR=1 DO_NOT_TRACK=1 bash -c "$command" </dev/null
 )
 
 print_stream() {

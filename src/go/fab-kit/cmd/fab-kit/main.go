@@ -53,10 +53,17 @@ func rootCmd() *cobra.Command {
 }
 
 func main() {
+	os.Exit(runCounted(os.Args[1:], execute))
+}
+
+// execute runs the fab-kit command line and returns the process exit code:
+// 0, or 1 after printing the error a command returned.
+func execute() int {
 	if err := rootCmd().Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "ERROR: %s\n", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 func initCmd() *cobra.Command {
@@ -90,7 +97,7 @@ func upgradeCmd() *cobra.Command {
 func syncCmd() *cobra.Command {
 	var shimOnly, projectOnly bool
 	cmd := &cobra.Command{
-		Use:   "sync",
+		Use:   syncCommand,
 		Short: "Sync workspace (skills, directories, scaffold)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if shimOnly && projectOnly {

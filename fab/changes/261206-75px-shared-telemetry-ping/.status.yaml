@@ -1,0 +1,58 @@
+id: 75px
+name: 261206-75px-shared-telemetry-ping
+created: 2026-12-06T15:32:21Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: skipped
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 1
+    acceptance_count: 1
+    acceptance_completed: 1
+confidence:
+    certain: 1
+    confident: 6
+    tentative: 1
+    unresolved: 0
+    score: 3.8
+    fuzzy: true
+    dimensions:
+        signal: 70.6
+        reversibility: 78.1
+        competence: 73.8
+        disambiguation: 67.5
+stage_metrics:
+    intake: {started_at: "2026-12-06T15:32:21Z", driver: fab-adopt, iterations: 1, completed_at: "2026-12-06T15:34:06Z", first_started_at: "2026-12-06T15:32:21Z", active_s: 105}
+    apply: {iterations: 1, first_started_at: "2026-12-06T15:34:06Z", active_s: 22}
+    review: {started_at: "2026-12-06T15:34:28Z", driver: fab-adopt, iterations: 1, completed_at: "2026-12-06T15:41:08Z", first_started_at: "2026-12-06T15:34:28Z", active_s: 400}
+    hydrate: {started_at: "2026-12-06T15:41:08Z", driver: fab-adopt, iterations: 1, completed_at: "2026-12-06T15:43:18Z", first_started_at: "2026-12-06T15:41:08Z", active_s: 130}
+    ship: {started_at: "2026-12-06T15:43:18Z", driver: fab-adopt, iterations: 1, completed_at: "2026-12-06T15:46:25Z", first_started_at: "2026-12-06T15:43:18Z", active_s: 187}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/763
+base_branch: main
+change_type_source: explicit
+summary: 'Document usage telemetry: the fab-go runtime and fab-kit manager report as tool fab-kit and the router never does, runCounted/exit/internal.BeforeExit wait for the ping, fab sync outside a managed repo is not counted, the demo rig sets DO_NOT_TRACK=1'
+true_impact:
+    added: 1243
+    deleted: 26
+    net: 1217
+    excluding:
+        added: 922
+        deleted: 17
+        net: 905
+    tests:
+        added: 745
+        deleted: 2
+        net: 743
+    computed_at: "2026-12-06T15:46:25Z"
+    computed_at_stage: ship
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-06T15:46:25Z
