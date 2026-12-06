@@ -549,7 +549,7 @@ type paneFallback struct {
 // and the matching paneFallback when it cannot. It performs no state writes and
 // composes no command, so both outcomes are safe before anything is persisted.
 //
-// Pane mode requires a capable rk. With that prerequisite met, there are two
+// Pane mode requires a capable hexokit. With that prerequisite met, there are two
 // launch failures, in probe order:
 //
 //	(a) the tmux server does not answer — a stale $TMUX inherited from a killed

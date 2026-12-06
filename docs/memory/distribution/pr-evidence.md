@@ -30,7 +30,7 @@ Each pass builds `fab`, `fab-kit`, and `fab-go` with `CGO_ENABLED=0` and the sou
 
 The script generates a fixture Git project on `main` with a fixed commit identity and date, minimal Fab configuration and constitution, and a `fab/.fab-version` pinned to the pass's build. That build creates and activates change `dm01`. Fixture setup uses the rig's environment and isolated Git configuration.
 
-The rig's fake `gig` answers `gig who <role> … --json` with a schema-1 envelope naming the requested role. Other calls print `fake gig: <args>`. The rig shadows `claude`, `codex`, `rk`, `wt`, `gh`, and `tmux` with stubs that report unavailability on stderr and exit 127.
+The rig's fake `gig` answers `gig who <role> … --json` with a schema-1 envelope naming the requested role. Other calls print `fake gig: <args>`. The rig shadows `claude`, `codex`, `hexokit`, `wt`, `gh`, and `tmux` with stubs that report unavailability on stderr and exit 127.
 
 Each command runs via `bash -c` in the fixture, with stdin from `/dev/null`. `env -i` supplies the rig's `HOME` and `PATH`, `TERM=xterm-256color`, `LANG=C.UTF-8`, and `NO_COLOR=1`. The PATH searches the rig's `bin/` before `/usr/bin:/bin`. The script applies `timeout -k 1s 10s` or `gtimeout -k 1s 10s` when available, and runs directly when both timers are absent. It captures stdout, stderr, and the exit code separately. A command's nonzero exit goes into the transcript and later commands still run.
 

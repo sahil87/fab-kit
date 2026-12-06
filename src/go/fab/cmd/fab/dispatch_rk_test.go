@@ -26,7 +26,7 @@ case "$1 $2" in
     printf '{"ok":true,"result":{"report":"%s"}}\n' "${FAB_TEST_RK_READY_REPORT:-ready}" ;;
   'mux send')
     if [ -n "${FAB_TEST_RK_SEND_FAILURE:-}" ]; then
-      printf '{"ok":false,"error":{"code":"operational","message":"rk refused the send","reason":"%s"}}\n' "$FAB_TEST_RK_SEND_FAILURE"
+      printf '{"ok":false,"error":{"code":"operational","message":"hexokit refused the send","reason":"%s"}}\n' "$FAB_TEST_RK_SEND_FAILURE"
       exit 1
     fi
     if [ -n "${FAB_TEST_RK_SEND_ERROR:-}" ]; then
@@ -59,6 +59,6 @@ case "$1 $2" in
     if [ "$verb" = kill ]; then
       printf '{"ok":true,"result":{"report":"killed","target":"%s"}}\n' "$target"
     fi ;;
-  *) printf 'unexpected rk arguments: %s\n' "$*" >&2; exit 1 ;;
+  *) printf 'unexpected hexokit arguments: %s\n' "$*" >&2; exit 1 ;;
 esac
 `

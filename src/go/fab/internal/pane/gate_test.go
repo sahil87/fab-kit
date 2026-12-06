@@ -74,7 +74,7 @@ func TestProbe(t *testing.T) {
 		{name: "running", stdout: `{"ok":true,"result":{"report":"running"}}`, want: ReadyBooting, captures: true},
 		{name: "draft", stdout: `{"ok":false,"error":{"message":"input holds a draft","reason":"draft_present"}}`, runErr: exit, want: ReadyParked, captures: true},
 		{name: "gone", stdout: `{"ok":false,"error":{"message":"pane gone: %17","reason":"gone"}}`, runErr: exit, wantError: "pane %17"},
-		{name: "narrow", stdout: `{"ok":true,"result":{"report":"narrow","target":"%17","detail":"62x40"}}`, wantError: "62x40, below rk's 80x20 readiness floor", captures: true},
+		{name: "narrow", stdout: `{"ok":true,"result":{"report":"narrow","target":"%17","detail":"62x40"}}`, wantError: "62x40, below hexokit's 80x20 readiness floor", captures: true},
 		{name: "other failure", stdout: `{"ok":false,"error":{"message":"uncertain probe"}}`, runErr: exit, wantError: "uncertain probe", captures: true},
 		{name: "await deadline", runErr: context.DeadlineExceeded, wantError: "context deadline exceeded", captures: true},
 		{name: "unparsable", stdout: "unexpected response", wantError: "unexpected response", captures: true},
@@ -100,7 +100,7 @@ func TestProbe(t *testing.T) {
 					}
 					return "Trust this folder?\n\n", nil, nil
 				default:
-					t.Fatalf("unexpected rk command: %v", args)
+					t.Fatalf("unexpected hexokit command: %v", args)
 					return "", nil, nil
 				}
 			})
@@ -132,7 +132,7 @@ func TestProbe(t *testing.T) {
 				wantCalls = append(wantCalls, "capture")
 			}
 			if !slices.Equal(calls, wantCalls) {
-				t.Errorf("rk calls = %v, want %v", calls, wantCalls)
+				t.Errorf("hexokit calls = %v, want %v", calls, wantCalls)
 			}
 		})
 	}
@@ -142,7 +142,7 @@ func TestProbePropagatesCommandReadFailure(t *testing.T) {
 	errRead := errors.New("command read failed")
 	stubGateCommand(t, "", errRead)
 	stubRK(t, func(...string) (string, []byte, error) {
-		t.Fatal("rk called after command read failed")
+		t.Fatal("hexokit called after command read failed")
 		return "", nil, nil
 	})
 	_, _, err := NewGate("work").Probe("%17")
@@ -180,10 +180,10 @@ func TestDeliver(t *testing.T) {
 					return "pane screen\n\n", nil, nil
 				}
 				if !slices.Equal(args, []string{"mux", "send", "%17", "-L", "work", "--force", "--json", "Read prompt.md and execute it."}) {
-					t.Errorf("rk argv = %v", args)
+					t.Errorf("hexokit argv = %v", args)
 				}
 				if tt.reason != "" {
-					return fmt.Sprintf(`{"ok":false,"error":{"message":"rk refused","reason":%q}}`, tt.reason), nil, exit
+					return fmt.Sprintf(`{"ok":false,"error":{"message":"hexokit refused","reason":%q}}`, tt.reason), nil, exit
 				}
 				return tt.stdout, []byte(tt.stderr), tt.runErr
 			})
@@ -205,8 +205,8 @@ func TestDeliver(t *testing.T) {
 			if snippet != "pane screen\n" || err == nil {
 				t.Fatalf("failed delivery gave snippet %q and error %v", snippet, err)
 			}
-			if tt.reason != "" && (!strings.Contains(err.Error(), tt.reason) || !strings.Contains(err.Error(), "rk refused")) {
-				t.Errorf("error = %v, want rk message and %q", err, tt.reason)
+			if tt.reason != "" && (!strings.Contains(err.Error(), tt.reason) || !strings.Contains(err.Error(), "hexokit refused")) {
+				t.Errorf("error = %v, want hexokit message and %q", err, tt.reason)
 			}
 			if !strings.Contains(err.Error(), tt.wantError) {
 				t.Errorf("error = %v, want %q", err, tt.wantError)

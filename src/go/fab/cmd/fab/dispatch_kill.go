@@ -15,7 +15,7 @@ func dispatchKillCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "kill <change> <stage>",
 		Short: "Kill the dispatch — the process group (headless) or the tmux pane (pane dispatch); idempotent",
-		Long:  "Terminate a headless process group or close a tmux pane through rk mux kill. Record the run's end in .history.jsonl before terminating a running worker.",
+		Long:  "Terminate a headless process group or close a tmux pane through hexokit mux kill. Record the run's end in .history.jsonl before terminating a running worker.",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runDispatchKill(cmd, args[0], args[1])

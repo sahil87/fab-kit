@@ -26,11 +26,11 @@ func paneMapCmd() *cobra.Command {
 			"`server` socket context) and `window_id`. The `session` and `window_index`\n" +
 			"columns are DISPLAY-ONLY: they are positional and are reassigned by\n" +
 			"`swap-window`, `move-window`, and session renames, so they MUST NOT be used\n" +
-			"as join keys. The motivating bug: run-kit once joined pane state by\n" +
+			"as join keys. The motivating bug: HexoKit once joined pane state by\n" +
 			"session:window_index and misattributed one window's fab state to whichever\n" +
 			"window slid into the old position after a swap (the StatusDot swap-lag).\n\n" +
-			"The row schema inherits run-kit's contract — `rk mux panes --json` is the\n" +
-			"primary declaration (a run-kit companion item); this command consumes and\n" +
+			"The row schema inherits HexoKit's contract — `hexokit mux panes --json` is the\n" +
+			"primary declaration (a HexoKit companion item); this command consumes and\n" +
 			"re-emits it. Consumers MUST tolerate `window_id: \"\"` — a legacy enumeration\n" +
 			"line carries none.",
 		Args: cobra.NoArgs,
@@ -46,8 +46,8 @@ func paneMapCmd() *cobra.Command {
 // paneEntry holds a single tmux pane's ID, tab (window) name, current working directory,
 // session name, window index, the pane's resolved agent state, and the tmux window ID.
 // Agent state is RESOLVED at discovery time — the internal path parses the raw
-// agent-state option via pane.AgentDisplayFromOption; the delegated rk path
-// takes rk's reconciled agent_state/agent_state_duration verbatim (rk rows carry
+// agent-state option via pane.AgentDisplayFromOption; the delegated hexokit path
+// takes hexokit's reconciled agent_state/agent_state_duration verbatim (hexokit rows carry
 // no raw option, so the resolved pair is the shared representation).
 type paneEntry struct {
 	id            string
@@ -60,7 +60,7 @@ type paneEntry struct {
 	agentStateDur string // formatted state duration (waiting AND idle); snapshot-internal, never rendered
 	windowID      string // raw tmux #{window_id} (e.g. "@5"); "" when absent (legacy line)
 	command       string // pane's current foreground command; "" when absent (legacy line); snapshot-internal
-	hasAgent      *bool  // rk's has_agent tri-state (nil = unknown/uninstrumented); snapshot-internal
+	hasAgent      *bool  // hexokit's has_agent tri-state (nil = unknown/uninstrumented); snapshot-internal
 }
 
 // paneRow holds the resolved data for a single output row.
@@ -81,9 +81,9 @@ type paneRow struct {
 	agentIdleDur string // formatted idle duration, "" unless agentState is idle
 	prURL        string // last entry in .status.yaml prs:, "" when absent/empty/unresolved
 	command      string // pane's current foreground command; snapshot-internal (tick diff), never rendered
-	hasAgent     *bool  // rk's has_agent tri-state (nil = unknown → the tick walks the process tree); snapshot-internal
+	hasAgent     *bool  // hexokit's has_agent tri-state (nil = unknown → the tick walks the process tree); snapshot-internal
 	cwd          string // the enumeration's raw pane cwd; snapshot-internal (the tick's first-observation branch resolution), never rendered
-	stateDur     string // the state's formatted duration (waiting AND idle; rk's agent_state_duration verbatim / option-derived); snapshot-internal (tick candidates), never rendered
+	stateDur     string // the state's formatted duration (waiting AND idle; hexokit's agent_state_duration verbatim / option-derived); snapshot-internal (tick candidates), never rendered
 }
 
 func runPaneMap(cmd *cobra.Command, args []string) error {
@@ -125,14 +125,14 @@ func runPaneMap(cmd *cobra.Command, args []string) error {
 }
 
 // collectPaneRows runs the discovery+resolve pipeline: pane enumeration
-// (delegated rk path with silent internal fallback) followed by the per-pane
+// (delegated hexokit path with silent internal fallback) followed by the per-pane
 // cache/resolve loop. Extracted from runPaneMap so callers reuse one
 // enumeration path with no duplicate snapshot logic.
 func collectPaneRows(mode sessionMode, sessionName, server string) ([]paneRow, error) {
-	// Discover tmux panes. Enumeration prefers run-kit's native substrate view
-	// (`rk mux panes --json` — reconciled agent state, internal sessions
+	// Discover tmux panes. Enumeration prefers HexoKit's native substrate view
+	// (`hexokit mux panes --json` — reconciled agent state, internal sessions
 	// excluded, pinned windows listed once; cli-layering Part 8); ANY failure
-	// of that path — rk absent, a pre-`mux panes` rk, non-zero exit, bad JSON —
+	// of that path — hexokit absent, a pre-`mux panes` hexokit, non-zero exit, bad JSON —
 	// falls back SILENTLY to fab's own tmux enumeration. The attempt is the
 	// capability probe; there is no version check and never an error.
 	panes, ok := discoverPanesViaRK(mode, sessionName, server)
@@ -203,8 +203,8 @@ func mainRootForPane(cwd, wtRoot string, cache map[string]string) string {
 	return mr
 }
 
-// rkPaneRow is the subset of an `rk mux panes --json` row that pane map
-// consumes (run-kit ≥ 3.17.18). rk-only fields (session_id, window_active,
+// rkPaneRow is the subset of a `hexokit mux panes --json` row that pane map
+// consumes (HexoKit ≥ 3.17.18). hexokit-only fields (session_id, window_active,
 // pane_index, pane_active) are deliberately ignored; `command` is consumed
 // but stays snapshot-internal — fab adds no new OUTPUT fields from the
 // delegation.
@@ -221,8 +221,8 @@ type rkPaneRow struct {
 	HasAgent           *bool   `json:"has_agent"` // tri-state: true/false/unknown(null or absent)
 }
 
-// rkPanesArgs builds the rk argv for the delegated enumeration. When server is
-// non-empty it appends rk's own `-L <server>` (the mux family takes the same
+// rkPanesArgs builds the hexokit argv for the delegated enumeration. When server is
+// non-empty it appends hexokit's own `-L <server>` (the mux family takes the same
 // socket flag as fab pane). Extracted for unit-testability of argv construction.
 func rkPanesArgs(server string) []string {
 	args := []string{"mux", "panes", "--json"}
@@ -232,23 +232,23 @@ func rkPanesArgs(server string) []string {
 	return args
 }
 
-// rkPanesRunner locates rk on PATH and runs `rk mux panes --json`, returning
+// rkPanesRunner locates hexokit on PATH and runs `hexokit mux panes --json`, returning
 // its stdout. Package-level var so fallback-trigger tests can stub the seam
-// without a live rk or tmux (the setupcheck LookPathFunc precedent).
+// without a live hexokit or tmux (the setupcheck LookPathFunc precedent).
 var rkPanesRunner = func(server string) ([]byte, error) {
-	if _, err := exec.LookPath("rk"); err != nil {
+	if _, err := exec.LookPath("hexokit"); err != nil {
 		return nil, err
 	}
-	return exec.Command("rk", rkPanesArgs(server)...).Output()
+	return exec.Command("hexokit", rkPanesArgs(server)...).Output()
 }
 
-// parseRKPanes maps `rk mux panes --json` output — the bare array or the
+// parseRKPanes maps `hexokit mux panes --json` output — the bare array or the
 // {ok,result} envelope, normalized by unwrapRkJSON — to pane entries: pane←pane,
 // tab←window_name, cwd←cwd, session←session, index←window_index,
-// windowID←window_id. Agent state is rk's RECONCILED value taken structurally —
+// windowID←window_id. Agent state is hexokit's RECONCILED value taken structurally —
 // never re-read from the agent-state option. Two contract adaptations:
 // a state outside {active, waiting, idle} maps to unknown (""), and a duration
-// on a non-idle row is DROPPED from agent_idle_duration — rk reports
+// on a non-idle row is DROPPED from agent_idle_duration — hexokit reports
 // agent_state_duration for waiting too, but fab's agent_idle_duration field
 // keeps its published idle-only semantics (the verbatim value survives on the
 // snapshot-internal state duration for waiting and idle alike).
@@ -273,7 +273,7 @@ func parseRKPanes(data []byte) ([]paneEntry, error) {
 		if state == pane.AgentStateIdle && r.AgentStateDuration != nil {
 			dur = *r.AgentStateDuration
 		}
-		// stateDur carries rk's agent_state_duration verbatim for waiting AND
+		// stateDur carries hexokit's agent_state_duration verbatim for waiting AND
 		// idle (the tick's candidates state_duration; idle_duration stays
 		// idle-only above) — snapshot-internal, never rendered.
 		stateDur := ""
@@ -310,7 +310,7 @@ func filterPanesBySession(panes []paneEntry, name string) []paneEntry {
 
 // currentSessionName resolves the invoking client's tmux session name via
 // `tmux display-message -p '#{session_name}'`, honoring --server. Used by the
-// delegated path's default (current-session) mode — rk enumerates the whole
+// delegated path's default (current-session) mode — hexokit enumerates the whole
 // server, so session scoping is fab's own row filter. Package-level var so
 // default-mode filter tests can stub it alongside rkPanesRunner.
 var currentSessionName = func(server string) (string, error) {
@@ -327,7 +327,7 @@ var currentSessionName = func(server string) (string, error) {
 
 // discoverPanesViaRK attempts the delegated enumeration and applies fab's
 // session scoping as a row filter. ok=false means "use the internal path" —
-// callers fall back silently, never error (rk absence or failure degrades,
+// callers fall back silently, never error (hexokit absence or failure degrades,
 // delegation rule 2). A failed current-session resolution in default mode is
 // the same degradation. Note one deliberate delta vs the internal path: an
 // unknown --session name filters to zero rows ("No tmux panes found.", exit 0)
@@ -368,7 +368,7 @@ const (
 // NINE tab-separated fields. Fields 6 and 7 carry the agent-state pane option
 // under both of its names — #{@rk_pane_agent_state} (field 6, canonical) and
 // #{@rk_agent_state} (field 7, the pre-scope-prefix legacy name still written
-// by older run-kit hook generations and dual-written during run-kit's
+// by older HexoKit hook generations and dual-written during HexoKit's
 // deprecation window) — so the Agent column is resolved from the SAME
 // list-panes call with zero extra subprocesses (and the tmux_server
 // disambiguation problem evaporates, since a pane option lives on exactly one
@@ -460,7 +460,7 @@ func discoverAllSessions(server string) ([]paneEntry, error) {
 //
 // The raw option value is resolved to the (state, idle-duration) pair here via
 // pane.AgentDisplayFromOption, so
-// the internal and delegated (rk) paths share one downstream representation.
+// the internal and delegated (hexokit) paths share one downstream representation.
 func parsePaneLines(output string) ([]paneEntry, error) {
 	var panes []paneEntry
 	for _, line := range strings.Split(output, "\n") {
@@ -548,7 +548,7 @@ func matchPanesByFolder(panes []paneEntry, folder string, resolveFunc func(paneE
 
 // resolvePane resolves a pane entry into a table row. Agent state arrives
 // pre-resolved on the entry (the internal path parses the agent-state
-// option at discovery; the delegated path carries rk's reconciled value) —
+// option at discovery; the delegated path carries hexokit's reconciled value) —
 // independent of the active change (from .fab-status.yaml).
 // wtRoot is the pane's pre-resolved git worktree root from
 // worktreeRootForPane ("" = not a git repo) — threaded in, like mainRoot,
@@ -720,7 +720,7 @@ func parsePRNumber(url string) (int, bool) {
 // Agent-column display string. This keeps the JSON contract independent of
 // the human display format: agent_state \u2208 {active, waiting, idle, null} and
 // agent_idle_duration is non-null only for idle (both discovery paths enforce
-// the idle-only rule upstream \u2014 AgentDisplayFromOption internally, the rk
+// the idle-only rule upstream \u2014 AgentDisplayFromOption internally, the hexokit
 // mapping's waiting-duration drop on the delegated path). Unknown maps both
 // to null.
 func agentJSONFields(state, idleDur string) (*string, *string) {

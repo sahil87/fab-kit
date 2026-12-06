@@ -17,7 +17,7 @@ metadata:
 - Context Loading
 - Skill Helper Declaration
 - Naming Conventions
-- HexoKit (rk) Reference
+- HexoKit Reference
 - Common fab Commands
 - Next Steps Convention
 - Subagent Dispatch (core)
@@ -127,11 +127,11 @@ The branch name equals the change folder name directly. No prefix. For standalon
 
 ---
 
-## HexoKit (rk) Reference
+## HexoKit Reference
 
-Before any rk operation, check `command -v rk >/dev/null 2>&1`. If rk is absent, skip the operation silently.
+Before any hexokit operation, check `command -v hexokit >/dev/null 2>&1`. If hexokit is absent, skip the operation silently.
 
-See `_cli-external.md` § rk (HexoKit) for tool delegation and `_dispatch.md` § HexoKit (rk) Reference for pipeline escalation.
+See `_cli-external.md` § hexokit (HexoKit) for tool delegation and `_dispatch.md` § HexoKit Reference for pipeline escalation.
 
 ---
 

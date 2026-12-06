@@ -386,7 +386,7 @@ func TestDemoReportFence(t *testing.T) {
 func TestDemoShadowsExternalCLIs(t *testing.T) {
 	var commands strings.Builder
 	var want []string
-	for _, cli := range []string{"claude", "codex", "rk", "wt", "gh", "tmux"} {
+	for _, cli := range []string{"claude", "codex", "hexokit", "rk", "wt", "gh", "tmux"} {
 		// Check the lookup before executing it so the test never starts a host CLI.
 		line := fmt.Sprintf(`[[ "$(command -v %s)" == "${HOME%%/home}/bin/%s" ]] && %s --version`, cli, cli, cli)
 		fmt.Fprintln(&commands, line)

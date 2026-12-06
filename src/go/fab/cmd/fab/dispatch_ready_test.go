@@ -11,7 +11,7 @@ import (
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 )
 
-// The fixtures keep a non-shell foreground for scripted rk readiness
+// The fixtures keep a non-shell foreground for scripted hexokit readiness
 // receipts and optionally print a banner for capture assertions.
 const parkedPaneCommand = "echo TRUST-THIS-FOLDER-WALL; exec sleep 300"
 const bootingPaneCommand = "exec sleep 300"
@@ -36,7 +36,7 @@ func TestDispatchReady_WaitsForDeliveryAndRefusesMidStageInput(t *testing.T) {
 	control, finish := pauseDispatchDelivery(t, dir, id, stage, "", "--prompt-file", continuation)
 	current, err := dispatch.Load(dir, stage)
 	if err != nil || !current.Delivered {
-		t.Fatalf("record during rk send = %+v, %v; want delivery marker set", current, err)
+		t.Fatalf("record during hexokit send = %+v, %v; want delivery marker set", current, err)
 	}
 	keysPath := filepath.Join(control, "rk-calls")
 	before, err := os.ReadFile(keysPath)
@@ -54,11 +54,11 @@ func TestDispatchReady_WaitsForDeliveryAndRefusesMidStageInput(t *testing.T) {
 		t.Fatalf("ready = %v; want mid-stage refusal", err)
 	}
 	if after, err := os.ReadFile(keysPath); err != nil || string(after) != string(before) {
-		t.Fatalf("ready invoked rk: calls before %q, after %q (%v)", before, after, err)
+		t.Fatalf("ready invoked hexokit: calls before %q, after %q (%v)", before, after, err)
 	}
 }
 
-// A live worker with an unfinished stage is protected from rk readiness probes.
+// A live worker with an unfinished stage is protected from hexokit readiness probes.
 func TestDispatchReady_RefusesAMidStageWorker(t *testing.T) {
 	repoRoot, id := setupDispatchRepoWithCommands(t, "", "claude")
 	server := "fabtest-ready-midstage"
@@ -96,7 +96,7 @@ func TestDispatchReady_RefusesAMidStageWorker(t *testing.T) {
 	}
 }
 
-// A pane with a recycled ID is treated as gone before rk can probe it.
+// A pane with a recycled ID is treated as gone before hexokit can probe it.
 func TestDispatchReady_RefusesAnAliasedPane(t *testing.T) {
 	repoRoot, id := setupDispatchRepoWithCommands(t, "", "claude")
 	server := "fabtest-ready-alias"

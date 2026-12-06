@@ -1420,8 +1420,8 @@ func TestDispatchOpen_RequiresCapableRKBeforeWritingState(t *testing.T) {
 	stubDispatchRKCapability(t, pane.RKNotFound)
 	for _, args := range [][]string{{id, "apply"}, {id, "apply", "--reuse-pane", "review"}} {
 		_, _, err := runOpenCapturingStderr(t, "prompt", args...)
-		if err == nil || !strings.Contains(err.Error(), "rk not found") || !strings.Contains(err.Error(), "brew install hexokit") {
-			t.Errorf("open %v = %v; want missing rk and remedy", args, err)
+		if err == nil || !strings.Contains(err.Error(), "hexokit not found") || !strings.Contains(err.Error(), "brew install hexokit") {
+			t.Errorf("open %v = %v; want missing hexokit and remedy", args, err)
 		}
 	}
 	if _, err := os.Stat(dispatch.DirFor(repoRoot, id)); !os.IsNotExist(err) {

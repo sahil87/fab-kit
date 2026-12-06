@@ -214,7 +214,7 @@ func DispatchStart(changeDir string, run DispatchRun, publish func(string) error
 	return token, err
 }
 
-// NewDispatchToken prepares the token saved before rk receives a pane prompt.
+// NewDispatchToken prepares the token saved before hexokit receives a pane prompt.
 // A send that may have submitted the prompt gets a matching start.
 func NewDispatchToken(changeDir string) (string, error) {
 	events, err := readDispatchHistory(changeDir)

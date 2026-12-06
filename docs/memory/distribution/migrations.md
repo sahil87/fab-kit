@@ -313,6 +313,10 @@ New projects get this line from the scaffold; the migration surfaces it to proje
 
 The migration runs `fab change archive --migrate-legacy --report` and reports the summary and skipped folders. It stages the ledger and eligible deletions for the caller to commit. Verification uses `git status --short` for the staged changes and `fab change list --archive` for the ledger names. [Conversion and interrupted-run recovery](/pipeline/change-lifecycle.md#converting-the-legacy-archive)
 
+### `2.34.0-to-2.35.0` HexoKit Command-Name Note
+
+`src/kit/migrations/2.34.0-to-2.35.0.md` tells an upgrading project that fab runs HexoKit as `hexokit` and no longer runs the `rk` alias. It edits no project data. The Summary maps each `rk` command that fab used to print to its `hexokit` form and quotes the two descent reasons. The Pre-check runs `command -v hexokit`, because an install with only `rk` on PATH counts as missing. Verification checks `hexokit mux send --help` for `draft_present` and runs `fab dispatch resolve apply -o yaml` inside tmux. The earlier `2.33.5-to-2.34.0` file still names `rk mux`, per § A Shipped Migration File Is a Historical Record. FROM is that file's TO, so the ranges do not overlap. The range is release-owned.
+
 ### Version Drift Detection
 
 - **`fab upgrade-repo`**: after sync, runs `DiscoverMigrations` against the target version's cached `migrations/` dir and the current `fab/.kit-migration-version` (mechanical relevance check, not string inequality). Three terminal cases:

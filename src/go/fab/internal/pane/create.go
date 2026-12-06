@@ -377,7 +377,7 @@ func PaneAlive(paneID, server string) bool {
 	return ValidatePane(paneID, server) == nil
 }
 
-// KillPane asks rk to close a pane. A pane that has already closed is a no-op.
+// KillPane asks hexokit to close a pane. A pane that has already closed is a no-op.
 func KillPane(paneID, server string) error {
 	if paneID == "" {
 		return fmt.Errorf("no pane recorded for this dispatch")
@@ -390,7 +390,7 @@ func KillPane(paneID, server string) error {
 		return err
 	}
 	if result.Report != rkReportKilled {
-		return fmt.Errorf("rk kill returned unknown report %q", result.Report)
+		return fmt.Errorf("hexokit kill returned unknown report %q", result.Report)
 	}
 	return nil
 }

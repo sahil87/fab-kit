@@ -334,7 +334,7 @@ func TestDispatchReap_PaneMode_Integration(t *testing.T) {
 	calls, err := os.ReadFile(callsPath)
 	wantCall := "mux kill " + worker + " -L " + server + " --force --json\n"
 	if err != nil || string(calls) != wantCall {
-		t.Errorf("rk calls = %q, %v; want %q", calls, err, wantCall)
+		t.Errorf("hexokit calls = %q, %v; want %q", calls, err, wantCall)
 	}
 }
 

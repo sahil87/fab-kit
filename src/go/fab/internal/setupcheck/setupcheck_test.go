@@ -185,11 +185,11 @@ func TestProbeEnvironment(t *testing.T) {
 	if f := bySubject["yq"]; f.Severity != Warn {
 		t.Errorf("yq finding = %+v, want Warn", f)
 	}
-	if f := bySubject["rk"]; f.Severity != Info {
-		t.Errorf("rk finding = %+v, want Info (fail-silent optional tooling)", f)
+	if f := bySubject["hexokit"]; f.Severity != Info {
+		t.Errorf("hexokit finding = %+v, want Info (fail-silent optional tooling)", f)
 	}
 
-	live := ProbeEnvironment(stubLookPath("gh", "yq", "rk"), "/tmp/tmux-1000/default,1,0")
+	live := ProbeEnvironment(stubLookPath("gh", "yq", "hexokit"), "/tmp/tmux-1000/default,1,0")
 	for _, f := range live {
 		if f.Severity != OK {
 			t.Errorf("with everything present and $TMUX set, want all OK; got %+v", f)

@@ -20,7 +20,7 @@ func dispatchReapCmd() *cobra.Command {
 			"at its prompt — so across a pipeline the carved worker column fills with dead\n" +
 			"panes. `reap` checks the addressed record. It fires when that record\n" +
 			"is pane-mode AND the derived state is `done` AND dispatch.reap_done is true.\n" +
-			"An existing pane record requires a capable rk. An eligible reap calls rk mux kill.\n" +
+			"An existing pane record requires a capable hexokit. An eligible reap calls hexokit mux kill.\n" +
 			"An ineligible record reports its reason and exits 0.\n" +
 			"A terminal observation records the run's end in .history.jsonl if still open.\n\n" +
 			"After `open --reuse-pane`, two records can name one pane. An eligible reap of the\n" +
@@ -46,7 +46,7 @@ func dispatchReapCmd() *cobra.Command {
 // `both`-scope preference lives. The skill wiring is therefore unconditional and
 // dumb, and every branch below is reachable from that one call.
 //
-// A pane record requires a capable rk. Ineligible dispatches and already-closed
+// A pane record requires a capable hexokit. Ineligible dispatches and already-closed
 // panes produce a one-line no-op report and exit 0.
 func runDispatchReap(cmd *cobra.Command, changeArg, stage string) error {
 	dir, id, err := resolveDispatchDir(changeArg)

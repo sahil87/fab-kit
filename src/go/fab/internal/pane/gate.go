@@ -25,7 +25,7 @@ const (
 	rkReasonStagedSendFailed = "staged_send_failure"
 )
 
-// DeliveryOutcome describes what rk's receipt establishes about submission.
+// DeliveryOutcome describes what hexokit's receipt establishes about submission.
 type DeliveryOutcome string
 
 const (
@@ -99,9 +99,9 @@ func classifyReadiness(paneID string, result rkResult, err error) (Readiness, er
 	case rkReportRunning:
 		return ReadyBooting, nil
 	case rkReportNarrow:
-		return "", fmt.Errorf("pane %s is %s, below rk's %[3]dx%[4]d readiness floor. Widen the pane and re-probe, or set dispatch.min_cols / dispatch.min_rows to %[3]d / %[4]d so the worker opens in its own sized window", paneID, result.Detail, rkReadyMinCols, rkReadyMinRows)
+		return "", fmt.Errorf("pane %s is %s, below hexokit's %[3]dx%[4]d readiness floor. Widen the pane and re-probe, or set dispatch.min_cols / dispatch.min_rows to %[3]d / %[4]d so the worker opens in its own sized window", paneID, result.Detail, rkReadyMinCols, rkReadyMinRows)
 	default:
-		return "", fmt.Errorf("rk await returned unknown report %q", result.Report)
+		return "", fmt.Errorf("hexokit await returned unknown report %q", result.Report)
 	}
 }
 
@@ -124,7 +124,7 @@ func (g *Gate) Deliver(paneID, pointer string) (DeliveryOutcome, string, error) 
 		if result.Report == rkReportDelivered {
 			return DeliveryDelivered, "", nil
 		}
-		err = fmt.Errorf("rk send returned unknown report %q", result.Report)
+		err = fmt.Errorf("hexokit send returned unknown report %q", result.Report)
 	}
 
 	snippet, _ := g.captureSnippet(paneID)

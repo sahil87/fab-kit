@@ -30,16 +30,16 @@ func runDeliver(t *testing.T, args ...string) (stdout, stderr string, err error)
 	return out.String(), errb.String(), err
 }
 
-// pauseDispatchDelivery holds rk's send receipt after recording the state
+// pauseDispatchDelivery holds hexokit's send receipt after recording the state
 // visible to the subprocess. The fake can also publish a fast worker result.
 func pauseDispatchDelivery(t *testing.T, dir, id, stage, resultOnSubmit string, args ...string) (string, func() error) {
 	t.Helper()
-	rk, err := exec.LookPath("rk")
+	hexokit, err := exec.LookPath("hexokit")
 	if err != nil {
 		t.Fatal(err)
 	}
 	control := t.TempDir()
-	t.Setenv("FAB_TEST_DELIVER_RK", rk)
+	t.Setenv("FAB_TEST_DELIVER_RK", hexokit)
 	t.Setenv("FAB_TEST_DELIVER_CONTROL", control)
 	t.Setenv("FAB_TEST_DELIVER_RECORD", dispatch.YAMLPath(dir, stage))
 	t.Setenv("FAB_TEST_DELIVER_RESULT", dispatch.ResultPath(dir, stage))
@@ -60,7 +60,7 @@ case "$*" in
 esac
 exec "$FAB_TEST_DELIVER_RK" "$@"
 `
-	if err := os.WriteFile(filepath.Join(control, "rk"), []byte(rkWrapper), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(control, "hexokit"), []byte(rkWrapper), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	finished := make(chan struct{})
@@ -88,7 +88,7 @@ exec "$FAB_TEST_DELIVER_RK" "$@"
 		case <-finished:
 			t.Fatalf("delivery stopped before verification: %v (%s)", deliveryErr, stderr)
 		case <-deadline:
-			t.Fatal("delivery did not reach rk send")
+			t.Fatal("delivery did not reach hexokit send")
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
@@ -463,7 +463,7 @@ func TestDispatchDeliver_PartialStashIsRestored(t *testing.T) {
 }
 
 // TestDispatchDeliver_Integration exercises the dispatch record and worker
-// lifecycle against a private tmux pane with scripted rk receipts.
+// lifecycle against a private tmux pane with scripted hexokit receipts.
 func TestDispatchDeliver_Integration(t *testing.T) {
 	repoRoot, id := setupDispatchRepoWithCommands(t, "", "claude")
 	server := "fabtest-deliver"
@@ -518,7 +518,7 @@ func TestDispatchDeliver_Integration(t *testing.T) {
 	wantCalls := fmt.Sprintf("mux await --ready %s -L %s --timeout 20 --json\nmux send %s -L %s --force --json Read %s and execute it.\n",
 		paneID, server, paneID, server, wantPointer)
 	if string(calls) != wantCalls {
-		t.Errorf("rk calls = %q, want %q", calls, wantCalls)
+		t.Errorf("hexokit calls = %q, want %q", calls, wantCalls)
 	}
 
 	historyPath := dispatchHistoryPath(repoRoot)
@@ -567,7 +567,7 @@ func TestDispatchDeliver_ReconcilesResultDuringVerification(t *testing.T) {
 	control, finish := pauseDispatchDelivery(t, dir, id, stage, "status: success\n")
 	beforeSend, err := dispatch.Load(control, "before-send")
 	if err != nil || len(beforeSend.Run) != 8 || !beforeSend.Delivered {
-		t.Fatalf("rk send saw record %+v, %v; want a token with delivery set", beforeSend, err)
+		t.Fatalf("hexokit send saw record %+v, %v; want a token with delivery set", beforeSend, err)
 	}
 	resultTime := time.Now().Add(-5 * time.Second).UTC().Truncate(time.Second)
 	if err := os.Chtimes(dispatch.ResultPath(dir, stage), resultTime, resultTime); err != nil {
@@ -600,7 +600,7 @@ func TestDispatchDeliver_FailedContinuationStaysRecoverable(t *testing.T) {
 	for _, name := range []string{"draft_present", "composer_unrecognized", "composer_changed", "probe_failure", "staged_send_failure", "exec error"} {
 		t.Run(name, func(t *testing.T) {
 			if name == "exec error" {
-				t.Setenv("FAB_TEST_RK_SEND_ERROR", "rk could not execute")
+				t.Setenv("FAB_TEST_RK_SEND_ERROR", "hexokit could not execute")
 			} else {
 				t.Setenv("FAB_TEST_RK_SEND_FAILURE", name)
 			}
@@ -646,7 +646,7 @@ func testFailedContinuation(t *testing.T, reason string) {
 	_, stderr, err := runDeliver(t, "abcd", "apply", "--prompt-file", continuation)
 	wantError := reason
 	if reason == "exec error" {
-		wantError = "rk could not execute"
+		wantError = "hexokit could not execute"
 	}
 	if err == nil || !strings.Contains(err.Error(), wantError) {
 		t.Fatalf("failed delivery = %v, want %q", err, wantError)
@@ -752,7 +752,7 @@ func TestDispatchDeliver_UnverifiedSubmissionPreservesHistoryAndPreventsResend(t
 	}
 	calls, err := os.ReadFile(callLog)
 	if err != nil || strings.Count(string(calls), "mux send ") != 1 {
-		t.Errorf("rk calls = %q, %v; want one send", calls, err)
+		t.Errorf("hexokit calls = %q, %v; want one send", calls, err)
 	}
 
 	mustWrite(t, resultPath, "status: success\nsummary: continuation completed\n")

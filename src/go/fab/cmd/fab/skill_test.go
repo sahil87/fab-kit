@@ -113,7 +113,7 @@ func TestSkillBundle_LineBudget(t *testing.T) {
 // TestSkillBundle_StaticOnly is a best-effort static-only sanity check: the
 // bundle must not carry obviously dynamic, environment-derived tokens (the
 // standard forbids timestamps, environment lookups, and session state — contrast
-// run-kit context). This catches an accidental paste of a rendered dynamic
+// HexoKit context). This catches an accidental paste of a rendered dynamic
 // header; it cannot prove staticness exhaustively (byte-identity across
 // invocations is guaranteed by construction — the bytes are embedded and written
 // verbatim, never templated).

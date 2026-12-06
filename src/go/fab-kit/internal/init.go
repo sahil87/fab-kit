@@ -120,7 +120,7 @@ func stampFabVersion(repoRoot, version string) error {
 // FAIL-OPEN (never an error, never a non-zero exit): silent when git is absent, when
 // repoRoot is not inside a git work tree, or when the path is not ignored. `git
 // check-ignore -q` exits 0 when the path IS ignored, 1 when it is not, and >1 on a
-// git error — only the exit-0 (ignored) case warns; everything else is silent (the rk
+// git error — only the exit-0 (ignored) case warns; everything else is silent (the hexokit
 // fail-silent discipline precedent).
 func warnIfFabVersionIgnored(repoRoot string) {
 	cmd := exec.Command("git", "check-ignore", "-q", dotFabVersionRelPath)

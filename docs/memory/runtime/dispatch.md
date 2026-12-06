@@ -1,6 +1,6 @@
 ---
 type: memory
-description: "CLI stage dispatch: pane launch, rk readiness and delivery, worker reuse, detached headless launch, adapter selection, dispatch records and worker run history, observation and recovery, pane placement, and cleanup."
+description: "CLI stage dispatch: pane launch, hexokit readiness and delivery, worker reuse, detached headless launch, adapter selection, dispatch records and worker run history, observation and recovery, pane placement, and cleanup."
 ---
 # fab dispatch
 
@@ -12,7 +12,7 @@ description: "CLI stage dispatch: pane launch, rk readiness and delivery, worker
 
 | Mode | Requirement | Entry | Worker | Command composed | Completion observed via |
 |------|-------------|-------|--------|------------------|-------------------------|
-| **pane** | reachable tmux, a gig `start` argv, and a capable rk | `open` → `ready` → `deliver` | interactive tmux pane | gig's `start` argv, shell-quoted with env prefixes — nothing appended; run under the user's interactive shell | result file + pane liveness |
+| **pane** | reachable tmux, a gig `start` argv, and a capable hexokit | `open` → `ready` → `deliver` | interactive tmux pane | gig's `start` argv, shell-quoted with env prefixes — nothing appended; run under the user's interactive shell | result file + pane liveness |
 | **native** | gig `can.native` | (none — the harness) | native Agent-tool subagent | none in this command family | dispatching harness |
 | **headless** | gig `can.run` + a `run` argv | `start` | detached `sh -c` process | gig's `run` argv, shell-quoted with env prefixes, plus prompt-mode delivery | exit file + pid liveness + result file |
 
@@ -20,14 +20,14 @@ Headless mode is tmux-independent. `start` persists the prompt and hands it to t
 
 `start`, fresh `open`, and `restart` launch the two CLI adapters. Automatic selection evaluates the full catalog: it starts at `dispatch.mode` and descends pane → native → headless. If native is the first possible rung, the command errors before writing prompt or dispatch state and directs the caller back to native dispatch (native is a possible rung only when gig's answer carries `can.native: true` and the stage's resolved model is empty or has a native Agent-tool alias — a model with no alias skips it, so such a stage descends to headless instead); if `start`'s selection lands on **pane**, it errors the same way and names `open`. Fresh `open` selects pane explicitly, and pane reuse reads the source record directly. `restart` relaunches a non-running attempt from the persisted prompt and re-runs the ladder against current capabilities and environment. `status` and `wait` remain one-shot and blocking views of the same derived state.
 
-Dispatch is the runtime for cross-harness stage dispatch. It asks gig once per launch which agent plays the stage's role (`gig who <role> --json`, cwd = repo root), then evaluates that answer's capabilities against the `dispatch.mode` preference and current tmux reachability and rk capability. The YAML `dispatch:` mapping informs skill selection. gig's capabilities stay pure data, while `dispatch.mode` owns preference. The stage → gig role map is fixed: `intake`→`session`; `apply`, `review-pr`, `hydrate`→`worker`; `review`→`review`; `ship`→`fast`. fab has no agent config: a retired `agent.*`, `agent_presets` or `clis` key, or a `FAB_AGENT_*` variable, is ignored with one stderr notice per process, and without gig on `PATH` every role falls back to Claude Code with one notice (see [clis-and-profiles.md](/runtime/clis-and-profiles.md)). Headless dispatch stays independent of the tmux-bound `fab pane` family; pane dispatch borrows tmux as a launch surface without joining an operator's tracked set.
+Dispatch is the runtime for cross-harness stage dispatch. It asks gig once per launch which agent plays the stage's role (`gig who <role> --json`, cwd = repo root), then evaluates that answer's capabilities against the `dispatch.mode` preference and current tmux reachability and hexokit capability. The YAML `dispatch:` mapping informs skill selection. gig's capabilities stay pure data, while `dispatch.mode` owns preference. The stage → gig role map is fixed: `intake`→`session`; `apply`, `review-pr`, `hydrate`→`worker`; `review`→`review`; `ship`→`fast`. fab has no agent config: a retired `agent.*`, `agent_presets` or `clis` key, or a `FAB_AGENT_*` variable, is ignored with one stderr notice per process, and without gig on `PATH` every role falls back to Claude Code with one notice (see [clis-and-profiles.md](/runtime/clis-and-profiles.md)). Headless dispatch stays independent of the tmux-bound `fab pane` family; pane dispatch borrows tmux as a launch surface without joining an operator's tracked set.
 
 `_dispatch.md` § Stage Dispatch Procedure owns adapter selection for every fresh pipeline-stage launch. It calls the CLI adapter when the resolved YAML carries `dispatch:`. Ship and review-pr use `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr), where the git workers own their stage transitions and pane reaping occurs at done-read. The wiring **branches on the labelled rung at `dispatch.rung`**: `rung: headless` goes straight to `start`, `rung: pane` straight to `open`. `start`'s pane-refusal stays as defense-in-depth, not discovery — a pane landing is refused before stdin is read, before the refuse-if-running check, and before any state write, so a mislabelled or stale-environment invocation re-runs as `open` with nothing consumed. From there: `start` (block prompt on stdin) or `open` → `ready` gate → `deliver` → a **blocking `fab dispatch wait <change> <stage> --timeout 300`**, run as a *background* command wherever the harness can re-invoke the agent on exit (foreground blocking is the cross-harness fallback) → the mode's reachable states → read `{stage}-result.yaml` on `done`, then `fab dispatch reap` at the stage-aware moment (§ `fab dispatch reap`). The wiring is **push, not poll**: the sequencer spends turns only when the wait returns, and a `running` return (the bound expired) is its peek-on-suspicion moment, which is why `--timeout 300` is a *peek cadence* rather than a poll interval. It lives in `_dispatch.md` § CLI-Adapter Dispatch + § The pane readiness gate + § Dispatch-Prompt Obligations, where **pane mode is an option inside the `dispatch:`-present arm, never a third branch** (see [pipeline/execution-skills.md](/pipeline/execution-skills.md) § Status-transition ownership and [_shared/context-loading.md](/_shared/context-loading.md) § Per-Stage Model Resolution).
 
 The testable runtime lives in `internal/dispatch`. It owns state I/O, mode
 selection, placement, reuse and reap policy, and the wait loop.
 `internal/pane` owns tmux creation and identity reads, plus the
-[shared rk seam](/runtime/pane-commands.md#shared-pane-package-internalpane).
+[shared hexokit seam](/runtime/pane-commands.md#shared-pane-package-internalpane).
 `cmd/fab/dispatch_start.go` binds flags and runs the shared launch path.
 `dispatch_open.go` owns pane reuse and occupancy checks.
 `dispatch_reuse_backup.go` handles interrupted publication and rollback.
@@ -43,14 +43,14 @@ The `fab` binary SHALL expose a top-level command group `fab dispatch` with twel
 Dispatch owns worker placement, record and pane identity, occupancy guards,
 prompt files, and lifecycle bookkeeping. It uses tmux for pane creation and
 direct identity and geometry reads. Readiness, delivery, capture, and pane
-removal use the shared `rk mux` seam in `internal/pane`. The pane mechanics
+removal use the shared `hexokit mux` seam in `internal/pane`. The pane mechanics
 commands pass `-L <server>` for a named socket.
 
 ### Requirement: POSIX-only v1 (the headless launch/signal syscalls)
 
 The **headless** `fab dispatch start` (and `kill`) SHALL error clearly on non-POSIX platforms rather than half-working — the message names the POSIX-shell requirement (`setsid`/`timeout`). The guard is a **compile-time platform split**, not a runtime `runtime.GOOS` string check: `dispatch_posix.go` (build tag `!windows`) owns the launch/signal syscalls; `dispatch_windows.go` (build tag `windows`) provides the same signatures returning the POSIX-only error (with `Alive` conservatively `false`), so the package compiles on Windows and the error surfaces at the command layer.
 
-Pane creation, liveness, and termination (`ServerReachable`, `OpenWindow`, `OpenSplitPane`, `PaneAlive`, `KillPane`) and its placement policy (`SiblingDispatchPane`/`SplitTarget`) live in the platform-**independent** core (`internal/pane/create.go` and `internal/dispatch/pane_mode.go` respectively) for the same reason `WrapperArgv` does: they use tmux or rk subprocess calls, so they compile everywhere. Pane mode is still unusable where tmux is absent, but that surfaces as `ServerReachable`'s actionable error, not as a compile-time platform split.
+Pane creation, liveness, and termination (`ServerReachable`, `OpenWindow`, `OpenSplitPane`, `PaneAlive`, `KillPane`) and its placement policy (`SiblingDispatchPane`/`SplitTarget`) live in the platform-**independent** core (`internal/pane/create.go` and `internal/dispatch/pane_mode.go` respectively) for the same reason `WrapperArgv` does: they use tmux or hexokit subprocess calls, so they compile everywhere. Pane mode is still unusable where tmux is absent, but that surfaces as `ServerReachable`'s actionable error, not as a compile-time platform split.
 
 #### Scenario: Windows build errors instead of launching
 
@@ -105,19 +105,19 @@ through termination. Reuse locks the receiving stage and reads the source
 record without acquiring a second lock. Observers match terminal observations
 by run token while `wait` blocks independently of the record lock.
 
-Each dispatch rk call has a named deadline in `internal/pane/gate_rk.go` and
+Each dispatch hexokit call has a named deadline in `internal/pane/gate_rk.go` and
 runs through `RunCmdContext`.
 
 | Call | Fab deadline |
 |------|--------------|
-| `rk mux send --help` capability probe | 5 seconds |
-| `rk mux await --ready` | 25 seconds, including room for rk's own 20-second wait |
-| `rk mux send` | 30 seconds |
-| `rk mux capture`, `rk mux kill` | 5 seconds each |
+| `hexokit mux send --help` capability probe | 5 seconds |
+| `hexokit mux await --ready` | 25 seconds, including room for hexokit's own 20-second wait |
+| `hexokit mux send` | 30 seconds |
+| `hexokit mux capture`, `hexokit mux kill` | 5 seconds each |
 
 A bounded subprocess allows up to one additional second to drain output.
-`dispatchRecordLockTimeout` derives its rk allowance from the capability
-probe, the longest protected rk sequence including a possible capture, and
+`dispatchRecordLockTimeout` derives its hexokit allowance from the capability
+probe, the longest protected hexokit sequence including a possible capture, and
 the drain allowances. It adds three history-lock waits and ten seconds for
 identity queries and file I/O. Lock-acquisition timeout returns an error.
 A send deadline or output-drain timeout follows the unverified-submission
@@ -150,17 +150,17 @@ Output names the launched identity. Automatic success also reports `mode: <rung>
 
 #### Scenario: a pane landing sends the caller to `open`
 
-- **GIVEN** `dispatch.mode: pane`, a reachable tmux server, a capable rk, and a gig `start` command
+- **GIVEN** `dispatch.mode: pane`, a reachable tmux server, a capable hexokit, and a gig `start` command
 - **WHEN** `fab dispatch start <change> <stage>` runs with a prompt on stdin
 - **THEN** it exits non-zero naming `fab dispatch open`, launches nothing, and writes no record
 - **AND** GIVEN `--pane` or `--server <name>` typed on `start`, it exits non-zero with the same `open` guidance
 
 ### Requirement: Explicit signals precede preference-bounded automatic descent
 
-The launch verbs SHALL honor explicit signals first: `--pane` selects pane; `--headless` or `--timeout` selects headless; `--server` selects pane. Explicit selections are hard requirements and continue to key on whether a flag was supplied. With no explicit signal, they use `dispatch.mode`, CLI capabilities, tmux availability, and rk capability. Selection starts at the configured rung, never ascends, and returns the first possible rung in pane → native → headless order. The pane-selecting signals are live only on `restart`; on `start` they raise the `open` guidance, and `open` needs none of them because pane is its premise.
+The launch verbs SHALL honor explicit signals first: `--pane` selects pane; `--headless` or `--timeout` selects headless; `--server` selects pane. Explicit selections are hard requirements and continue to key on whether a flag was supplied. With no explicit signal, they use `dispatch.mode`, CLI capabilities, tmux availability, and hexokit capability. Selection starts at the configured rung, never ascends, and returns the first possible rung in pane → native → headless order. The pane-selecting signals are live only on `restart`; on `start` they raise the `open` guidance, and `open` needs none of them because pane is its premise.
 
 `dispatch.SelectMode` receives the explicit signals, mode preference, gig
-capabilities, native model availability, tmux availability, and rk capability
+capabilities, native model availability, tmux availability, and hexokit capability
 as values. `AutomaticPaneRK` probes only when pane is preferred and the tmux
 and gig `start` prerequisites pass. The resolve command, launch selection,
 and setup check share that predicate. The selector performs no I/O.
@@ -215,7 +215,7 @@ and setup check share that predicate. The selector performs no I/O.
 
 Both forms of `open` persist stdin to `{stage}-prompt.md` for later delivery. Fresh `open` uses the shared launch prologue — same single gig answer, same refuse-if-running check, same stale exit/result/log clearing, same stdin prompt persisted to `{stage}-prompt.md` — then composes gig's **`start`** argv (shell-quoted, env-prefixed — the same `start` line `gig who <role> --json` carries in `result.command.start`, composed by `gig.StartLine`) and opens it in a tmux **pane** whose cwd is the repo root, persisting the pane's **pane ID**, the `fab-{id}-{stage}` identity string, and the tmux socket label in `{stage}.yaml`. The composed command carries **no prompt argument** and reaches tmux wrapped in the user's interactive shell (`${SHELL:-/bin/sh} -i -c '<cmd>'`, applied once by `launchPane` before its shape branch — [agent-primitives.md](/runtime/agent-primitives.md) § Fab launches CLI commands under the user's interactive shell): `deliver` hands the worker its prompt afterwards, which is what decouples pane capability from whether a CLI tool accepts a positional initial prompt. (WHERE the pane opens — split into the dispatching agent's own window, or a new window — is a second decision; see § A pane worker splits the dispatching agent's window.) Shell expansions the composed command carries (e.g. `$(basename "$(pwd)")` in the built-in claude `start` argv) expand at invocation inside the new pane's interactive shell, after its rc files load — the `_cli-agents.md` § Spawn Composition contract. The **pane ID**, not the identity string, is the recorded identity: it is server-global, stable for the pane's lifetime, and exempt from tmux's target-grammar prefix/glob resolution, so liveness probes and kills are exact where a name-based target could resolve to a window with a matching name. `-P -F '#{pane_id}'` on the creating verb prints it, avoiding a follow-up lookup that could race a fast-exiting worker. `open` also records the pane's shell pid (`#{pane_pid}`) as `pane_pid` in the record — the liveness discriminator against the restart-alias hole (§ Pane liveness is identity-checked); a failed pid read warns on stderr, leaves the key absent, and never fails the launch.
 
-Both forms of `open` require a capable rk. A fresh open also requires reachable tmux and a gig answer with a `start` command. Missing prerequisites cause refusal before state is written. The missing-command error names the stage, role, and CLI and points to `gig clis show <cli>`.
+Both forms of `open` require a capable hexokit. A fresh open also requires reachable tmux and a gig answer with a `start` command. Missing prerequisites cause refusal before state is written. The missing-command error names the stage, role, and CLI and points to `gig clis show <cli>`.
 
 `--server <name>` / `-L <name>` targets a tmux socket (`tmux -L <name>`), mirroring the `fab pane` family's persistent flag, and is persisted so `status`/`kill`/`ready`/`deliver` reach the same server without re-supplying it. Naming a socket also keeps the **new-window** shape, since the caller's own `$TMUX_PANE` id is meaningless on another server.
 
@@ -229,13 +229,13 @@ On success the target record copies `pane`, `window`, `server`, `pane_pid`, and 
 
 #### Scenario: pane launch persists pane identity and no pointer
 
-- **GIVEN** a change and stage with gig `start`, a reachable tmux server, and a capable rk
+- **GIVEN** a change and stage with gig `start`, a reachable tmux server, and a capable hexokit
 - **WHEN** `fab dispatch open <change> <stage>` runs with a prompt on stdin
 - **THEN** a tmux pane runs the composed interactive command under the interactive-shell wrap (no trailing pointer argument), `{stage}.yaml` records `pane`/`window`/(`server`)/`spawn_cmd`/`started_at` with `delivered` unset, `{stage}-prompt.md` holds the stdin bytes, and no `{stage}.exit` wrapper is involved
 
 #### Scenario: two stage records share one live pane
 
-- **GIVEN** a completed apply dispatch with an identity-checked live pane and a capable rk
+- **GIVEN** a completed apply dispatch with an identity-checked live pane and a capable hexokit
 - **WHEN** `fab dispatch open <change> hydrate --reuse-pane apply` prepares hydrate
 - **THEN** apply still reads `done`, hydrate reads `running`, and `fab dispatch deliver <change> hydrate` uses the persisted hydrate prompt
 - **AND** when the hydrate result appears, the hydrate record reads `done` independently of the apply record
@@ -246,21 +246,21 @@ On success the target record copies `pane`, `window`, `server`, `pane_pid`, and 
 [stage guards](#requirement-deliver-and-ready-refuse-mid-stage-input).
 Fab reads `#{pane_current_command}` from tmux. A shell foreground reports
 `booting` with a read-only capture. After takeover Fab calls
-`rk mux await --ready <pane> [-L <server>] --timeout 20 --json` once.
+`hexokit mux await --ready <pane> [-L <server>] --timeout 20 --json` once.
 
-| rk receipt | Fab result |
+| hexokit receipt | Fab result |
 |------------|------------|
 | `ready` | `ready` |
 | `parked`, `settled`, or failure with `draft_present` | `parked` |
 | `running` | `booting` |
 | Failure with `gone` | Pane-not-found error |
-| `narrow` | Error naming the reported geometry and rk's 80×20 floor. Widen the pane or set `dispatch.min_cols` and `dispatch.min_rows` to 80 and 20. |
-| Other failure or unreadable receipt | Operational error with rk's diagnostic and a snippet when available |
+| `narrow` | Error naming the reported geometry and hexokit's 80×20 floor. Widen the pane or set `dispatch.min_cols` and `dispatch.min_rows` to 80 and 20. |
+| Other failure or unreadable receipt | Operational error with hexokit's diagnostic and a snippet when available |
 
 The classifications exit 0 and print the classification on the first line.
 `booting` and `parked` add `pane: %N`, `server: <name>` when set, and
 `--- last 20 lines ---` when the snippet is nonempty. Fab uses
-`rk mux capture <pane> [-L <server>] --raw -l 50` for the snippet.
+`hexokit mux capture <pane> [-L <server>] --raw -l 50` for the snippet.
 
 ### Requirement: `fab dispatch deliver <change> <stage> [--prompt-file <path>]`
 
@@ -274,8 +274,8 @@ is repo-relative when possible. A foreground shell refuses with
 
 Under the stage lock, Fab stashes prior result and exit files. It saves the
 new run token with `delivered: true` before one
-`rk mux send <pane> [-L <server>] --force --json "<pointer>"` call.
-The dispatch record guard supplies permission to attempt a send. rk handles
+`hexokit mux send <pane> [-L <server>] --force --json "<pointer>"` call.
+The dispatch record guard supplies permission to attempt a send. hexokit handles
 the composer and owns submit verification.
 
 | Receipt | Record and result |
@@ -284,7 +284,7 @@ the composer and owns submit verification.
 | `submit_unverified`, send deadline, or output-drain timeout | Keep the delivered record and discard the stash. Exit nonzero and tell the caller to inspect the pane before any resend. |
 | Other failure, including startup/exec errors and unreadable receipts | Restore the prior record and stashed files with their mtimes. For `composer_changed` or `staged_send_failure`, report that the pointer may still be staged. |
 
-Errors carry rk's diagnostic and reason when present, plus the capture
+Errors carry hexokit's diagnostic and reason when present, plus the capture
 snippet when available. A partial stash failure restores files already
 removed. Restore failures warn on stderr and preserve the triggering error.
 
@@ -297,13 +297,13 @@ return. Later observations can pair the new start with an end.
 #### Scenario: a send times out after it may have submitted
 
 - **GIVEN** a live pane with a completed prior run and a saved continuation
-- **WHEN** `rk mux send` exceeds its Fab deadline
+- **WHEN** `hexokit mux send` exceeds its Fab deadline
 - **THEN** the record stays delivered, the prior files stay cleared, and history records the prior end and the new start
 - **AND** a second `deliver` refuses while the new result is absent
 
 ### Requirement: `deliver` and `ready` refuse mid-stage input
 
-Both verbs require a live pane record and a capable rk. A headless record
+Both verbs require a live pane record and a capable hexokit. A headless record
 points to `fab dispatch start`. A dead or restart-aliased worker points to
 `fab dispatch restart`. A delivered record with no result refuses input
 because it may still be running. A completed record can be continued when its
@@ -336,7 +336,7 @@ Both verbs also refuse before typing if another record for the same change names
 
 The shell-command argument is gig's quoted `start` line **alone**, wrapped in the user's interactive shell (`spawn.WithInteractiveShell`, applied once before the shape branch so the split, window, and below-floor manual-window creators all receive it) — nothing else is appended to it (§ Pane prompt delivery follows spawn). Dispatch pane workers deliberately do **not** carry the interactive spawn's `; exec "$SHELL"` shell fallback (see [agent-primitives.md](/runtime/agent-primitives.md) § Spawn composition): the pane mode's `running`/`done`/`orphaned` subset and `dispatch.reap_done` treat pane death as the worker's terminal event, so a surviving fallback shell would read as a live worker.
 
-This realizes the **two-tier tmux hierarchy**: an **operator** opens worktree agents as tmux **windows** (that path is untouched), and each **worktree agent**'s stage workers appear as **panes beside it** — so a stage worker does not consume a window in the operator's (and run-kit's) window list. `--server` may name a socket other than the one the caller's pane lives on, where the caller's `$TMUX_PANE` id is meaningless (pane ids are server-global, not global); an empty `$TMUX_PANE` means the dispatcher — a headless sequencer calling `open` — has no pane of its own to split.
+This realizes the **two-tier tmux hierarchy**: an **operator** opens worktree agents as tmux **windows** (that path is untouched), and each **worktree agent**'s stage workers appear as **panes beside it** — so a stage worker does not consume a window in the operator's (and HexoKit's) window list. `--server` may name a socket other than the one the caller's pane lives on, where the caller's `$TMUX_PANE` id is meaningless (pane ids are server-global, not global); an empty `$TMUX_PANE` means the dispatcher — a headless sequencer calling `open` — has no pane of its own to split.
 
 **The identity string is shape-independent.** `WindowName(id, stage)` composes the same `fab-{id}-{stage}` string for both shapes and it is stored in the record's same `window` field, so there is **no schema change and no migration**. In the split shape it rides the **pane title** (`select-pane -T`), because a split pane has no window name of its own — its window is the dispatcher's. A **failed title set is non-fatal** (a stderr warning at most): the worker is already running and its pane ID — the real identity — is already in hand, so refusing the dispatch over a cosmetic label would be strictly worse.
 
@@ -370,7 +370,7 @@ The **server filter is exact equality**, because a pane ID is per-**socket** rat
 
 **The column invariant.** The first worker splits the dispatcher's own pane `-h`, **carving** the Left/Right column at `dispatch.column_width` percent (default 45, so the agent the user is watching keeps the rest); every later worker splits the last live recorded worker `-v`, stacking **inside** that column, unsized. Only the carving split is ever sized — sizing a stacking split would fight the user's own resizes within the column. fab issues **no `select-layout`**, never rearranges user-made panes, and never re-touches the vertical Left/Right separator once carved. This is a **creation-time rule, not an enforcement loop**: an already-mangled window is left alone until its panes die.
 
-**The geometry floor gates the split.** tmux sizes a window to its most recent viewing client (`window-size latest`), so a viewer-shrunk window (a phone attachment) can make a `column_width` percent of it a pane no agent TUI can run in — tmux happily grants the split, and the worker dead-ends there (its composer reflows until the readiness sentinel wraps, and `rk mux await --ready` reads `parked`). Before the split is executed, the launch SHALL probe the geometry of the split target's window — one `tmux display-message -p -t <target> -F '#{window_width} #{window_height} #{pane_width} #{pane_height}'` (`pane.ProbeGeometry`, riding the shared `RunCmd`/`WithServer` helpers) — and price the planned worker pane via the **pure** `dispatch.SplitBelowFloor(placement, geometry, columnWidth, minCols, minRows)`:
+**The geometry floor gates the split.** tmux sizes a window to its most recent viewing client (`window-size latest`), so a viewer-shrunk window (a phone attachment) can make a `column_width` percent of it a pane no agent TUI can run in — tmux happily grants the split, and the worker dead-ends there (its composer reflows until the readiness sentinel wraps, and `hexokit mux await --ready` reads `parked`). Before the split is executed, the launch SHALL probe the geometry of the split target's window — one `tmux display-message -p -t <target> -F '#{window_width} #{window_height} #{pane_width} #{pane_height}'` (`pane.ProbeGeometry`, riding the shared `RunCmd`/`WithServer` helpers) — and price the planned worker pane via the **pure** `dispatch.SplitBelowFloor(placement, geometry, columnWidth, minCols, minRows)`:
 
 | Planned split | Worker width | Worker height |
 |---------------|--------------|---------------|
@@ -428,36 +428,36 @@ launch hands it to gig's `run` command in the selected prompt mode. Pane
 launch starts gig's `start` command under the interactive-shell wrap and
 sends the worker the one-line pointer `Read <path> and execute it.` after
 the readiness gate. Delivery to a reused pane uses the same one-line form.
-Fab passes the pointer as one rk argument. All adapters carry the same
+Fab passes the pointer as one hexokit argument. All adapters carry the same
 block prompt content.
 
 ### Requirement: Pane capability and automatic descent
 
-Pane launch requires reachable tmux, gig's `start` argv, and a capable rk.
-Fab caches one capability check per process. Missing rk on PATH returns
-`rk not found`. If `rk mux send --help` fails or lacks the token
-`draft_present`, capability is `rk too old (rk mux send lacks draft_present)`.
+Pane launch requires reachable tmux, gig's `start` argv, and a capable hexokit.
+Fab caches one capability check per process. Missing hexokit on PATH returns
+`hexokit not found`. If `hexokit mux send --help` fails or lacks the token
+`draft_present`, capability is `hexokit too old (hexokit mux send lacks draft_present)`.
 
 For automatic pane preference, selector checks run in order: tmux, gig
-`start`, then rk. Each failed check supplies one reason.
+`start`, then hexokit. Each failed check supplies one reason.
 
 | Failed check | Descent reason |
 |--------------|----------------|
 | `$TMUX` absent | `pane unavailable: no tmux` |
 | Launch-time `ServerReachable` probe fails | `pane unavailable: tmux unreachable` |
 | Gig `start` missing | `pane unavailable: no interactive_command` |
-| rk absent | `pane unavailable: rk not found` |
-| rk lacks capability | `pane unavailable: rk too old (rk mux send lacks draft_present)` |
+| hexokit absent | `pane unavailable: hexokit not found` |
+| hexokit lacks capability | `pane unavailable: hexokit too old (hexokit mux send lacks draft_present)` |
 
 The selector tries native next and headless after that. Native requires
 `can.native` and an empty or aliasable model. Headless requires `can.run`
 and uses gig's `run` command. Native resolves with the YAML `dispatch` key
 absent. A headless descent includes the reason.
 
-Explicit pane requests fail before writing dispatch state. For an rk failure,
+Explicit pane requests fail before writing dispatch state. For a hexokit failure,
 `open`, `restart --pane`, and pane selection through `--server` name the
 cause and give the HexoKit install or upgrade remedy. `open --reuse-pane`
-also requires rk. `ready`, `deliver`, `kill`, and `reap` apply the same check
+also requires hexokit. `ready`, `deliver`, `kill`, and `reap` apply the same check
 to existing pane records. The diagnostic points to `fab dispatch start
 <change> <stage> --headless` or `fab dispatch restart <change> <stage> --headless`
 for headless launches.
@@ -590,7 +590,7 @@ The `failed (no-result)` state is the crux: a clean exit is necessary but **not 
 
 A tmux server's `%N` pane-id space resets on server restart while `{stage}.yaml` persists `pane: %17`, so after a restart the recorded ID can **alias onto an unrelated new pane** — a bare existence probe would then read a dead dispatch as `running`, and a targeting verb could aim a keystroke or a `kill-pane` at the impostor. Against that, ordinary record-keyed liveness observations SHALL be identity-checked: the worker is alive iff the pane exists AND (no `pane_pid` was recorded — a legacy or degraded record — OR the current pid read fails — an unreadable pid is not a mismatch, so the check degrades to existence-only — OR the pane's current `#{pane_pid}` equals the recorded one). The decision is the pure `PaneWorkerAlive(paneExists, recordedPID, currentPID, pidReadOK)` in `internal/dispatch` (no I/O, exhaustively table-testable — the `DeriveState`/`DecideReap` precedent), composed once by the cmd-layer `paneWorkerAlive` helper from `pane.PaneAlive` + `pane.GetPanePID`: the shared liveness read for the ordinary record-keyed consumers, so the call sites cannot drift on what "the worker is alive" means.
 
-A **mismatch means the pane is an impostor and the worker is gone**, and each consumer routes that to its existing gone-worker path: `status`/`wait` (via `observeDispatch`) derive `orphaned` — the existing recovery path — instead of `running`; refuse-if-running (`priorRunning`) does not refuse, so a fresh `open`/`restart` overwrites the orphaned attempt; `kill` and `reap` report already gone and leave the pane alone; `ready`/`deliver` refuse naming `fab dispatch restart` and type nothing — no sentinel or pointer ever lands in an unrelated pane; and `logs` reports the gone worker instead of printing a `rk mux capture` hint aimed at the impostor.
+A **mismatch means the pane is an impostor and the worker is gone**, and each consumer routes that to its existing gone-worker path: `status`/`wait` (via `observeDispatch`) derive `orphaned` — the existing recovery path — instead of `running`; refuse-if-running (`priorRunning`) does not refuse, so a fresh `open`/`restart` overwrites the orphaned attempt; `kill` and `reap` report already gone and leave the pane alone; `ready`/`deliver` refuse naming `fab dispatch restart` and type nothing — no sentinel or pointer ever lands in an unrelated pane; and `logs` reports the gone worker instead of printing a `hexokit mux capture` hint aimed at the impostor.
 
 `DerivePaneState` itself is **unchanged** — it is a documented byte-stable cross-adapter contract, so the identity check lives in the computation of its `paneAlive` input, one seam up. Records written by older binaries carry no `pane_pid` (`omitempty`, zero value) and use existence-only liveness in those calls. Pane reuse requires the stricter `LivePanePID` check described under `fab dispatch open`.
 
@@ -606,7 +606,7 @@ A **mismatch means the pane is an impostor and the worker is gone**, and each co
 
 `--json` SHALL emit `{change, stage, state, mode, …}` where `mode` is `headless` or `pane`, followed by that mode's identity keys — `pid`, `pgid`, `exit?` (headless) or `pane`, `window`, `server?`, `pane_pid?`, `delivered` (pane). The other mode's keys are **omitted**, so a headless object is unchanged apart from the added `mode`, and `exit` stays absent for a pane dispatch (no exit file exists). `delivered` is reported **even when `false`** as bookkeeping (see `_cli-fab-pane.md` § deliver). The `state` field is derived without it. The `mode` discriminator is what tells a consumer which state subset to expect. Keys evolve additively with no `schema_version`.
 
-`server` (`omitempty`) carries the record's tmux socket label for a socket-scoped pane dispatch, so a consumer assembles `rk mux capture -L <server> <pane>` from `--json` alone; `fab dispatch logs` still prints the complete command (below). The key is absent for default-socket and headless dispatches.
+`server` (`omitempty`) carries the record's tmux socket label for a socket-scoped pane dispatch, so a consumer assembles `hexokit mux capture -L <server> <pane>` from `--json` alone; `fab dispatch logs` still prints the complete command (below). The key is absent for default-socket and headless dispatches.
 
 `pane_pid` (`omitempty`) mirrors the record's open-time liveness discriminator (§ Pane liveness is identity-checked) — pane-only, absent when the record has none (an older binary's record, or a failed open-time pid read).
 
@@ -654,20 +654,20 @@ Both modes are observed identically: a pane dispatch's state comes from the same
 
 `logs` SHALL print `.fab-dispatch/{id}/{stage}.log`. `--tail N` prints the last N lines and `--tail 0` prints all lines. A missing log SHALL produce a clear "no dispatch log" message rather than erroring opaquely.
 
-**A pane dispatch keeps no log file** — an interactive worker's output is tmux scrollback, not a redirected stream — so `logs` SHALL report that fact and name the equivalent read (`rk mux capture <pane>`) instead of the generic missing-log message. When the record carries a `server`, the printed command SHALL carry the socket too (`rk mux capture -L <server> <pane>`), since a socket-scoped pane is unreachable from a default-socket capture. This report remains one copy-pasteable source for the capture command; the other is `status --json`, whose `server` key carries the same socket. Pane-mode `logs` exits `1` and still prints the hint when the pane or socket is absent. The hint names a target, so one identity guard applies. A record whose pane ID exists with a different `pane_pid` gets a gone-worker report naming `fab dispatch restart` and omits the capture hint (§ Pane liveness is identity-checked).
+**A pane dispatch keeps no log file** — an interactive worker's output is tmux scrollback, not a redirected stream — so `logs` SHALL report that fact and name the equivalent read (`hexokit mux capture <pane>`) instead of the generic missing-log message. When the record carries a `server`, the printed command SHALL carry the socket too (`hexokit mux capture -L <server> <pane>`), since a socket-scoped pane is unreachable from a default-socket capture. This report remains one copy-pasteable source for the capture command; the other is `status --json`, whose `server` key carries the same socket. Pane-mode `logs` exits `1` and still prints the hint when the pane or socket is absent. The hint names a target, so one identity guard applies. A record whose pane ID exists with a different `pane_pid` gets a gone-worker report naming `fab dispatch restart` and omits the capture hint (§ Pane liveness is identity-checked).
 
 #### Scenario: pane-mode logs points at the pane
 
 - **GIVEN** a pane dispatch started with `--server work`
 - **WHEN** `fab dispatch logs <change> <stage>` runs
-- **THEN** it reports the no-log fact and ends with ``read it with `rk mux capture -L work <pane>` ``
+- **THEN** it reports the no-log fact and ends with ``read it with `hexokit mux capture -L work <pane>` ``
 
 ### Requirement: `fab dispatch kill <change> <stage>`
 
 `kill` SHALL terminate the dispatch by the mechanism its **derived mode** implies, and SHALL be **idempotent** in both cases — an already-dead target is a benign no-op with a clear report, and a missing dispatch record is a clear error rather than a panic or a signal to pid 0:
 
 - **Headless** — `SIGTERM` then `SIGHUP` to the **process group** (`pgid` from `{stage}.yaml`, via `dispatch.KillGroup`: `syscall.Kill(-pgid, SIGTERM)` then `syscall.Kill(-pgid, SIGHUP)`) so the detached command and its children die together. Both signals are graceful (never SIGKILL); SIGHUP is load-bearing because the worker runs under the user's interactive shell, which ignores SIGTERM. Already dead (ESRCH on both) → an already-dead report. Known gap: a worker started with `--timeout` is not fully reached — GNU `timeout` moves itself into its own process group, so the group signals reach only the outer wrapper shell (backlog [13cw]).
-- **Pane** — `rk mux kill <pane> [-L <server>] --force --json` closes the pane on its recorded socket and terminates its worker. An already-gone or restart-aliased pane reports an already-dead no-op. The identity guard runs before kill.
+- **Pane** — `hexokit mux kill <pane> [-L <server>] --force --json` closes the pane on its recorded socket and terminates its worker. An already-gone or restart-aliased pane reports an already-dead no-op. The identity guard runs before kill.
 
 See § CLI Worker Run History for the end written by `kill`. Without a result or exit signal, a killed worker subsequently derives `orphaned` from liveness. An end already recorded as `killed` stays closed.
 
@@ -706,9 +706,9 @@ When the guard declines to reap, the command leaves the worker alone, prints the
 | addressed pane record is `running` or `orphaned` | no-op with a pointer to `fab dispatch kill` |
 | **`dispatch.reap_done: false`** | no-op — the user opted to keep done-worker panes and their scrollback |
 | **pane already gone** (killed by hand, tmux server died) — or **restart-aliased** (pane ID exists, `pane_pid` mismatches) | benign already-gone report — mirroring `kill`'s idempotence, so a re-reap is safe, and identity checking leaves the unrelated pane alone |
-| all three hold | `KillPane(rec.Pane, rec.Server)` calls `rk mux kill` with the recorded socket and reports `reaped pane %N for <change>/<stage>` |
+| all three hold | `KillPane(rec.Pane, rec.Server)` calls `hexokit mux kill` with the recorded socket and reports `reaped pane %N for <change>/<stage>` |
 
-**Exit codes**: Successful reaps and the no-ops above exit `0`. An unresolvable change, a missing or unreadable dispatch record, an unavailable rk for a pane record, or a pane-kill failure exits nonzero. The command reads `dispatch.reap_done` only for a `done` pane record. If the config cannot be read or parsed, it warns on stderr and uses `DefaultDispatchReapDone`.
+**Exit codes**: Successful reaps and the no-ops above exit `0`. An unresolvable change, a missing or unreadable dispatch record, an unavailable hexokit for a pane record, or a pane-kill failure exits nonzero. The command reads `dispatch.reap_done` only for a `done` pane record. If the config cannot be read or parsed, it warns on stderr and uses `DefaultDispatchReapDone`.
 
 `reap` preserves the record, result, prompt, and log, so a reaped pane still derives `done` from its result. Terminal observations can close a run even when the reap guard leaves the worker alone. Cleanup belongs to § Two cleanup paths.
 
@@ -738,7 +738,7 @@ The decision itself is the **pure** `DecideReap(isPane bool, state State, reapDo
 
 ### Requirement: A pane dispatch's identity is `fab-{id}-{stage}` and carries no operator marker
 
-A freshly launched worker SHALL take its pane identity from the dispatch convention — `fab-{4-char-change-id}-{stage}`, composed by `WindowName` — and that string MUST NOT carry an operator mark, in **either** pane shape. The string's **carrier** varies by shape (the tmux **window name** in the new-window shape, the tmux **pane title** in the split shape) but the string does not. The operator's marks — `rk tab mark` / `rk tab note` window options — assert that a window is in the operator's tracked set and that the operator owns its lifecycle, neither of which a pipeline dispatch has. An operator that genuinely tracks a window applies the marks itself. A reused pane keeps the original worker's identity.
+A freshly launched worker SHALL take its pane identity from the dispatch convention — `fab-{4-char-change-id}-{stage}`, composed by `WindowName` — and that string MUST NOT carry an operator mark, in **either** pane shape. The string's **carrier** varies by shape (the tmux **window name** in the new-window shape, the tmux **pane title** in the split shape) but the string does not. The operator's marks — `hexokit tab mark` / `hexokit tab note` window options — assert that a window is in the operator's tracked set and that the operator owns its lifecycle, neither of which a pipeline dispatch has. An operator that genuinely tracks a window applies the marks itself. A reused pane keeps the original worker's identity.
 
 #### Scenario: a dispatch window is identifiable without claiming operator ownership
 
@@ -756,7 +756,7 @@ A freshly launched worker SHALL take its pane identity from the dispatch convent
 
 A user MAY converse with a running pane worker mid-stage. This changes **no** contract: the worker still owes `{stage}-result.yaml`, still ends with the terminal `fab status refresh <change>` epilogue, and still runs no `fab status` **transition** command — **the sequencer owns every transition** (ship/review-pr workers excepted: they self-manage their own stage's transitions per `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr); see [pipeline/execution-skills.md](/pipeline/execution-skills.md) § Status-transition ownership). Steering is human input into the worker's context, exactly like answering a native sub-agent's question. A worker steered away from producing a result needs no new state: it never reaches `done` and surfaces through the never-`done` escalation the sequencer already owns. This is **documentation only** — no code detects, gates, or reports a steered worker.
 
-The sequencer can answer a first-run wall through rk during the judgment rounds for a fresh pane, before stage submission. Continuation goes through the dispatch record and receipt rules for `deliver`. The mechanical senders refuse mid-stage input and a pane occupied by another running stage. `_dispatch.md` § The pane readiness gate owns the judgment-round rule.
+The sequencer can answer a first-run wall through hexokit during the judgment rounds for a fresh pane, before stage submission. Continuation goes through the dispatch record and receipt rules for `deliver`. The mechanical senders refuse mid-stage input and a pane occupied by another running stage. `_dispatch.md` § The pane readiness gate owns the judgment-round rule.
 
 #### Scenario: a steered worker owes the same artifacts
 
@@ -961,7 +961,7 @@ The sequencer can answer a first-run wall through rk during the judgment rounds 
 *Introduced by*: 260702-6sgj-fab-dispatch-command
 
 ### `internal/dispatch` package with thin cmd wiring
-**Decision**: Extract state read/write, wrapper composition (`WrapperArgv`), both state derivations (`DeriveState`, `DerivePaneState`), process signaling, and the pane placement policy (`pane_mode.go`) into `internal/dispatch`, with thin `cmd/fab/dispatch*.go` cobra wiring. The tmux pane helpers and the rk subprocess seam live in `internal/pane`.
+**Decision**: Extract state read/write, wrapper composition (`WrapperArgv`), both state derivations (`DeriveState`, `DerivePaneState`), process signaling, and the pane placement policy (`pane_mode.go`) into `internal/dispatch`, with thin `cmd/fab/dispatch*.go` cobra wiring. The tmux pane helpers and the hexokit subprocess seam live in `internal/pane`.
 **Why**: The status-state machines and wrapper composition are the testable core; the `internal/pane` / `internal/archive` precedent and the need to table-test the pure state machines independent of a launched process or a live tmux server make extraction the clear default. The tmux primitives sit in the platform-independent core (not the build-tagged split) because they are plain subprocess calls with no syscall dependency.
 **Rejected**: Inline in `cmd/fab` (harder to table-test the state derivations without launching a real process).
 *Introduced by*: 260702-6sgj-fab-dispatch-command; *Updated by*: 260810-1lah-provider-generic-pane-verbs
@@ -969,7 +969,7 @@ The sequencer can answer a first-run wall through rk during the judgment rounds 
 ### Pane mechanics and dispatch policy
 
 **Decision**: `internal/pane` handles pane creation and reads, launches
-bounded rk commands, and parses their receipts. `internal/dispatch` makes
+bounded hexokit commands, and parses their receipts. `internal/dispatch` makes
 mode, shape, and placement decisions. The dispatch command layer owns lock,
 record, and history orchestration.
 
@@ -987,7 +987,7 @@ HexoKit can handle drafts and verify submission with one implementation.
 *Introduced by*: 260805-zxe0-interactive-pane-stage-dispatch; *Updated by*: 260808-yilt-dispatch-mode-descent-ladder, 260809-3oz7-pane-readiness-gate-sendkeys-delivery
 
 ### One Pure Selector Owns Preference-Bounded Adapter Descent
-**Decision**: `dispatch.SelectMode` handles forced signals first, then starts at `dispatch.mode` and descends pane → native → headless against independent gig-answer and environment capabilities (pane = tmux, nonempty `start`, and capable rk, headless = `can.run`, native = `NativeAvailabilityFor(can.native, HasNativeModel(model))`). `fab dispatch resolve`, `fab dispatch start`, and `fab dispatch restart` share it; `open` short-circuits it with pane forced, since pane is its premise rather than a result.
+**Decision**: `dispatch.SelectMode` handles forced signals first, then starts at `dispatch.mode` and descends pane → native → headless against independent gig-answer and environment capabilities (pane = tmux, nonempty `start`, and capable hexokit, headless = `can.run`, native = `NativeAvailabilityFor(can.native, HasNativeModel(model))`). `fab dispatch resolve`, `fab dispatch start`, and `fab dispatch restart` share it; `open` short-circuits it with pane forced, since pane is its premise rather than a result.
 **Why**: A single pure matrix keeps resolver output and runtime launch aligned while allowing the launch verbs to contribute a real tmux reachability probe. Preference as a ceiling prevents the runtime from choosing a more interactive or native adapter than the user requested.
 **Rejected**: Command-presence policy, `$TMUX` as the entire default, ascending fallback, skill-side selection, and separate resolver/runtime matrices.
 *Introduced by*: 260808-yilt-dispatch-mode-descent-ladder
@@ -1059,7 +1059,7 @@ HexoKit can handle drafts and verify submission with one implementation.
 ### One-line prompt pointer after spawn
 
 **Decision**: Save the full prompt and send its one-line pointer once through
-`rk mux send` after spawn. Use the same form for continuation.
+`hexokit mux send` after spawn. Use the same form for continuation.
 
 **Why**: A receipt makes prompt submission observable, and the launch command
 works with CLIs that lack positional prompt support. The file keeps the full
@@ -1067,7 +1067,7 @@ instructions available for restart and debugging.
 
 **Rejected**: A positional prompt at spawn, a shorter pane-specific prompt, or
 a Fab-side retry. Another blind paste can duplicate a submission or overwrite
-a staged pointer. rk owns bounded send recovery.
+a staged pointer. hexokit owns bounded send recovery.
 
 *Introduced by*: 260809-3oz7-pane-readiness-gate-sendkeys-delivery,
 261206-lx0f-pane-mechanics-via-rk-mux
@@ -1075,14 +1075,14 @@ a staged pointer. rk owns bounded send recovery.
 ### Foreground takeover precedes readiness
 
 **Decision**: Fab checks tmux's foreground command. A shell reports
-`booting` with a read-only snippet. A non-shell receives rk's readiness
+`booting` with a read-only snippet. A non-shell receives hexokit's readiness
 classification. The sequencer judges first-run walls from the capture.
 
-**Why**: A shell can echo input by itself, and rk's `settled` report can
+**Why**: A shell can echo input by itself, and hexokit's `settled` report can
 describe either a shell or a stable agent screen without a composer.
 The foreground read separates those cases before probing.
 
-**Rejected**: Inferring takeover from rk process-tree membership, which
+**Rejected**: Inferring takeover from hexokit process-tree membership, which
 depends on recognizing the harness. Auto-answering a table of known dialogs
 can press keys into the wrong screen.
 
@@ -1097,13 +1097,13 @@ can press keys into the wrong screen.
 
 ### Delivery marker precedes the send
 
-**Decision**: Save `delivered: true` and the run token before calling rk. A
+**Decision**: Save `delivered: true` and the run token before calling hexokit. A
 confirmed or unverified send keeps the new marker and pairs the run history.
 Other send failures restore the record and stash.
 
-**Why**: The single rk call offers no hook between staging input and pressing
+**Why**: The single hexokit call offers no hook between staging input and pressing
 Enter. If Fab dies during the send, the saved marker blocks a blind resend.
-A deadline can kill rk after submission. Treating that outcome as unverified
+A deadline can kill hexokit after submission. Treating that outcome as unverified
 preserves the record and the history token for later observation.
 
 **Rejected**: Adding a separate delivery state or saving the marker after
@@ -1111,13 +1111,13 @@ verification. A replay after process loss could send the same prompt again.
 
 *Introduced by*: 261206-lx0f-pane-mechanics-via-rk-mux
 
-### Dispatch lock uses bounded rk operations
+### Dispatch lock uses bounded hexokit operations
 
-**Decision**: Set command-specific deadlines and derive the rk part of the
+**Decision**: Set command-specific deadlines and derive the hexokit part of the
 record-lock budget from the longest protected operation sequence.
 
 **Why**: A stuck subprocess must release the record so another command can
-observe or recover the worker. The readiness deadline gives rk time to report
+observe or recover the worker. The readiness deadline gives hexokit time to report
 its own timeout before Fab intervenes.
 
 **Rejected**: An unbounded send or await while holding the record lock. A
@@ -1143,13 +1143,13 @@ disconnected lock timeout that can expire before normal pane I/O completes.
 
 ### Pane dispatches get a `fab-{id}-{stage}` identity, not an operator mark
 **Decision**: A pane dispatch's identity string is `fab-{id}-{stage}` and carries no operator mark — in both pane shapes, whether the string rides a window name or a pane title.
-**Why**: The operator's marks (`rk tab mark` / `rk tab note` window options) assert the window is in the operator's tracked set and that the operator owns its lifecycle. A pipeline dispatch has neither property, so pre-marking would make the operator's tab bar lie about what it tracks. A distinct, greppable name convention gives the same at-a-glance identification without the false claim, and an operator that genuinely tracks a window still applies the marks itself.
+**Why**: The operator's marks (`hexokit tab mark` / `hexokit tab note` window options) assert the window is in the operator's tracked set and that the operator owns its lifecycle. A pipeline dispatch has neither property, so pre-marking would make the operator's tab bar lie about what it tracks. A distinct, greppable name convention gives the same at-a-glance identification without the false claim, and an operator that genuinely tracks a window still applies the marks itself.
 **Rejected**: Marking at creation (falsely signals operator ownership). Leaving the window/pane unlabelled (indistinguishable from an ad-hoc shell tab, and the string is what makes a worker greppable at a glance).
-*Introduced by*: 260805-zxe0-interactive-pane-stage-dispatch; *Updated by*: 260911-4a8m-operator-generic-tracked-items (the operator's marks are rk window options, not name prefixes)
+*Introduced by*: 260805-zxe0-interactive-pane-stage-dispatch; *Updated by*: 260911-4a8m-operator-generic-tracked-items (the operator's marks are hexokit window options, not name prefixes)
 
 ### Pane workers split the dispatching agent's window, with the new window as fallback
 **Decision**: A pane-mode worker opens as a **pane split into the dispatching agent's own window** whenever `$TMUX_PANE` is non-empty and no `--server` was supplied; otherwise it keeps opening as a **new window** named `fab-{id}-{stage}`. The decision is the pure `SelectPaneShape`; both env reads stay in the cobra layer. WHERE inside that window the pane lands is a separate decision — the stacked right column of § Split placement.
-**Why**: The tmux hierarchy is genuinely **two-tier** — an operator opens worktree agents as windows, and each agent dispatches its own stage workers — but pane dispatch collapsed both tiers onto windows, so every stage worker surfaced as another window in the operator's and run-kit's window list, drowning the tier that actually maps to worktrees. Splitting the dispatcher's window puts a worker exactly where its dispatcher is, which is also the layout the native agent-team UI uses, so it reads as intended rather than as clutter. The new-window shape is kept — not replaced — because the two conditions that select it are the two where a split is *impossible*, not merely undesirable: with `--server` the caller's pane id is meaningless on the named socket (pane ids are server-global), and with `$TMUX_PANE` unset there is no pane to split at all. Keeping it as the fallback makes the change additive: every pre-existing caller's output and layout is byte-identical. The stacked column, rather than repeated splits of the dispatcher's own pane, keeps the dispatcher's pane from halving with every worker. Placement degrades rather than fails (a failed sibling probe falls back to `-h`, a failed title set only warns) because both are cosmetic and the worker is already running by then.
+**Why**: The tmux hierarchy is genuinely **two-tier** — an operator opens worktree agents as windows, and each agent dispatches its own stage workers — but pane dispatch collapsed both tiers onto windows, so every stage worker surfaced as another window in the operator's and HexoKit's window list, drowning the tier that actually maps to worktrees. Splitting the dispatcher's window puts a worker exactly where its dispatcher is, which is also the layout the native agent-team UI uses, so it reads as intended rather than as clutter. The new-window shape is kept — not replaced — because the two conditions that select it are the two where a split is *impossible*, not merely undesirable: with `--server` the caller's pane id is meaningless on the named socket (pane ids are server-global), and with `$TMUX_PANE` unset there is no pane to split at all. Keeping it as the fallback makes the change additive: every pre-existing caller's output and layout is byte-identical. The stacked column, rather than repeated splits of the dispatcher's own pane, keeps the dispatcher's pane from halving with every worker. Placement degrades rather than fails (a failed sibling probe falls back to `-h`, a failed title set only warns) because both are cosmetic and the worker is already running by then.
 **Rejected**: Replacing the new-window shape outright (breaks headless sequencers and `--server` callers, which have no pane to split). A `--split`/`--window` flag (the environment already answers the question, and a flag would have to be threaded through every dispatching skill for no added expressiveness). A second record field for the pane title (the string is identical to the window name, so a second field carries no information and would break every existing record's schema for nothing). Splitting `$TMUX_PANE` every time (each worker would halve the dispatcher's pane again, so the third worker leaves the dispatcher unreadable).
 *Introduced by*: off-pipeline follow-up to 260806-mnri-dispatch-worker-lifecycle-supervision (pane dispatch splits the dispatching agent's window)
 
@@ -1160,7 +1160,7 @@ disconnected lock timeout that can expire before normal pane I/O completes.
 *Introduced by*: 260805-zxe0-interactive-pane-stage-dispatch; *Updated by*: 260809-3oz7-pane-readiness-gate-sendkeys-delivery, 261204-o6ke-prose-sweep-cli-references
 
 ### `status --json` carries `server` (omitempty); `logs` remains the copy-pasteable capture source
-**Decision**: The `--json` surface carries `mode` plus `pane`/`window`/`server`/`delivered` for pane dispatches — `server` sourced from the record, omitted when empty. The complete, socket-aware `rk mux capture [-L <server>] <pane>` command is ALSO printed by `fab dispatch logs` on a pane dispatch.
+**Decision**: The `--json` surface carries `mode` plus `pane`/`window`/`server`/`delivered` for pane dispatches — `server` sourced from the record, omitted when empty. The complete, socket-aware `hexokit mux capture [-L <server>] <pane>` command is ALSO printed by `fab dispatch logs` on a pane dispatch.
 **Why**: The socket is now first-class in the JSON surface (the additive-field precedent — existing consumers ignore unknown keys), so programmatic consumers assemble a socket-scoped capture from `--json` alone; `logs` keeps printing the exact command because it is where a reader lands at the moment of need, and it cannot be assembled wrong.
 **Rejected**: Omitting `server` and pointing readers at `logs` (the original shape — it forced every programmatic consumer through a second command for a value the record already holds). Telling readers to hand-assemble the capture command from `--json` without the socket (they would silently omit `-L` and get an empty capture against the wrong socket).
 *Introduced by*: 260805-zxe0-interactive-pane-stage-dispatch; *Updated by*: 260811-yxyi-pane-dispatch-surface-completion

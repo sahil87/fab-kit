@@ -21,7 +21,7 @@ import (
 // command tests see no system layer; clearing every registry-derived variable does
 // the same for the environment layer. Individual tests opt back in with t.Setenv.
 //
-// TestMain puts a scripted rk on PATH so tests control the mux receipts.
+// TestMain puts a scripted hexokit on PATH so tests control the mux receipts.
 func TestMain(m *testing.M) {
 	home, err := os.MkdirTemp("", "fab-cmd-test-home-")
 	if err != nil {
@@ -39,11 +39,11 @@ func TestMain(m *testing.M) {
 	}
 	rkDir, err := os.MkdirTemp("", "fab-cmd-test-rk-")
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "TestMain: creating rk stub dir:", err)
+		fmt.Fprintln(os.Stderr, "TestMain: creating hexokit stub dir:", err)
 		os.Exit(1)
 	}
-	if err := os.WriteFile(filepath.Join(rkDir, "rk"), []byte(rkTestScript), 0o755); err != nil {
-		fmt.Fprintln(os.Stderr, "TestMain: writing rk stub:", err)
+	if err := os.WriteFile(filepath.Join(rkDir, "hexokit"), []byte(rkTestScript), 0o755); err != nil {
+		fmt.Fprintln(os.Stderr, "TestMain: writing hexokit stub:", err)
 		os.Exit(1)
 	}
 	os.Setenv("PATH", rkDir+string(os.PathListSeparator)+os.Getenv("PATH"))
