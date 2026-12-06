@@ -47,13 +47,16 @@ One line per capability, keyed to its command:
 - **Dispatch** — `fab dispatch {resolve,start,open,ready,deliver,restart,status,wait,logs,kill,reap,clean}`
   runs a stage as a worker (the cross-harness CLI adapter), in two modes with two entries:
   `start` launches a detached, tmux-independent one, while a watchable tmux-pane worker is
-  `open`ed, gated with `ready` (can it accept typed input?), then handed its prompt by
-  `deliver`. `restart` relaunches a non-running stage from its persisted prompt, `wait`
+  opened with `open`, checked with `ready`, and handed its prompt by `deliver`. Pane
+  dispatch requires an rk whose `mux send --help` lists `draft_present`. Automatic
+  selection without it tries native, then headless. `restart` relaunches a non-running
+  stage from its persisted prompt, `wait`
   blocks until the stage's state leaves `running` so the caller is woken by a change
   instead of polling for one, and `reap` reclaims a done pane worker's pane (a reported
   no-op for every other dispatch).
-- **Panes / operator** — `fab pane {map,capture,process,open,ready,deliver,kill}` inspects and
-  drives tmux panes; `rk operator` launches the coordination tab.
+- **Panes / operator** — `fab pane map` lists panes and `fab pane open` spawns an agent.
+  Use `rk mux` for readiness, delivery, capture, process inspection, and pane removal.
+  `rk operator` launches the coordination tab.
 - **Config** — `fab config {show,explain,set,unset,init,upgrade}` inspects and
   surgically updates `config.yaml`; `show <key> --origin` gives provenance (add
   `--json` for typed machine-readable rows), `set` refuses out-of-range values, and
@@ -81,8 +84,8 @@ fab is one member of the [shll toolkit](https://shll.ai) and composes with its s
   `/fab-archive` skill) mark the matching backlog entry done.
 - **`gh`** (GitHub CLI) — the ship/review-pr stages use `gh` for PR creation and comment
   triage. Authenticate with `gh auth login` first.
-- **`rk` (HexoKit)** — fab is a pure *consumer* of HexoKit's `@rk_pane_agent_state` tmux
-  pane-option convention (written by `rk agent setup`); `fab pane` reads it to gate `send`.
+- **`rk` (HexoKit)** — pane dispatch calls `rk mux` for readiness, send, capture, and
+  kill. `fab pane map` consumes the agent state installed by `rk agent setup`.
 - **The `/fab-*` skills** — `fab sync` deploys markdown skills (`/fab-new`, `/fab-continue`,
   `/fab-ff`, `/fab-fff`, `/git-pr`, …) into the repo's agent directories. Those skills are
   how a harness actually drives the pipeline; the `fab` binary is their engine.
@@ -105,8 +108,8 @@ the change folder deletion and records it in the archive ledger.
   error), **`2`** usage error (unknown/malformed flag, arg-count violation, unknown
   subcommand, mutually-exclusive flags). Classification is by execution phase, not message
   text — a malformed invocation never reaches its handler.
-- **Special in-handler codes coexist** (not renumbered): `fab pane` verbs use `2` = pane
-  missing, `3` = other tmux failure; `fab docs-index --check` uses `0`/`1`/`2` with
+- **Special exit codes** — `fab pane open` exits `3` on tmux failure.
+  `fab docs-index --check` uses `0`/`1`/`2` with
   `2` = destructive loss; `fab sync` and `fab migrations-status` use `3` = "not a
   fab-managed repo" (a branchable "not applicable here", distinct from the generic `1`).
 

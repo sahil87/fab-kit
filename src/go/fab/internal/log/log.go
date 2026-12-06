@@ -214,8 +214,8 @@ func DispatchStart(changeDir string, run DispatchRun, publish func(string) error
 	return token, err
 }
 
-// NewDispatchToken prepares a token for a pane delivery whose verification and
-// history start will happen after the token is saved to the dispatch record.
+// NewDispatchToken prepares the token saved before rk receives a pane prompt.
+// A successful receipt lets the caller append the matching start.
 func NewDispatchToken(changeDir string) (string, error) {
 	events, err := readDispatchHistory(changeDir)
 	if err != nil {

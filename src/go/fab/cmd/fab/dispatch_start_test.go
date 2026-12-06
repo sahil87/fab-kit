@@ -13,6 +13,7 @@ import (
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/gig/gigtest"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/log"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/shellparse"
 )
 
@@ -817,4 +818,19 @@ func appendProjectConfig(t *testing.T, repoRoot, extra string) {
 		return
 	}
 	mustWrite(t, path, current+extra)
+}
+
+func TestDispatchStart_PanePreferenceDescendsWhenRKIsTooOld(t *testing.T) {
+	repoRoot, id := setupDispatchRepoWithCommands(t, "sh -c 'exit 0'", "sh -c 'sleep 30' _")
+	t.Setenv("TMUX", "/tmp/tmux-test/default,1,0")
+	stubDispatchRKCapability(t, pane.RKTooOld)
+	_, stderr, err := runStartCapturingStderr(t, "prompt", id, "apply")
+	if err != nil || !strings.Contains(stderr, "pane unavailable: rk too old (rk mux send lacks draft_present)") {
+		t.Fatalf("start = %q, %v; want headless descent naming rk's missing capability", stderr, err)
+	}
+	dir := dispatch.DirFor(repoRoot, id)
+	t.Cleanup(func() { waitDispatchDone(t, dir, "apply") })
+	if rec, err := dispatch.Load(dir, "apply"); err != nil || rec.IsPane() {
+		t.Errorf("dispatch = %+v, %v; want headless", rec, err)
+	}
 }

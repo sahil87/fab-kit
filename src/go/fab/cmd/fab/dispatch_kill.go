@@ -15,7 +15,7 @@ func dispatchKillCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "kill <change> <stage>",
 		Short: "Kill the dispatch — the process group (headless) or the tmux pane (pane dispatch); idempotent",
-		Long:  "Terminate the headless process group or tmux pane. Record the run's end in .history.jsonl before terminating a running worker.",
+		Long:  "Terminate a headless process group or close a tmux pane through rk mux kill. Record the run's end in .history.jsonl before terminating a running worker.",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runDispatchKill(cmd, args[0], args[1])
@@ -51,6 +51,12 @@ func runDispatchKill(cmd *cobra.Command, changeArg, stage string) error {
 		return err
 	}
 
+	if rec.IsPane() {
+		if err := rkCapability().Err(); err != nil {
+			return err
+		}
+	}
+
 	// Close a live run before signaling. Once the worker dies, observers can
 	// report orphaned, and they must find its history end already recorded.
 	observed, observeErr := observeDispatch(dir, id, stage, rec)
@@ -71,7 +77,7 @@ func killDispatchWorker(cmd *cobra.Command, changeArg, stage string, rec *dispat
 		// signalling. An already-gone pane is the benign no-op case — and so is a
 		// restart-ALIASED one: the liveness read is identity-checked
 		// (paneWorkerAlive), so a record whose pane_pid no longer matches reports
-		// already-dead and no `kill-pane` is ever sent at the impostor.
+		// already-dead and the impostor is left alone.
 		if !paneWorkerAlive(rec) {
 			fmt.Fprintf(cmd.OutOrStdout(), "dispatch %s/%s already dead (pane %s); nothing to kill\n", changeArg, stage, rec.Pane)
 			return nil

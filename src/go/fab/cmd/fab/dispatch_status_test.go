@@ -250,7 +250,7 @@ func TestDispatchStatus_PaneJSON(t *testing.T) {
 		}
 	}
 	// A socket-scoped pane record carries `server` — the additive field that
-	// lets a consumer assemble `fab pane capture -L <server> <pane>` from
+	// lets a consumer assemble `rk mux capture -L <server> <pane>` from
 	// --json alone.
 	if got.Server != server {
 		t.Errorf("server = %q, want %q", got.Server, server)

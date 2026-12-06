@@ -8,32 +8,9 @@ import (
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 )
 
-// This file holds the POLICY half of PANE-MODE dispatch (`fab dispatch open`):
-// the launch-mode ladder (SelectMode), the pane-shape decision
-// (SelectPaneShape), and worker-COLUMN placement (SplitTarget — which pane a
-// new worker splits, in which direction, and how wide the column is carved).
-//
-// The MECHANICS half — server reachability, the pane creators (OpenWindow,
-// OpenSplitPane, SplitPlacement rendering), pane liveness, pane kill, the
-// readiness gate, and verified delivery — lives in internal/pane, the shared
-// pane layer the CLI-generic `fab pane` primitives and the dispatch
-// bindings both build on. This file's SplitTarget/splitPlacement therefore
-// PRODUCE pane.SplitPlacement values (constructed with pane.SplitRight /
-// pane.SplitBelow); only pane's splitArgs ever renders one into tmux argv.
-//
-// It lives in the platform-INDEPENDENT core rather than the build-tagged
-// dispatch_posix.go / dispatch_windows.go split for the same reason WrapperArgv
-// does: these are pure decisions plus plain tmux SUBPROCESS calls with no
-// syscall dependency, so the code compiles everywhere. Only the headless path's
-// process launch/signal syscalls are platform-split. (Pane mode is still
-// unusable where tmux is absent — but that surfaces as pane.ServerReachable's
-// actionable error, not a compile-time platform split.)
-//
-// Every tmux invocation goes through internal/pane's shared helpers — RunCmd
-// (stdout/stderr/exec-error capture), WithServer (the `-L <name>` argv prefix),
-// and StderrError (surface the child's diagnostic instead of a bare exit
-// status) — so there is exactly one tmux argv builder and one stderr-enrichment
-// convention in the binary.
+// This file selects the dispatch mode and decides where pane workers open.
+// internal/pane handles tmux creation and identity reads and calls rk mux for
+// readiness, delivery, capture, and termination.
 
 // AutoReason names the chosen automatic rung and any prerequisites that forced a
 // descent. It is distinct from Mode so successful launch output can explain the
@@ -124,10 +101,10 @@ func NativeAvailabilityFor(capability, hasNativeModel bool) NativeAvailability {
 // tmux is caller-supplied availability: `fab dispatch resolve` uses $TMUX
 // presence, while dispatch start replaces it with a real reachability result
 // before launching. Native availability is likewise caller-computed from CLI
-// capability and the resolved model. That keeps environment/probe I/O outside this
-// pure function.
+// capability and the resolved model. The caller also probes rk's support for
+// pane mechanics. SelectMode performs no environment reads or probe I/O.
 func SelectMode(paneFlag, headlessFlag, timeoutSet, serverSet bool, preference string,
-	native NativeAvailability, interactiveCommand, headlessCommand bool, tmux TmuxAvailability,
+	native NativeAvailability, interactiveCommand, headlessCommand bool, tmux TmuxAvailability, rk pane.RKAvailability,
 ) (Mode, AutoReason, error) {
 	switch {
 	case paneFlag:
@@ -147,6 +124,8 @@ func SelectMode(paneFlag, headlessFlag, timeoutSet, serverSet bool, preference s
 			skipped = append(skipped, "pane unavailable: "+string(tmux))
 		case !interactiveCommand:
 			skipped = append(skipped, "pane unavailable: no interactive_command")
+		case rk != pane.RKAvailable:
+			skipped = append(skipped, "pane unavailable: "+string(rk))
 		default:
 			return ModePane, preferredReason(ModePane), nil
 		}

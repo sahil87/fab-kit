@@ -16,13 +16,6 @@ import (
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 )
 
-// This file covers `fab dispatch deliver` and `fab dispatch ready` at the COMMAND
-// layer: the guards that decide whether a delivery may happen at all, and the
-// end-to-end delivery into a real tmux pane. The send-keys choreography itself —
-// echo verification, the single retry, the busy confirmation — is unit-tested
-// against a scripted fake in internal/pane/gate_test.go, which is where the
-// retry path can be forced deterministically.
-
 // runDeliver executes `fab dispatch deliver`, returning stdout, stderr, and error.
 func runDeliver(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
@@ -37,58 +30,37 @@ func runDeliver(t *testing.T, args ...string) (stdout, stderr string, err error)
 	return out.String(), errb.String(), err
 }
 
-// pauseDispatchDelivery holds the final verification capture after tmux has
-// processed Enter. Optionally the worker publishes a result on submission.
+// pauseDispatchDelivery holds rk's send receipt after recording the state
+// visible to the subprocess. The fake can also publish a fast worker result.
 func pauseDispatchDelivery(t *testing.T, dir, id, stage, resultOnSubmit string, args ...string) (string, func() error) {
 	t.Helper()
-	tmuxBinary, err := exec.LookPath("tmux")
+	rk, err := exec.LookPath("rk")
 	if err != nil {
-		t.Skip("tmux not available")
+		t.Fatal(err)
 	}
 	control := t.TempDir()
-	t.Setenv("FAB_TEST_DELIVER_TMUX", tmuxBinary)
+	t.Setenv("FAB_TEST_DELIVER_RK", rk)
 	t.Setenv("FAB_TEST_DELIVER_CONTROL", control)
 	t.Setenv("FAB_TEST_DELIVER_RECORD", dispatch.YAMLPath(dir, stage))
 	t.Setenv("FAB_TEST_DELIVER_RESULT", dispatch.ResultPath(dir, stage))
 	t.Setenv("FAB_TEST_DELIVER_RESULT_CONTENT", resultOnSubmit)
-	// The wrapper runs tmux under the ORIGINAL PATH. The resolved tmux may be a
-	// shim (e.g. run-kit's) that looks tmux up on PATH again; with the control
-	// dir first it would find this wrapper and recurse forever.
-	t.Setenv("FAB_TEST_TMUX_PATH", os.Getenv("PATH"))
 	t.Setenv("PATH", control+string(os.PathListSeparator)+os.Getenv("PATH"))
-	const tmuxWrapper = `#!/bin/sh
+	const rkWrapper = `#!/bin/sh
 set -e
 control="$FAB_TEST_DELIVER_CONTROL"
-tmux="$FAB_TEST_DELIVER_TMUX"
-PATH="$FAB_TEST_TMUX_PATH"
-export PATH
+printf '%s\n' "$*" >> "$control/rk-calls"
 case "$*" in
-  *'send-keys -t '*)
-    if [ ! -e "$control/first-key.yaml" ]; then
-      cp "$FAB_TEST_DELIVER_RECORD" "$control/first-key.yaml"
-    fi
-    printf '%s\n' "$*" >> "$control/keys" ;;
-esac
-case "$*" in
-  *'send-keys -t '*' Enter')
-    "$tmux" "$@"
+  'mux send %'*)
+    cp "$FAB_TEST_DELIVER_RECORD" "$control/before-send.yaml"
     if [ -n "$FAB_TEST_DELIVER_RESULT_CONTENT" ]; then
       printf '%s' "$FAB_TEST_DELIVER_RESULT_CONTENT" > "$FAB_TEST_DELIVER_RESULT"
     fi
-    : > "$control/submitted" ;;
-  *'capture-pane '*)
-    if [ -e "$control/submitted" ] && mkdir "$control/paused" 2>/dev/null; then
-      "$tmux" "$@" > "$control/capture"
-      : > "$control/verifying"
-      while [ ! -e "$control/release" ]; do sleep 0.01; done
-      cat "$control/capture"
-    else
-      exec "$tmux" "$@"
-    fi ;;
-  *) exec "$tmux" "$@" ;;
+    : > "$control/verifying"
+    while [ ! -e "$control/release" ]; do sleep 0.01; done ;;
 esac
+exec "$FAB_TEST_DELIVER_RK" "$@"
 `
-	if err := os.WriteFile(filepath.Join(control, "tmux"), []byte(tmuxWrapper), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(control, "rk"), []byte(rkWrapper), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	finished := make(chan struct{})
@@ -116,7 +88,7 @@ esac
 		case <-finished:
 			t.Fatalf("delivery stopped before verification: %v (%s)", deliveryErr, stderr)
 		case <-deadline:
-			t.Fatal("delivery did not reach the verification capture")
+			t.Fatal("delivery did not reach rk send")
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
@@ -490,20 +462,14 @@ func TestDispatchDeliver_PartialStashIsRestored(t *testing.T) {
 	}
 }
 
-// TestDispatchDeliver_Integration is the end-to-end path against a real tmux pane
-// running a non-shell foreground (readyPaneCommand) — enough of an "agent" for the
-// choreography's terms to mean something: it echoes typed text (the echo check)
-// and reacts to Enter (the busy check).
-//
-// It pins the three observable outcomes of a successful delivery: the readiness
-// probe reports `ready`, the pointer reaches the pane, and the record flips to
-// delivered. Together they are what a sequencer reads to know a worker
-// actually has its prompt — the thing the previous spawn-time argument could not
-// tell anyone.
+// TestDispatchDeliver_Integration exercises the dispatch record and worker
+// lifecycle against a private tmux pane with scripted rk receipts.
 func TestDispatchDeliver_Integration(t *testing.T) {
 	repoRoot, id := setupDispatchRepoWithCommands(t, "", "claude")
 	server := "fabtest-deliver"
-	tmux, paneID := newTmuxPane(t, server, readyPaneCommand, 200)
+	_, paneID := newTmuxPane(t, server, readyPaneCommand, 200)
+	callLog := filepath.Join(t.TempDir(), "rk-calls")
+	t.Setenv("FAB_TEST_RK_CALLS", callLog)
 
 	dir := seedPaneDispatch(t, repoRoot, id, "apply", paneID, server)
 	mustWrite(t, dispatch.PromptPath(dir, "apply"), "the full stage prompt\nline two\n")
@@ -512,8 +478,7 @@ func TestDispatchDeliver_Integration(t *testing.T) {
 	// started.
 	mustWrite(t, dispatch.ResultPath(dir, "apply"), "stage: apply\nstatus: success\n")
 
-	// The gate first: a live non-shell foreground echoes the sentinel, so the pane
-	// reads ready and the report is the bare word with no snippet.
+	// The ready receipt produces the bare classification with no snippet.
 	readyOut, err := runReady(t, "abcd", "apply")
 	if err != nil {
 		t.Fatalf("ready: %v", err)
@@ -546,17 +511,14 @@ func TestDispatchDeliver_Integration(t *testing.T) {
 		t.Error("delivery must clear the previous attempt's result file")
 	}
 
-	// The pane really received the POINTER — never the prompt body, which cannot
-	// ride send-keys reliably.
-	captured, err := tmux("capture-pane", "-p", "-t", paneID)
+	calls, err := os.ReadFile(callLog)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(captured, wantPointer) {
-		t.Errorf("pane captured %q, want the pointer naming %s", captured, wantPointer)
-	}
-	if strings.Contains(captured, "line two") {
-		t.Errorf("pane received prompt BODY content (%q); only the pointer is delivered", captured)
+	wantCalls := fmt.Sprintf("mux await --ready %s -L %s --timeout 20 --json\nmux send %s -L %s --force --json Read %s and execute it.\n",
+		paneID, server, paneID, server, wantPointer)
+	if string(calls) != wantCalls {
+		t.Errorf("rk calls = %q, want %q", calls, wantCalls)
 	}
 
 	historyPath := dispatchHistoryPath(repoRoot)
@@ -596,16 +558,6 @@ func TestDispatchDeliver_Integration(t *testing.T) {
 	}
 }
 
-// TestDispatchDeliver_FailedContinuationStaysRecoverable is the fallback path the
-// pane-arm resume rests on: resume is an OPTIMIZATION, so a continuation that
-// fails to deliver must leave the dispatch exactly as it found it — otherwise the
-// record sits at `delivered: true` with no result, derived state `running`, and
-// every recovery verb refuses (`deliver` via the mid-stage guard, `open` via its
-// already-running check), which would make the documented fresh-dispatch fallback
-// unexecutable without an undocumented `fab dispatch kill`.
-//
-// A pane parked behind a wall (echo off, stable screen) is the failure: the
-// readiness precondition refuses both attempts, so nothing is ever submitted.
 func TestDispatchDeliver_ReconcilesResultDuringVerification(t *testing.T) {
 	repoRoot, id := setupDispatchRepo(t, "")
 	const stage, server = "apply", "fabtest-deliver-fast-result"
@@ -613,9 +565,9 @@ func TestDispatchDeliver_ReconcilesResultDuringVerification(t *testing.T) {
 	dir := seedPaneDispatch(t, repoRoot, id, stage, paneID, server)
 	mustWrite(t, dispatch.PromptPath(dir, stage), "apply the change\n")
 	control, finish := pauseDispatchDelivery(t, dir, id, stage, "status: success\n")
-	beforeSend, err := dispatch.Load(control, "first-key")
-	if err != nil || len(beforeSend.Run) != 8 || beforeSend.Delivered {
-		t.Fatalf("first keystroke saw record %+v, %v; want a token with delivery unset", beforeSend, err)
+	beforeSend, err := dispatch.Load(control, "before-send")
+	if err != nil || len(beforeSend.Run) != 8 || !beforeSend.Delivered {
+		t.Fatalf("rk send saw record %+v, %v; want a token with delivery set", beforeSend, err)
 	}
 	resultTime := time.Now().Add(-5 * time.Second).UTC().Truncate(time.Second)
 	if err := os.Chtimes(dispatch.ResultPath(dir, stage), resultTime, resultTime); err != nil {
@@ -645,6 +597,20 @@ func TestDispatchDeliver_ReconcilesResultDuringVerification(t *testing.T) {
 }
 
 func TestDispatchDeliver_FailedContinuationStaysRecoverable(t *testing.T) {
+	for _, name := range []string{"draft_present", "composer_unrecognized", "composer_changed", "probe_failure", "staged_send_failure", "exec error"} {
+		t.Run(name, func(t *testing.T) {
+			if name == "exec error" {
+				t.Setenv("FAB_TEST_RK_SEND_ERROR", "rk could not execute")
+			} else {
+				t.Setenv("FAB_TEST_RK_SEND_FAILURE", name)
+			}
+			testFailedContinuation(t, name)
+		})
+	}
+}
+
+func testFailedContinuation(t *testing.T, reason string) {
+	t.Helper()
 	repoRoot, id := setupDispatchRepoWithCommands(t, "", "claude")
 	server := "fabtest-deliver-fail"
 	_, paneID := newTmuxPane(t, server, parkedPaneCommand, 80)
@@ -667,13 +633,26 @@ func TestDispatchDeliver_FailedContinuationStaysRecoverable(t *testing.T) {
 	if err := os.Chtimes(resultPath, resultTS, resultTS); err != nil {
 		t.Fatal(err)
 	}
-	priorToken := seedDispatchHistory(t, repoRoot, "apply")
+	seedDispatchHistory(t, repoRoot, "apply")
+	prior, err := os.ReadFile(dispatch.YAMLPath(dir, "apply"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exitPath := dispatch.ExitPath(dir, "apply")
+	mustWrite(t, exitPath, "0\n")
 	continuation := filepath.Join(dir, "apply-continuation.md")
 	mustWrite(t, continuation, "rework: fix the thing\n")
 
 	_, stderr, err := runDeliver(t, "abcd", "apply", "--prompt-file", continuation)
-	if err == nil {
-		t.Fatal("delivery into a parked pane must fail")
+	wantError := reason
+	if reason == "exec error" {
+		wantError = "rk could not execute"
+	}
+	if err == nil || !strings.Contains(err.Error(), wantError) {
+		t.Fatalf("failed delivery = %v, want %q", err, wantError)
+	}
+	if (reason == "composer_changed" || reason == "staged_send_failure") && !strings.Contains(err.Error(), "pointer may still be staged") {
+		t.Errorf("failed delivery lacks staged input warning: %v", err)
 	}
 	// The capture snippet is the last thing written to stderr, so it must end its
 	// line — the same shared termination `ready`'s report relies on.
@@ -701,8 +680,11 @@ func TestDispatchDeliver_FailedContinuationStaysRecoverable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Run != priorToken || !after.Delivered {
-		t.Errorf("failed delivery did not restore the prior record: %+v", after)
+	if restored, err := os.ReadFile(dispatch.YAMLPath(dir, "apply")); err != nil || !bytes.Equal(restored, prior) {
+		t.Errorf("dispatch record = %q, %v, want %q", restored, err, prior)
+	}
+	if restored, err := os.ReadFile(exitPath); err != nil || string(restored) != "0\n" {
+		t.Errorf("exit signal = %q, %v, want prior exit signal", restored, err)
 	}
 	running, err := priorRunning(dir, "apply", after)
 	if err != nil {
@@ -710,5 +692,70 @@ func TestDispatchDeliver_FailedContinuationStaysRecoverable(t *testing.T) {
 	}
 	if running {
 		t.Error("a failed continuation left the dispatch reading `running`; the fresh-dispatch fallback would be refused")
+	}
+}
+
+func TestDispatchDeliver_UnverifiedSubmissionPreventsResend(t *testing.T) {
+	repoRoot, id := setupDispatchRepo(t, "")
+	const stage, server = "apply", "fabtest-send-unverified"
+	_, paneID := newTmuxPane(t, server, readyPaneCommand, 80)
+	dir := seedPaneDispatch(t, repoRoot, id, stage, paneID, server)
+	mustWrite(t, dispatch.PromptPath(dir, stage), "prompt\n")
+	mustWrite(t, dispatch.ResultPath(dir, stage), "status: success\n")
+	mustWrite(t, dispatch.ExitPath(dir, stage), "0\n")
+	prior := seedDispatchHistory(t, repoRoot, stage)
+	t.Setenv("FAB_TEST_RK_SEND_FAILURE", "submit_unverified")
+	callLog := filepath.Join(t.TempDir(), "rk-calls")
+	t.Setenv("FAB_TEST_RK_CALLS", callLog)
+
+	out, stderr, err := runDeliver(t, id, stage)
+	if out != "" || err == nil || !strings.Contains(err.Error(), "inspect the pane before any resend") || !strings.Contains(stderr, "READY-PANE") {
+		t.Fatalf("deliver = %q, %q, %v; want an unverified submission and pane evidence", out, stderr, err)
+	}
+	rec, err := dispatch.Load(dir, stage)
+	if err != nil || !rec.Delivered || rec.Run == "" || rec.Run == prior {
+		t.Fatalf("record after unverified submission = %+v, %v", rec, err)
+	}
+	for _, path := range []string{dispatch.ResultPath(dir, stage), dispatch.ExitPath(dir, stage)} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("previous signal %s was restored (%v)", path, err)
+		}
+	}
+	if state, err := runStatus(t, id, stage); err != nil || state != "running\n" {
+		t.Errorf("status = %q, %v; want running", state, err)
+	}
+	if _, _, err := runDeliver(t, id, stage); err == nil || !strings.Contains(err.Error(), "still running") {
+		t.Errorf("second deliver = %v; want mid-stage refusal", err)
+	}
+	calls, err := os.ReadFile(callLog)
+	if err != nil || strings.Count(string(calls), "mux send ") != 1 {
+		t.Errorf("rk calls = %q, %v; want one send", calls, err)
+	}
+}
+
+func TestDispatchDeliver_ShellRefusesBeforeSend(t *testing.T) {
+	repoRoot, id := setupDispatchRepo(t, "")
+	const stage, server = "apply", "fabtest-send-shell"
+	tmux, paneID := newTmuxPane(t, server, "", 80)
+	settledPane(t, tmux, paneID)
+	dir := seedPaneDispatch(t, repoRoot, id, stage, paneID, server)
+	mustWrite(t, dispatch.PromptPath(dir, stage), "prompt\n")
+	mustWrite(t, dispatch.ResultPath(dir, stage), "status: success\n")
+	callLog := filepath.Join(t.TempDir(), "rk-calls")
+	t.Setenv("FAB_TEST_RK_CALLS", callLog)
+
+	_, stderr, err := runDeliver(t, id, stage)
+	if err == nil || !strings.Contains(err.Error(), "pane is booting, not ready") || !strings.Contains(stderr, "--- pane") {
+		t.Fatalf("deliver = %q, %v; want shell refusal with evidence", stderr, err)
+	}
+	if calls, _ := os.ReadFile(callLog); strings.Contains(string(calls), "mux send ") {
+		t.Errorf("sent input to a shell: %s", calls)
+	}
+	if _, err := os.Stat(dispatch.ResultPath(dir, stage)); err != nil {
+		t.Errorf("shell refusal lost previous result: %v", err)
+	}
+	rec, err := dispatch.Load(dir, stage)
+	if err != nil || rec.Delivered || rec.Run != "" {
+		t.Errorf("shell refusal changed record: %+v, %v", rec, err)
 	}
 }

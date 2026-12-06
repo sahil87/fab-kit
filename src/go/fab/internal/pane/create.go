@@ -377,48 +377,26 @@ func PaneAlive(paneID, server string) bool {
 	return ValidatePane(paneID, server) == nil
 }
 
-// KillPane kills a pane dispatch's tmux pane — the pane-mode analogue of the
-// headless path's KillGroup. Killing the pane takes the interactive worker down
-// with it (the pane's process group is tmux's to reap), so there is no separate
-// process signalling.
-//
-// It is IDEMPOTENT in the same shape as KillGroup: an already-gone pane is a
-// benign no-op rather than an error, detected via IsPaneMissing on tmux's
-// stderr (and via the typed *PaneNotFoundError path callers get from
-// PaneAlive). No marker file is written — with no result file present the
-// dispatch derives `orphaned` from the dead pane, per DerivePaneState.
+// KillPane asks rk to close a pane. A pane that has already closed is a no-op.
 func KillPane(paneID, server string) error {
 	if paneID == "" {
 		return fmt.Errorf("no pane recorded for this dispatch")
 	}
-	_, stderr, err := RunCmd("tmux", WithServer(server, "kill-pane", "-t", paneID)...)
-	if err == nil || IsPaneMissing(stderr) {
-		return nil
+	result, err := runRKMuxJSON(rkMuxArgs([]string{"kill"}, paneID, server, "--force", "--json"))
+	if err != nil {
+		if IsPaneMissing([]byte(err.Error())) {
+			return nil
+		}
+		return err
 	}
-	return StderrError(fmt.Errorf("tmux kill-pane: %w", err), stderr)
+	if result.Report != rkReportKilled {
+		return fmt.Errorf("rk kill returned unknown report %q", result.Report)
+	}
+	return nil
 }
 
-// PointerPrompt composes the one-line prompt a pane worker is handed by
-// `fab pane deliver --prompt-file` and `fab dispatch deliver`.
-//
-// The FULL stage prompt is never delivered through tmux: a multi-thousand-token
-// prompt cannot ride send-keys or argv reliably, so a caller persists it to a
-// file (dispatch uses {stage}-prompt.md, the same path and writer the headless
-// path uses) and the worker is later typed a pointer to that path instead.
-//
-// The pointer is DELIVERED POST-SPAWN, not embedded in the launch command. A
-// spawn-time positional argument is fire-and-forget and unverifiable — a
-// CLI tool that silently drops it leaves a worker sitting at an empty prompt
-// while the dispatch reads `running` — and requiring one made pane capability
-// hostage to whether a CLI's CLI happens to accept a positional prompt.
-// Typing it through the gate's send-keys choreography makes delivery a VERIFIED
-// step (echo-checked, submit-confirmed, retried once) and leaves
-// interactive_command as pure launch grammar. See docs/specs/harness-adapters.md
-// § 3.
-//
-// promptPath should be relative to the pane's cwd: dispatch types it
-// REPO-RELATIVE because the worker pane's cwd is the repo root, which keeps the
-// pointer readable and portable across worktrees.
+// PointerPrompt composes the one-line pointer sent to the pane worker after
+// launch. The stage prompt itself stays in the file the pointer names.
 func PointerPrompt(promptPath string) string {
 	return "Read " + promptPath + " and execute it."
 }

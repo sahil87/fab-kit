@@ -30,8 +30,9 @@ func paneOpenCmd() *cobra.Command {
 			"primitive. `fab dispatch open` is the record-keeping\n" +
 			"binding for pipeline workers.\n\n" +
 			"--json emits a single {\"pane\",\"cli\",\"server\"} object instead of the text\n" +
-			"report (server is null for the default socket). Probe the pane with\n" +
-			"`fab pane ready`, then hand it a prompt with `fab pane deliver`.\n\n" +
+			"report (server is null for the default socket). After the agent takes over, use\n" +
+			"`rk mux await --ready <pane>` and `rk mux send <pane> \"<message>\"`. Pass -L if\n" +
+			"the report names a socket.\n\n" +
 			"Exit codes\n" +
 			"  0  Spawned\n" +
 			"  1  Resolution or operational failure (gig error or missing start command)\n" +

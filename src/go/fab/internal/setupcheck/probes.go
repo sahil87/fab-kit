@@ -11,6 +11,7 @@ import (
 	"github.com/sahil87/fab-kit/src/go/fab/internal/config"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/gig"
+	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 )
 
 // ProbeEnvironment reports the machine facts the config's viability depends
@@ -18,16 +19,15 @@ import (
 // internal/dispatch's TmuxAvailability enum — presence/absence only, the same
 // resolution `fab dispatch resolve` uses; a reachability upgrade is dispatch start's
 // job) and the PATH presence of the pipeline's helper tools. gh/yq absence is
-// Warn (pipeline tooling); rk absence is Info — rk is fail-silent optional
-// tooling by the _preamble convention, so its absence must never read as a
-// problem.
+// Warn (pipeline tooling). rk absence is Info because native and headless
+// dispatch can run without it. ProbeDispatchMode evaluates the pane rung.
 func ProbeEnvironment(lookPath LookPathFunc, tmuxEnv string) []Finding {
 	var findings []Finding
 
 	if tmuxEnv != "" {
 		findings = append(findings, Finding{
 			Check: "environment", Severity: OK, Subject: "tmux",
-			Detail: fmt.Sprintf("$TMUX is set — pane rung viable (tmux %s)", dispatch.TmuxAvailable),
+			Detail: fmt.Sprintf("$TMUX is set (tmux %s)", dispatch.TmuxAvailable),
 		})
 	} else {
 		findings = append(findings, Finding{
@@ -43,7 +43,7 @@ func ProbeEnvironment(lookPath LookPathFunc, tmuxEnv string) []Finding {
 	}{
 		{"gh", Warn, "needed by the ship/review-pr stages"},
 		{"yq", Warn, "needed by kit scripts and skills"},
-		{"rk", Info, "optional tooling — every rk use is fail-silent"},
+		{"rk", Info, "required for pane dispatch"},
 	} {
 		if path, err := lookPath(tool.name); err == nil {
 			findings = append(findings, Finding{
@@ -145,8 +145,13 @@ func ProbeDispatchMode(cfg *config.Config, tmuxEnv string) []Finding {
 		tmux = dispatch.TmuxAvailable
 	}
 	native := dispatch.NativeAvailabilityFor(answer.Can.Native, agent.HasNativeModel(answer.Model))
+	hasStart := len(answer.Command.Start) > 0
+	rk := pane.RKAvailable
+	if preference == string(dispatch.ModePane) && tmux == dispatch.TmuxAvailable && hasStart {
+		rk = pane.RKCapability()
+	}
 	mode, reason, err := dispatch.SelectMode(false, false, false, false, preference,
-		native, len(answer.Command.Start) > 0, answer.Can.Run, tmux)
+		native, hasStart, answer.Can.Run, tmux, rk)
 	switch {
 	case err != nil:
 		return []Finding{{

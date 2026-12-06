@@ -9,7 +9,6 @@ import (
 	"github.com/sahil87/fab-kit/src/go/fab/internal/agent"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/dispatch"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/lockfile"
-	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 	"github.com/sahil87/fab-kit/src/go/fab/internal/resolve"
 	"github.com/spf13/cobra"
 )
@@ -22,7 +21,7 @@ import (
 // The two modes have SEPARATE ENTRY VERBS, because they hand a worker its prompt
 // in fundamentally different ways. `start` launches headless, piping the prompt on
 // stdin: one step, no ambiguity. Pane mode takes three — `open` (spawn the pane,
-// deliver nothing), `ready` (a mechanical echo probe the sequencer loops over,
+// deliver nothing), `ready` (an rk readiness probe the sequencer loops over,
 // answering any first-run wall itself), `deliver` (type the prompt pointer and
 // verify it landed) — because a freshly spawned agent TUI may be booting or parked
 // behind a trust dialog, and answering one is judgment the binary cannot do.
@@ -34,8 +33,7 @@ import (
 // internal tick so a sequencer can be woken by a state change instead of
 // polling for one. `reap` is the hygiene verb: it reclaims a DONE pane worker's
 // tmux pane and is a reported no-op for every other dispatch (distinct from `kill`, the
-// recovery verb, which is valid in any state). The family is parallel to, and
-// independent of, `fab pane`'s interactive tmux primitives. See
+// recovery verb, which is valid in any state). Pane mechanics run through rk mux. See
 // docs/specs/harness-adapters.md for the cross-adapter contract.
 func dispatchCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -49,8 +47,7 @@ func dispatchCmd() *cobra.Command {
 			"HEADLESS worker with the prompt on stdin. A fresh PANE launch takes three steps —\n" +
 			"`open` spawns the pane without a prompt, `ready` probes whether it can accept\n" +
 			"typed input (ready / booting / parked, with a capture snippet), and `deliver`\n" +
-			"types the prompt pointer and verifies it landed. The gate exists because a\n" +
-			"fresh agent TUI may be booting or parked behind a first-run wall.\n\n" +
+			"sends the prompt pointer through rk mux. Pane dispatch requires a capable rk.\n\n" +
 			"`restart` relaunches a non-running dispatch from the persisted prompt,\n" +
 			"re-deriving the mode from the current environment. `status` is the one-shot\n" +
 			"probe; `wait` blocks until the state leaves `running` so a poll loop becomes a\n" +
@@ -101,9 +98,9 @@ func resolveDispatchDir(changeArg string) (dir, id string, err error) {
 	return dispatch.DirFor(repoRoot, id), id, nil
 }
 
-// Allow both delivery attempts, three history-lock waits (prior end, start,
+// Allow for the rk send, three history-lock waits (prior end, start,
 // reconciliation), and a margin for subprocess and file I/O.
-const dispatchRecordLockTimeout = pane.DeliveryTimingBudget + 3*lockfile.DefaultTimeout + 10*time.Second
+const dispatchRecordLockTimeout = 45*time.Second + 3*lockfile.DefaultTimeout + 10*time.Second
 
 func lockDispatchRecord(dir, stage string) (func(), error) {
 	if _, ok := agent.GigRoleForStage(stage); !ok {

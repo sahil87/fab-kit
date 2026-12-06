@@ -11,38 +11,10 @@ import (
 	"github.com/sahil87/fab-kit/src/go/fab/internal/pane"
 )
 
-// This file covers `fab dispatch ready`'s REPORT — the surface the sequencer's
-// judgment rounds read. The classification itself is unit-tested against scripted
-// captures in internal/pane/gate_test.go; what can only be pinned here is what
-// a non-`ready` answer actually prints, and that answering at all is a success.
-//
-// The `ready` case rides the end-to-end delivery test in dispatch_deliver_test.go,
-// where a live non-shell pane (readyPaneCommand) echoes the sentinel.
-
-// parkedPaneCommand is a pane that swallows typed input on a stable screen —
-// mechanically indistinguishable from a first-run trust dialog, which is the
-// point: the gate classifies by echo and stability, never by dialog text. `stty
-// -echo` stops the tty echoing what is typed, and `sleep` never reads it.
-const parkedPaneCommand = "stty -echo; echo TRUST-THIS-FOLDER-WALL; exec sleep 300"
-
-// bootingPaneCommand is the same swallowed input on a screen that has not been
-// drawn yet — a TUI still starting rather than a wall holding the input.
-const bootingPaneCommand = "stty -echo; exec sleep 300"
-
-// readyPaneCommand is the live-agent stand-in for every "ready" fixture: a
-// NON-shell foreground that still echoes typed text and reacts to Enter. This
-// fixture changed BECAUSE THE GATE'S SPEC CHANGED (Constitution VII — spec
-// drives tests, never the reverse): the readiness gate now requires agent
-// takeover — while a pane's foreground command is a shell it classifies
-// `booting` and types nothing, because a cooked-mode shell echoes the
-// sentinel by itself (the false-ready window this gate closed). The default
-// shell that previously stood in here can therefore never classify `ready`;
-// `cat` (basename outside the shell set, cooked-mode tty echo, screen
-// advances on Enter) holds every property the choreography asserts without
-// depending on which login shell the host runs. The leading `echo` draws a
-// banner so the pane's settled screen is non-blank — the refusal tests'
-// baseline diff (settledPane/settledCapture) requires one, and a bare `cat`
-// screen stays empty until something is typed.
+// The fixtures keep a non-shell foreground for scripted rk readiness
+// receipts and optionally print a banner for capture assertions.
+const parkedPaneCommand = "echo TRUST-THIS-FOLDER-WALL; exec sleep 300"
+const bootingPaneCommand = "exec sleep 300"
 const readyPaneCommand = "echo READY-PANE; exec cat"
 
 func TestDispatchReady_WaitsForDeliveryAndRefusesMidStageInput(t *testing.T) {
@@ -64,9 +36,9 @@ func TestDispatchReady_WaitsForDeliveryAndRefusesMidStageInput(t *testing.T) {
 	control, finish := pauseDispatchDelivery(t, dir, id, stage, "", "--prompt-file", continuation)
 	current, err := dispatch.Load(dir, stage)
 	if err != nil || !current.Delivered {
-		t.Fatalf("record after Enter = %+v, %v; want delivery marker set", current, err)
+		t.Fatalf("record during rk send = %+v, %v; want delivery marker set", current, err)
 	}
-	keysPath := filepath.Join(control, "keys")
+	keysPath := filepath.Join(control, "rk-calls")
 	before, err := os.ReadFile(keysPath)
 	if err != nil {
 		t.Fatal(err)
@@ -82,15 +54,11 @@ func TestDispatchReady_WaitsForDeliveryAndRefusesMidStageInput(t *testing.T) {
 		t.Fatalf("ready = %v; want mid-stage refusal", err)
 	}
 	if after, err := os.ReadFile(keysPath); err != nil || string(after) != string(before) {
-		t.Fatalf("ready sent input: keys before %q, after %q (%v)", before, after, err)
+		t.Fatalf("ready invoked rk: calls before %q, after %q (%v)", before, after, err)
 	}
 }
 
-// TestDispatchReady_RefusesAMidStageWorker: the probe is a SENDER — it types the
-// sentinel and presses C-u — so it is bound by the same no-input-injection rule as
-// `deliver`. Against a delivered worker still executing its stage it must refuse
-// before touching the keyboard; against the same worker once its result is present
-// (`done`, the sanctioned continuation case) it must still answer.
+// A live worker with an unfinished stage is protected from rk readiness probes.
 func TestDispatchReady_RefusesAMidStageWorker(t *testing.T) {
 	repoRoot, id := setupDispatchRepoWithCommands(t, "", "claude")
 	server := "fabtest-ready-midstage"
@@ -128,11 +96,7 @@ func TestDispatchReady_RefusesAMidStageWorker(t *testing.T) {
 	}
 }
 
-// TestDispatchReady_RefusesAnAliasedPane: a record whose pane ID EXISTS but
-// whose pane_pid no longer matches (the restart-alias) must hit the same
-// gone-worker refusal as a dead pane — the probe is a SENDER, so no sentinel
-// may ever be typed into the impostor. Skipped when tmux is unavailable (the
-// pane must genuinely exist for the mismatch to be real).
+// A pane with a recycled ID is treated as gone before rk can probe it.
 func TestDispatchReady_RefusesAnAliasedPane(t *testing.T) {
 	repoRoot, id := setupDispatchRepoWithCommands(t, "", "claude")
 	server := "fabtest-ready-alias"
@@ -166,16 +130,8 @@ func TestDispatchReady_RefusesAnAliasedPane(t *testing.T) {
 	}
 }
 
-// TestDispatchReady_NonReadyReports pins both non-`ready` answers end to end: the
-// classification line, the pane/socket lines the judgment rounds need to send raw
-// `tmux send-keys` (the socket also rides `status --json` as `server`), the
-// capture snippet that lets the sequencer see WHAT is holding the input, and
-// exit 0 — an observed answer is a success however inconvenient it is, exactly as
-// with `fab dispatch wait`'s timeout.
-//
-// The evidence header rides the snippet: a pane that has drawn nothing yet (the
-// booting row) reports the classification and the pane/socket lines and stops,
-// because a header with nothing under it reads as a truncated report.
+// Non-ready reports include the pane and socket, with a header only when
+// the capture has content.
 func TestDispatchReady_NonReadyReports(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
@@ -191,6 +147,11 @@ func TestDispatchReady_NonReadyReports(t *testing.T) {
 			server := "fabtest-ready-" + string(tt.want)
 			_, paneID := newTmuxPane(t, server, tt.command, 80)
 			seedPaneDispatch(t, repoRoot, id, "apply", paneID, server)
+			report := "running"
+			if tt.want == pane.ReadyParked {
+				report = "settled"
+			}
+			t.Setenv("FAB_TEST_RK_READY_REPORT", report)
 
 			out, err := runReady(t, "abcd", "apply")
 			if err != nil {
@@ -217,6 +178,27 @@ func TestDispatchReady_NonReadyReports(t *testing.T) {
 			// line — otherwise the shell prompt lands on the evidence.
 			if !strings.HasSuffix(out, "\n") {
 				t.Errorf("report = %q, want it to end with a newline", out)
+			}
+		})
+	}
+}
+
+func TestExistingPaneCommandsRequireCapableRK(t *testing.T) {
+	repoRoot, id := setupDispatchRepo(t, "")
+	const stage, server = "apply", "fabtest-rk-required"
+	t.Setenv("TMUX_TMPDIR", tmuxSocketDir(t, server))
+	dir := seedPaneDispatch(t, repoRoot, id, stage, "%99", server)
+	mustWrite(t, dispatch.PromptPath(dir, stage), "prompt\n")
+	mustWrite(t, dispatch.ResultPath(dir, stage), "status: success\n")
+
+	for _, capability := range []pane.RKAvailability{pane.RKNotFound, pane.RKTooOld} {
+		t.Run(string(capability), func(t *testing.T) {
+			stubDispatchRKCapability(t, capability)
+			for _, verb := range []string{"ready", "deliver", "kill", "reap"} {
+				out, stderr, code := runFabCLI(t, "dispatch", verb, id, stage)
+				if code != 1 || out != "" || !strings.Contains(stderr, capability.Err().Error()) {
+					t.Errorf("%s = %q, %q, %d; want operational error %v", verb, out, stderr, code, capability.Err())
+				}
 			}
 		})
 	}

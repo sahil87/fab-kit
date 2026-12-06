@@ -1,0 +1,22 @@
+{"action":"enter","driver":"fab-new","event":"stage-transition","stage":"intake","ts":"2026-12-06T10:17:27Z"}
+{"args":"lx0f fab-kit half: one way to type into a pane — fab dispatch keeps choreography and calls rk mux (await --ready, send, capture, kill, process) for pane mechanics; delete fab pane ready/deliver/capture/kill/process and the raw-tmux gate; pane dispatch requires a delivery-capable rk and falls back to native otherwise","cmd":"fab-new","event":"command","ts":"2026-12-06T10:17:27Z"}
+{"delta":"+3.7","event":"confidence","score":3.7,"trigger":"calc-score","ts":"2026-12-06T10:19:21Z"}
+{"action":"exit","duration_s":114,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-06T10:19:21Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-06T10:19:56Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-06T10:22:12Z"}
+{"action":"start","cli":"codex","effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"e94de7c8","rung":"pane","stage":"apply","ts":"2026-12-06T10:22:24Z"}
+{"action":"done","event":"task","task":"T001","ts":"2026-12-06T10:24:18Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-06T10:25:19Z"}
+{"action":"done","event":"task","task":"T003","ts":"2026-12-06T10:26:28Z"}
+{"action":"done","event":"task","task":"T004","ts":"2026-12-06T10:28:39Z"}
+{"action":"done","event":"task","task":"T005","ts":"2026-12-06T10:30:04Z"}
+{"action":"done","event":"task","task":"T006","ts":"2026-12-06T10:32:09Z"}
+{"action":"done","event":"task","task":"T007","ts":"2026-12-06T10:33:55Z"}
+{"action":"done","event":"task","task":"T008","ts":"2026-12-06T10:36:12Z"}
+{"action":"done","event":"task","task":"T009","ts":"2026-12-06T10:36:57Z"}
+{"action":"done","event":"task","task":"T010","ts":"2026-12-06T10:38:11Z"}
+{"action":"done","event":"task","task":"T011","ts":"2026-12-06T10:39:38Z"}
+{"action":"done","event":"task","task":"T012","ts":"2026-12-06T10:40:21Z"}
+{"action":"end","cli":"codex","duration_s":1149,"effort":"xhigh","event":"dispatch","kind":"fresh","model":"gpt-6.2-sol","run":"e94de7c8","rung":"pane","stage":"apply","state":"done","ts":"2026-12-06T10:41:33Z"}
+{"action":"exit","driver":"fab-fff","duration_s":1249,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-06T10:43:01Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-06T10:43:01Z"}

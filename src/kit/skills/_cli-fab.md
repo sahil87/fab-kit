@@ -35,7 +35,7 @@ metadata:
 | `_cli-fab-lifecycle.md` | Workspace commands (`init`, `upgrade-repo`, `sync`, `update`), `fab config`, `fab doctor`, `fab migrations-status`, `fab kit-path`, `fab setup` |
 | `_cli-fab-pr.md` | `fab impact`, `fab pr-meta`, `fab pr-sync` |
 | `_cli-fab-docs.md` | `fab docs-index` |
-| `_cli-fab-pane.md` | `fab pane`, `fab dispatch` (including `fab dispatch resolve`, the structured which-agent/which-rung query) |
+| `_cli-fab-pane.md` | `fab pane map`, `fab pane open`, `fab dispatch` (including `fab dispatch resolve`, the structured which-agent/which-rung query) |
 
 See `gig skill` for agent selection and launch commands.
 
@@ -51,7 +51,7 @@ See `_cli-fab-lifecycle.md` for workspace command exit semantics and `upgrade-re
 
 ### Exit-Code Convention (`fab-go` commands)
 
-`0` indicates success, `1` operational failure, and `2` invalid usage. The argument parser returns `2` for invalid flags, argument counts, commands, and flag combinations it rejects. Command-level refusals, including some flag conflicts, return `1`. See § fab batch and `_cli-fab-pane.md` § restart for examples. See `_cli-fab-pane.md` § fab pane and `_cli-fab-docs.md` § fab docs-index for their domain-specific exits. Distinguish an exit-`2` usage error from a domain result using stderr.
+`0` indicates success, `1` operational failure, and `2` invalid usage. The argument parser returns `2` for invalid flags, argument counts, commands, and flag combinations it rejects. Command-level refusals, including some flag conflicts, return `1`. See § fab batch and `_cli-fab-pane.md` § restart for examples. See `_cli-fab-pane.md` § fab pane and `_cli-fab-docs.md` § fab docs-index for their domain-specific exits. See § Removed pane verbs in `_cli-fab-pane.md` for the exit-`2` replacement pointers.
 
 ### `<change>` Argument
 

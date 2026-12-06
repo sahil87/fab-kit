@@ -61,8 +61,7 @@ func newRootCmd() *cobra.Command {
 // PersistentPreRunE — is deliberate: PersistentPreRunE runs before cobra's
 // ValidateFlagGroups, so a mutually-exclusive flags-group conflict would be
 // misclassified as operational. Classification thus rides on execution phase,
-// never on message-string matching (mirroring paneValidationExitCode's
-// error-value discipline).
+// independent of the diagnostic text.
 func markRunReached(cmd *cobra.Command, reached *bool) {
 	for _, sub := range cmd.Commands() {
 		markRunReached(sub, reached)

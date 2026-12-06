@@ -1,3 +1,4 @@
+// Package pane manages tmux pane creation, identity reads, and rk mux calls.
 package pane
 
 import (
@@ -12,8 +13,6 @@ import (
 	"time"
 
 	"github.com/sahil87/fab-kit/src/go/fab/internal/resolve"
-	"github.com/sahil87/fab-kit/src/go/fab/internal/status"
-	sf "github.com/sahil87/fab-kit/src/go/fab/internal/statusfile"
 )
 
 // AgentStateOption is the tmux pane user option that carries an agent's
@@ -105,8 +104,7 @@ func StderrError(err error, stderr []byte) error {
 // IsPaneMissing reports whether tmux stderr indicates a missing pane (as
 // opposed to other tmux failures such as a dead server or socket error).
 // Matching is case-insensitive substring, mirroring tmux's "can't find pane"
-// / "no such pane" wording across versions. Shared by ValidatePane and the
-// pane-family exit-code mapping.
+// / "no such pane" wording in tmux and rk diagnostics.
 func IsPaneMissing(stderr []byte) bool {
 	s := strings.ToLower(string(stderr))
 	return strings.Contains(s, "can't find pane") ||
@@ -114,29 +112,13 @@ func IsPaneMissing(stderr []byte) bool {
 		(strings.Contains(s, "pane") && strings.Contains(s, "not found"))
 }
 
-// PaneNotFoundError reports a missing tmux pane. It carries the 2-vs-3
-// exit-code classification for the pane-family scheme (2 = pane missing,
-// 3 = other tmux failure) on the error VALUE — call sites detect it via
-// errors.As instead of string matching. The message is byte-identical to the
-// historical "pane <id> not found" string.
+// PaneNotFoundError reports a missing tmux pane.
 type PaneNotFoundError struct {
 	Pane string
 }
 
 func (e *PaneNotFoundError) Error() string {
 	return fmt.Sprintf("pane %s not found", e.Pane)
-}
-
-// PaneContext holds resolved fab context for a single tmux pane.
-type PaneContext struct {
-	Pane              string
-	CWD               string
-	WorktreeRoot      string
-	WorktreeDisplay   string
-	Change            *string // nil if no active change
-	Stage             *string // nil if no stage
-	AgentState        *string // nil if not applicable
-	AgentIdleDuration *string // nil if not idle
 }
 
 // ValidatePane checks that a tmux pane exists and that the argument is its
@@ -177,168 +159,14 @@ func validatePaneResult(paneID, out string, stderr []byte, err error) error {
 	return nil
 }
 
-// Named tmux keys used by fab's senders. They are constants rather than inline
-// literals because they are tmux GRAMMAR, not text: `send-keys Enter` submits a
-// line while `send-keys -l Enter` types the five characters "Enter", and
-// `C-u` clears the current input line.
-const (
-	KeyEnter = "Enter"
-	KeyClear = "C-u"
-)
-
-// CaptureArgs returns the tmux capture-pane argv for the given pane and line
-// count. `-S -N` sets only the START of the capture window — N lines above the
-// top of the visible screen — so the raw output is N scrollback lines PLUS the
-// entire visible screen (blank-padded to the pane height). It is the
-// raw-material fetch: it guarantees at least N lines of material whenever the
-// pane has that much history; Capture tails the result to the last N. When
-// server is non-empty the argv is prefixed with `-L <server>`.
-//
-// The argv builder and its runner (Capture) live HERE rather than in the cobra
-// layer because three consumers need them: `fab pane capture`, the dispatch
-// readiness probe, and the dispatch delivery choreography. One builder means the
-// three cannot drift on the capture range or the socket prefix.
-func CaptureArgs(server, paneID string, lines int) []string {
-	return WithServer(server, "capture-pane", "-t", paneID, "-p", "-S", fmt.Sprintf("-%d", lines))
-}
-
-// TailLines returns the last n lines of s after stripping TRAILING blank
-// lines — tmux pads the visible screen with empty rows up to the pane height,
-// and a whitespace-only trailing row is indistinguishable from that padding.
-// Blank lines interior to the content are preserved, and every LINE within
-// the returned window is byte-untouched (no per-line trimming). A non-empty
-// result is normalized to end with "\n" — tmux capture output already
-// terminates every line, so for tmux input the window stays byte-identical
-// to tmux's own output; only input lacking a final newline gains one. When
-// nothing remains the result is the empty string. n is
-// assumed >= 1 (the CLI validates --lines >= 1 and the gate passes a
-// constant); it is deliberately distinct from gate.go's Tail, which is the
-// log-file tailer ([]byte, no padding strip) — do not consolidate them.
-func TailLines(s string, n int) string {
-	lines := strings.Split(s, "\n")
-	// strings.Split leaves a trailing "" element when s ends with "\n";
-	// dropping it folds into the padding strip below.
-	end := len(lines)
-	for end > 0 && strings.TrimSpace(lines[end-1]) == "" {
-		end--
-	}
-	if end == 0 {
-		return ""
-	}
-	start := end - n
-	if start < 0 {
-		start = 0
-	}
-	return strings.Join(lines[start:end], "\n") + "\n"
-}
-
-// Capture runs tmux capture-pane and returns the LAST `lines` lines of the
-// pane's content: the raw `-S -N` fetch (see CaptureArgs) is tailed through
-// TailLines, stripping the visible screen's trailing blank padding and taking
-// the last N of what remains. Within that window the bytes are tmux's own,
-// untrimmed. On failure the error names the pane and carries tmux's stderr
-// diagnostic via StderrError.
-//
-// Argument order matches CaptureArgs (and WithServer): server first, then the
-// pane. Builder and runner are same-typed pairs that compile silently when
-// transposed, so the two halves deliberately share one order.
+// Capture returns rk's raw capture bytes for the named pane.
 func Capture(server, paneID string, lines int) (string, error) {
-	out, stderr, err := RunCmd("tmux", CaptureArgs(server, paneID, lines)...)
+	args := rkMuxArgs([]string{"capture"}, paneID, server, "--raw", "-l", strconv.Itoa(lines))
+	out, stderr, err := runRK(args...)
 	if err != nil {
-		return "", StderrError(fmt.Errorf("pane %s: %w", paneID, err), stderr)
+		return "", StderrError(fmt.Errorf("rk capture for pane %s: %w", paneID, err), stderr)
 	}
-	return TailLines(out, lines), nil
-}
-
-// SendLiteralArgs returns the tmux argv for a LITERAL send-keys (`-l`), which
-// stops tmux interpreting key names like "Enter", "Space", or "C-c" appearing
-// inside the text itself. When server is non-empty the argv is prefixed with
-// `-L <server>`.
-func SendLiteralArgs(server, paneID, text string) []string {
-	return WithServer(server, "send-keys", "-t", paneID, "-l", text)
-}
-
-// SendKeyArgs returns the tmux argv for a NAMED key send-keys (no `-l`), e.g.
-// "Enter" or "C-u". Literal text and named keys are deliberately separate
-// builders: the `-l` flag is exactly what distinguishes them, and a single
-// builder with a boolean would put that distinction at every call site.
-func SendKeyArgs(server, paneID, key string) []string {
-	return WithServer(server, "send-keys", "-t", paneID, key)
-}
-
-// InModeArgs returns the tmux argv that reads a pane's `#{pane_in_mode}` —
-// whether the pane is currently in a mode (copy-mode from a human scrolling
-// up, choose-tree, clock, …). When server is non-empty the argv is prefixed
-// with `-L <server>`.
-func InModeArgs(server, paneID string) []string {
-	return WithServer(server, "display-message", "-p", "-t", paneID, "#{pane_in_mode}")
-}
-
-// CancelModeArgs returns the tmux argv that exits whatever mode a pane is in
-// (`send-keys -X cancel`), returning it to its live tail. Only valid against
-// a pane that IS in a mode — tmux errors otherwise, which is why the guard
-// below keeps the cancel conditional on the probe.
-func CancelModeArgs(server, paneID string) []string {
-	return WithServer(server, "send-keys", "-X", "-t", paneID, "cancel")
-}
-
-// paneInMode is the pure decision half of the pre-send mode guard: it maps
-// the `#{pane_in_mode}` probe output to whether a cancel is needed.
-func paneInMode(probeOut string) bool {
-	return strings.TrimSpace(probeOut) == "1"
-}
-
-// ensureNoMode is the pre-send mode guard: keys sent into a pane that is in a
-// mode are consumed as mode key bindings — send-keys exits 0 and nothing
-// reaches the application (a pane a human left scrolled up in copy-mode
-// silently eats a delivery). Probe `#{pane_in_mode}` and cancel the mode when
-// set, so the send that follows lands at the live prompt. Mode commands
-// (`send-keys -X`) are not blocked by a read-only client, so the guard works
-// even where ordinary sends need the writable-client workaround.
-func ensureNoMode(server, paneID string) error {
-	out, stderr, err := RunCmd("tmux", InModeArgs(server, paneID)...)
-	if err != nil {
-		return StderrError(fmt.Errorf("pane %s: %w", paneID, err), stderr)
-	}
-	if !paneInMode(out) {
-		return nil
-	}
-	if _, stderr, err := RunCmd("tmux", CancelModeArgs(server, paneID)...); err != nil {
-		return StderrError(fmt.Errorf("pane %s: cancel mode: %w", paneID, err), stderr)
-	}
-	return nil
-}
-
-// SendLiteral sends text to a pane as literal characters, submitting nothing.
-// Server-first, matching SendLiteralArgs (see Capture on why the pairs share
-// one order). Runs the pre-send mode guard first (see ensureNoMode); the
-// guard lives at this seam rather than in runSend because every Go sender
-// funnels through SendLiteral/SendKey and runSend has no server in hand.
-func SendLiteral(server, paneID, text string) error {
-	if err := ensureNoMode(server, paneID); err != nil {
-		return err
-	}
-	return runSend(SendLiteralArgs(server, paneID, text), paneID, text)
-}
-
-// SendKey sends a single named key (e.g. "Enter", "C-u") to a pane.
-// Server-first, matching SendKeyArgs. Runs the pre-send mode guard first
-// (see ensureNoMode).
-func SendKey(server, paneID, key string) error {
-	if err := ensureNoMode(server, paneID); err != nil {
-		return err
-	}
-	return runSend(SendKeyArgs(server, paneID, key), paneID, key)
-}
-
-// runSend executes a send-keys argv, surfacing tmux's own stderr rather than a
-// bare exit status. `what` names the text or key that was sent and only shapes
-// the diagnostic.
-func runSend(args []string, paneID, what string) error {
-	if _, stderr, err := RunCmd("tmux", args...); err != nil {
-		return StderrError(fmt.Errorf("tmux send-keys %q to %s: %w", what, paneID, err), stderr)
-	}
-	return nil
+	return out, nil
 }
 
 // shellCommands is the fixed set of shell names IsShellCommand matches
@@ -350,13 +178,7 @@ var shellCommands = map[string]bool{
 	"ksh": true, "tcsh": true, "csh": true, "nu": true,
 }
 
-// IsShellCommand reports whether cmd's basename is a known shell. It is the
-// readiness gate's direct agent-takeover precondition and the operator's
-// trigger for a process-tree liveness confirmation before agent_exited is
-// emitted. The latter confirmation is required because an interactive spawn's
-// non-interactive wrapper shell can remain the foreground process-group leader
-// while its live agent child runs. An empty command (legacy enumeration line)
-// never matches.
+// IsShellCommand reports whether the foreground command's basename is a known shell.
 func IsShellCommand(cmd string) bool {
 	if cmd == "" {
 		return false
@@ -372,14 +194,7 @@ func CurrentCommandArgs(server, paneID string) []string {
 	return WithServer(server, "display-message", "-p", "-t", paneID, "#{pane_current_command}")
 }
 
-// CurrentCommand returns a pane's foreground command, trimmed. It is the
-// readiness gate's agent-takeover precondition (a shell foreground means the
-// CLI binary has not taken the tty yet, so there is no agent to probe)
-// and the operator's trigger for process-tree liveness confirmation.
-// Server-first, matching
-// Capture/SendLiteral (see Capture on why the pairs share one order). On
-// failure the error names the pane and carries tmux's stderr diagnostic via
-// StderrError.
+// CurrentCommand returns the foreground command used by the dispatch takeover check.
 func CurrentCommand(server, paneID string) (string, error) {
 	out, stderr, err := RunCmd("tmux", CurrentCommandArgs(server, paneID)...)
 	if err != nil {
@@ -431,7 +246,7 @@ func parseLivePanePID(paneID, output string) (int, error) {
 const listPanePIDsTimeout = 10 * time.Second
 
 // panePIDsRunner is the injectable subprocess seam for ListPanePIDs (the
-// rkAwaitRunner precedent): argv-only tmux, never a shell string, bounded by
+// runRK precedent): argv-only tmux, never a shell string, bounded by
 // listPanePIDsTimeout.
 var panePIDsRunner = func(server string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), listPanePIDsTimeout)
@@ -443,7 +258,7 @@ var panePIDsRunner = func(server string) (string, error) {
 // ListPanePIDs returns every pane's shell pid on the server, keyed by pane id
 // — ONE batched `tmux list-panes -a -F '#{pane_id} #{pane_pid}'` call (the
 // operator tick's per-tick fingerprint snapshot: O(1) subprocesses regardless
-// of fleet size, plain tmux so rk-less servers work). If server is non-empty,
+// of fleet size). If server is non-empty,
 // the tmux invocation is scoped to that server via `-L <server>`.
 func ListPanePIDs(server string) (map[string]int, error) {
 	out, err := panePIDsRunner(server)
@@ -474,87 +289,6 @@ func parsePanePIDLines(output string) map[string]int {
 		pids[id] = pid
 	}
 	return pids
-}
-
-// ResolvePaneContext resolves the fab context for a given tmux pane.
-// mainRoot is the main worktree root used for computing relative display paths.
-// Pass "" if unknown — WorktreeDisplay will fall back to filepath.Base.
-// If server is non-empty, the tmux invocation is scoped to that server via
-// `-L <server>`; file reads and git-worktree detection are independent of the
-// tmux server.
-//
-// Agent-state resolution is independent of whether a change is active — a pane
-// running any instrumented agent in "discussion mode" (no change), a git repo
-// without a fab/ directory, or a non-git directory still populates AgentState
-// when the pane carries the agent-state option. It is resolved before the
-// git/fab early returns for exactly that reason (see the resolution block), so
-// map/capture agree on every pane class.
-func ResolvePaneContext(paneID, mainRoot, server string) (*PaneContext, error) {
-	// Get pane CWD
-	out, err := exec.Command("tmux", WithServer(server, "display-message", "-t", paneID, "-p", "#{pane_current_path}")...).Output()
-	if err != nil {
-		return nil, fmt.Errorf("tmux display-message: %w", err)
-	}
-	cwd := strings.TrimSpace(string(out))
-
-	ctx := &PaneContext{
-		Pane: paneID,
-		CWD:  cwd,
-	}
-
-	// Agent resolution — the AGENT axis is fully independent of the CHANGE
-	// axis, so it MUST be resolved BEFORE the not-a-git-repo / no-fab-dir
-	// early returns below. Otherwise a non-fab pane carrying an agent-state option
-	// would resolve to unknown here while `pane map` (which reads the option
-	// off every pane's list-panes row) shows its real state — the two readers
-	// would disagree, and `pane capture` would report unknown for a pane the
-	// map shows as idle. Reading the option first keeps both readers
-	// (map/capture) in agreement for every pane class: non-git, git but
-	// no fab/, and fab. Reads the agent-state pane option (written by
-	// run-kit's rk agent setup), so discussion-mode panes and non-Claude
-	// agents (codex/copilot/gemini) are covered uniformly; an absent or
-	// unparseable option leaves AgentState nil (unknown).
-	state, idleDur := AgentDisplayFromOption(ReadAgentStateOption(paneID, server))
-	if state != "" {
-		ctx.AgentState = &state
-	}
-	if idleDur != "" {
-		ctx.AgentIdleDuration = &idleDur
-	}
-
-	// Resolve git worktree root
-	wtRoot, err := GitWorktreeRoot(cwd)
-	if err != nil {
-		// Not in a git repo
-		ctx.WorktreeRoot = cwd
-		ctx.WorktreeDisplay = filepath.Base(cwd) + "/"
-		return ctx, nil
-	}
-	ctx.WorktreeRoot = wtRoot
-
-	// Set worktree display using the same logic as pane map
-	ctx.WorktreeDisplay = WorktreeDisplayPath(wtRoot, mainRoot)
-
-	// Check for fab/ directory
-	fabDir := filepath.Join(wtRoot, "fab")
-	if _, err := os.Stat(fabDir); os.IsNotExist(err) {
-		return ctx, nil
-	}
-
-	// Read .fab-status.yaml symlink for the active change (independent axis).
-	_, folderName := ReadFabCurrent(wtRoot)
-	if folderName != "" {
-		ctx.Change = &folderName
-
-		// Read stage from .status.yaml
-		statusPath := filepath.Join(fabDir, "changes", folderName, ".status.yaml")
-		if statusFile, err := sf.Load(statusPath); err == nil {
-			stage, _ := status.DisplayStage(statusFile)
-			ctx.Stage = &stage
-		}
-	}
-
-	return ctx, nil
 }
 
 // FindMainWorktreeRoot returns the main worktree root by parsing
@@ -701,12 +435,7 @@ func AgentStateDurationFromOption(raw string) (state, stateDuration string) {
 // @rk_pane_agent_state`. The `-v` flag returns the bare value when the option is
 // SET. An *unset* option is not an empty-stdout success: on tmux 3.6a
 // `show-options -pv` for a missing option exits 1 with an error on stderr and
-// no stdout — so the common "no state written for this pane" case surfaces as
-// a non-zero exit, handled by the error branch below (which also absorbs a
-// missing pane or dead server). The error branch therefore exists to map ALL
-// of these — unset option, missing pane, dead server — to the unknown state:
-// capture validates pane existence separately, so an option-read failure
-// degrades to unknown rather than erroring out.
+// no stdout. An unset option, missing pane, or dead server yields unknown.
 // If server is non-empty, the invocation is scoped via `-L <server>`.
 //
 // An empty paneID returns "" (unknown) without touching tmux: `show-options
