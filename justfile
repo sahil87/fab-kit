@@ -65,18 +65,21 @@ dist-kit:
 _build-binary src_dir cmd_path name os arch ldflags="":
     mkdir -p dist/bin && cd {{src_dir}} && CGO_ENABLED=0 GOOS={{os}} GOARCH={{arch}} go build -ldflags '{{ldflags}}' -o ../../../dist/bin/{{name}}-{{os}}-{{arch}} {{cmd_path}}
 
-# Cross-compile all binaries for a specific target (3 binaries)
-build-target os arch:
-    just _build-binary src/go/fab ./cmd/fab fab-go {{os}} {{arch}} '{{fab_ldflags}}'
-    just _build-binary src/go/fab-kit ./cmd/fab-kit fab-kit {{os}} {{arch}} '{{fab_kit_ldflags}}'
+# Cross-compile all binaries for a specific target (3 binaries).
+# release_ldflags is extra linker flags for the two binaries that record usage
+# (fab-go, fab-kit). Only the release workflow passes any: its release stamp.
+# Every local build leaves it empty, so local builds record nothing.
+build-target os arch release_ldflags="":
+    just _build-binary src/go/fab ./cmd/fab fab-go {{os}} {{arch}} '{{ trim(fab_ldflags + " " + release_ldflags) }}'
+    just _build-binary src/go/fab-kit ./cmd/fab-kit fab-kit {{os}} {{arch}} '{{ trim(fab_kit_ldflags + " " + release_ldflags) }}'
     just _build-binary src/go/fab-kit ./cmd/fab fab {{os}} {{arch}} '{{fab_kit_ldflags}}'
 
 # Cross-compile all binaries for all release targets (3 binaries x 4 platforms = 12)
-build-all:
-    just build-target darwin arm64
-    just build-target darwin amd64
-    just build-target linux arm64
-    just build-target linux amd64
+build-all release_ldflags="":
+    just build-target darwin arm64 '{{release_ldflags}}'
+    just build-target darwin amd64 '{{release_ldflags}}'
+    just build-target linux arm64 '{{release_ldflags}}'
+    just build-target linux amd64 '{{release_ldflags}}'
 
 # Package kit archives into dist/ (per-platform: kit content + fab-go)
 package-kit:
@@ -94,7 +97,8 @@ release-notes tag="":
 brew-formula tag="":
     {{scripts}}/brew-formula.sh {{tag}}
 
-# Full release pipeline (everything CI runs, minus token-gated uploads)
+# Full release pipeline (everything CI runs, minus token-gated uploads and the
+# release stamp, so these binaries record no usage)
 dist: dist-kit build-all package-kit package-brew
 
 # Remove all build artifacts

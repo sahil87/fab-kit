@@ -105,8 +105,6 @@ fab status start|advance|finish|reset|skip|fail <change> <stage>
 cd src/go/fab && go test ./...
 ```
 
-**Local builds and telemetry:** `just build` and `just install` stamp the binaries with the version in `src/kit/VERSION`, so the usage sender (see [Telemetry](README.md#telemetry)) treats them as a release and they report like one. Set `DO_NOT_TRACK=1` or run `shll telemetry disable` if you do not want your local builds counted. Tests and the `just demo` rig never report.
-
 For complete documentation, see:
 - [docs/memory/pipeline/schemas.md](docs/memory/pipeline/schemas.md) — stage/state schemas and `.status.yaml` reference
 - [src/kit/skills/_cli-fab.md](src/kit/skills/_cli-fab.md) — the core `fab` CLI reference and the routing table to the family references (`_cli-fab-lifecycle.md`, `_cli-fab-pr.md`, `_cli-fab-docs.md`, `_cli-fab-pane.md`); a CLI change updates the reference that owns its command family, per the constitution

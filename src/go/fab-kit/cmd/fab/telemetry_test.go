@@ -10,19 +10,19 @@ import (
 	"testing"
 )
 
-// telemetryModule is the shared usage sender the fab-kit manager and the
-// fab-go runtime import.
+// telemetryModule is the toolkit's shared usage library, which the fab-kit
+// manager and the fab-go runtime import.
 const telemetryModule = "github.com/sahil87/shll/src/telemetry"
 
-// The router never reports usage. It hands every command off with a
-// process-replacing exec (syscall.Exec in execFabKit and execFabGo), so a ping
-// started here would die with the process image before it was sent, and one
-// awaited here would hold up every command and then be repeated by the binary
-// that actually runs it. The manager and the runtime report instead; this
-// guard keeps the sender out of the router's build altogether, which is what
-// makes "one use of fab, at most one ping" true for the router/runtime pair.
+// The router never records usage. It hands every command off with a
+// process-replacing exec (syscall.Exec in execFabKit and execFabGo), and the
+// binary that runs the command records it, under its own version. A router
+// that recorded too would add a second version for the same use. Its only
+// part is to hand its own path over (routerExeEnv), so the runtime can say how
+// fab-kit was installed. This guard keeps the library out of the router's
+// build altogether.
 //
-// Package internal is checked too: the router links it, so a sender imported
+// Package internal is checked too: the router links it, so a library imported
 // there would ride along into this binary.
 func TestRouterDoesNotLinkTheUsageSender(t *testing.T) {
 	for _, dir := range []string{".", filepath.Join("..", "..", "internal")} {
@@ -48,7 +48,7 @@ func TestRouterDoesNotLinkTheUsageSender(t *testing.T) {
 					t.Fatal(err)
 				}
 				if imported == telemetryModule || strings.HasPrefix(imported, telemetryModule+"/") {
-					t.Errorf("%s imports %s: the router must not carry the usage sender", path, imported)
+					t.Errorf("%s imports %s: the router must not carry the usage library", path, imported)
 				}
 			}
 		}

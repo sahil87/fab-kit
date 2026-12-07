@@ -32,7 +32,7 @@ The script generates a fixture Git project on `main` with a fixed commit identit
 
 The rig's fake `gig` answers `gig who <role> … --json` with a schema-1 envelope naming the requested role. Other calls print `fake gig: <args>`. The rig shadows `claude`, `codex`, `hexokit`, `wt`, `gh`, and `tmux` with stubs that report unavailability on stderr and exit 127.
 
-Each command runs via `bash -c` in the fixture, with stdin from `/dev/null`. `env -i` supplies the rig's `HOME` and `PATH`, `TERM=xterm-256color`, `LANG=C.UTF-8`, `NO_COLOR=1`, and `DO_NOT_TRACK=1`. Fixture setup's `env -i` carries `DO_NOT_TRACK=1` too. The builds are stamped with the real kit version, so without it the shared usage sender would treat them as releases; with it a rig build never reports and never prints the sender's one-time notice. The pinned environment in `demo_test.go` carries the same variable. The PATH searches the rig's `bin/` before `/usr/bin:/bin`. The script applies `timeout -k 1s 10s` or `gtimeout -k 1s 10s` when available, and runs directly when both timers are absent. It captures stdout, stderr, and the exit code separately. A command's nonzero exit goes into the transcript and later commands still run.
+Each command runs via `bash -c` in the fixture, with stdin from `/dev/null`. `env -i` supplies the rig's `HOME` and `PATH`, `TERM=xterm-256color`, `LANG=C.UTF-8`, `NO_COLOR=1`, and `DO_NOT_TRACK=1`. Fixture setup's `env -i` carries `DO_NOT_TRACK=1` too. Rig builds carry no release stamp, so a current tree's binaries record no usage on their own. The variable covers the Before pass, which can build a tree from before the stamp existed: there it keeps the build from recording and from printing the usage library's one-time notice. The pinned environment in `demo_test.go` carries the same variable. The PATH searches the rig's `bin/` before `/usr/bin:/bin`. The script applies `timeout -k 1s 10s` or `gtimeout -k 1s 10s` when available, and runs directly when both timers are absent. It captures stdout, stderr, and the exit code separately. A command's nonzero exit goes into the transcript and later commands still run.
 
 ### Publication, reports, and failures
 
@@ -88,8 +88,8 @@ The `fab/project/context.md` evidence table maps CLI behavior and kit content co
 
 **Decision**: Both of the rig's `env -i` environments set `DO_NOT_TRACK=1`.
 
-**Why**: Rig binaries carry the release version from `src/kit/VERSION`, which the shared usage sender counts as a release. The variable keeps `just demo` from reporting from a throwaway home and from printing the one-time notice into a developer's terminal during fixture setup.
+**Why**: Rig binaries carry the release version from `src/kit/VERSION` and no release stamp, so a current tree's rig build records nothing. The Before pass builds whatever ref it is given, and a tree from before the release stamp counts that version as a release. The variable keeps `just demo` from recording or sending from a throwaway home on any tree it builds, and from printing the one-time notice into a developer's terminal during fixture setup.
 
 **Rejected**: Stamping rig builds with a development version, which would change the version strings the transcripts show.
 
-*Introduced by*: 261206-75px-shared-telemetry-ping
+*Introduced by*: 261206-75px-shared-telemetry-ping; *Updated by*: 261207-telemetry-v2 (off-pipeline, PR #764)

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/sahil87/fab-kit/src/go/fab-kit/internal"
@@ -17,6 +18,46 @@ var version = "dev"
 // from the shared internal.LifecycleCommands table (the single source of
 // truth for the workspace command set).
 var fabKitArgs = internal.LifecycleCommandSet()
+
+// routerExeEnv is internal plumbing between this router and the fab-go
+// runtime, not a setting. The router sets it at every hand-off to its own
+// resolved executable path. The runtime lives in the ~/.fab-kit cache, so its
+// own path never says how fab-kit was installed; it passes this one to the
+// usage library, which reads the install channel (brew or other) from it.
+// fab-kit ignores the variable and only hands it down to a runtime it runs.
+const routerExeEnv = "FAB_ROUTER_EXE"
+
+// routerExe is this router's executable path with symlinks resolved, or ""
+// when it cannot be determined.
+func routerExe() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	return exe
+}
+
+// handOffEnv returns environ with exactly one routerExeEnv entry, set to exe,
+// or none when exe is empty. syscall.Exec passes the slice through without
+// de-duplication and Go's Getenv reads the first match, so an inherited entry
+// (another router's path, from a fab that started the shell this one runs in)
+// is dropped rather than appended to.
+func handOffEnv(environ []string, exe string) []string {
+	prefix := routerExeEnv + "="
+	env := make([]string, 0, len(environ)+1)
+	for _, kv := range environ {
+		if !strings.HasPrefix(kv, prefix) {
+			env = append(env, kv)
+		}
+	}
+	if exe == "" {
+		return env
+	}
+	return append(env, prefix+exe)
+}
 
 func main() {
 	if len(os.Args) < 2 {
@@ -56,7 +97,7 @@ func execFabKit(args []string) {
 		bin = filepath.Join(filepath.Dir(self), "fab-kit")
 	}
 	argv := append([]string{bin}, args...)
-	if err := syscall.Exec(bin, argv, os.Environ()); err != nil {
+	if err := syscall.Exec(bin, argv, handOffEnv(os.Environ(), routerExe())); err != nil {
 		fmt.Fprintf(os.Stderr, "ERROR: cannot exec fab-kit: %s\n", err)
 		os.Exit(1)
 	}
@@ -88,7 +129,7 @@ func execFabGo(args []string) {
 	}
 
 	argv := append([]string{bin}, args...)
-	if err := syscall.Exec(bin, argv, os.Environ()); err != nil {
+	if err := syscall.Exec(bin, argv, handOffEnv(os.Environ(), routerExe())); err != nil {
 		fmt.Fprintf(os.Stderr, "ERROR: cannot exec fab-go: %s\n", err)
 		os.Exit(1)
 	}

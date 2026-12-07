@@ -74,8 +74,12 @@ jobs:
       - name: Assemble dist/kit/
         run: just dist-kit
 
+      # The one place a binary is stamped as an official release. fab-go and
+      # fab-kit record usage only with this stamp, so `just build`, `just
+      # install`, `just dist` and the demo rig, which stamp the same x.y.z
+      # version, record nothing.
       - name: Build all targets
-        run: just build-all
+        run: just build-all '-X main.telemetryRelease=true'
 
       - name: Package kit archives
         run: just package-kit

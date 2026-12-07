@@ -34,7 +34,8 @@ type collector struct {
 }
 
 // newCollector isolates the sender (temporary HOME, CI and DO_NOT_TRACK
-// cleared, notice long since shown) and stamps this binary as a release.
+// cleared, notice long since shown, the upload run inside this process) and
+// stamps this binary as a release build with a release version.
 func newCollector(t *testing.T) *collector {
 	t.Helper()
 	c := &collector{arrived: make(chan struct{}, 16)}
@@ -50,7 +51,32 @@ func newCollector(t *testing.T) *collector {
 	t.Cleanup(server.Close)
 	telemetrytest.Isolate(t, server.URL)
 	stampVersion(t, releaseVersion)
+	stampRelease(t, "true")
 	return c
+}
+
+// stampRelease stands in for the release workflow's
+// -X main.telemetryRelease=true, or with "" for a build without it.
+func stampRelease(t *testing.T, stamp string) {
+	t.Helper()
+	orig := telemetryRelease
+	telemetryRelease = stamp
+	t.Cleanup(func() { telemetryRelease = orig })
+}
+
+// recorded reports whether a use of fab-kit has been written to the isolated
+// home's state file.
+func recorded(t *testing.T) bool {
+	t.Helper()
+	dir, err := telemetry.StateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = os.Stat(filepath.Join(dir, telemetryTool+".json"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return err == nil
 }
 
 func stampVersion(t *testing.T, v string) {
@@ -134,6 +160,47 @@ func TestRunCountedPingsOncePerDay(t *testing.T) {
 	}
 }
 
+// Only a binary the release workflow built records. `just build` stamps the
+// same plain x.y.z version a release carries, so the version alone cannot
+// keep a contributor's local build out: without the release stamp runCounted
+// never calls into the library.
+func TestRunCountedRecordsOnlyFromAReleaseBuild(t *testing.T) {
+	for _, stamp := range []string{"", "false", "1"} {
+		t.Run("unstamped "+stamp, func(t *testing.T) {
+			c := newCollector(t)
+			stampRelease(t, stamp)
+			managedRepo(t, releaseVersion)
+			for _, args := range [][]string{{"doctor"}, {"sync"}} {
+				if code := runCounted(args, func() int { return 7 }); code != 7 {
+					t.Errorf("runCounted returned %d, want the command's 7", code)
+				}
+			}
+			if ping != nil {
+				t.Error("a build without the release stamp started the usage library")
+			}
+			if recorded(t) {
+				t.Error("a build without the release stamp recorded a use")
+			}
+			if got := c.count(); got != 0 {
+				t.Errorf("a build without the release stamp sent %d pings, want 0", got)
+			}
+		})
+	}
+	t.Run("stamped", func(t *testing.T) {
+		c := newCollector(t)
+		runCounted([]string{"doctor"}, c.used(t))
+		if !recorded(t) {
+			t.Error("a release build recorded no use")
+		}
+		if got := c.count(); got != 1 {
+			t.Errorf("a release build sent %d pings, want 1", got)
+		}
+	})
+	if telemetryRelease != "" {
+		t.Errorf("telemetryRelease defaults to %q; only the release workflow may set it", telemetryRelease)
+	}
+}
+
 // The ping never touches the command: it runs exactly once and its exit code
 // comes back unchanged, on the run that pings and on the ones that do not.
 func TestRunCountedReturnsTheCommandsExitCode(t *testing.T) {
@@ -186,6 +253,7 @@ func TestRunCountedSkipsHousekeeping(t *testing.T) {
 		{"update"},
 		{"update", "--skip-brew-update"},
 		{"--version"},
+		{"-v"},
 		{"--help"},
 		{"sync", "--help"},
 		{"help", "sync"},
