@@ -286,8 +286,8 @@ The `justfile` at repo root provides locally-replicable build recipes using [jus
 **Release recipes** (all output goes to `dist/`):
 - **`release [bump]`** — bumps VERSION (default: patch), commits, tags, and pushes; CI handles the rest
 - **`dist-kit`** — assembles `dist/kit/` from `src/kit/` (single copy, reused by packaging)
-- **`build-target os arch`** — cross-compiles all three fab-kit-owned binaries for a specific platform into `dist/bin/{name}-{os}-{arch}`
-- **`build-all`** — cross-compiles for all 4 release targets (`darwin/arm64`, `darwin/amd64`, `linux/arm64`, `linux/amd64`), producing 12 binaries total (3 per platform)
+- **`build-target os arch [release_ldflags]`** — cross-compiles all three fab-kit-owned binaries for a specific platform into `dist/bin/{name}-{os}-{arch}`. `release_ldflags` is appended to the linker flags of `fab-go` and `fab-kit` (not the router) and is empty by default
+- **`build-all [release_ldflags]`** — cross-compiles for all 4 release targets (`darwin/arm64`, `darwin/amd64`, `linux/arm64`, `linux/amd64`), producing 12 binaries total (3 per platform), forwarding `release_ldflags` to each `build-target`
 - **`package-kit`** — creates 4 per-platform `dist/kit-{os}-{arch}.tar.gz` (kit content + `fab-go` only). Archives are rooted at `.kit/`.
 - **`package-brew`** — creates 4 per-platform `dist/brew-{os}-{arch}.tar.gz` (`fab`, `fab-kit`)
 - **`release-notes [tag]`** — generates `dist/release-notes.md` with commit-level changelog
@@ -327,7 +327,7 @@ Workflow steps:
 2. Set up Go toolchain (`actions/setup-go@v5`, `go-version-file:` pointing at `src/go/fab/go.mod` — the module go.mod is the single source of truth for the Go version, same as ci.yml; both modules declare the same line)
 3. Install `just` command runner (`extractions/setup-just@v2`)
 4. Run `just test` — the release test gate (260612-tb6f, F40): both Go modules' suites must pass before any artifact is built, and on manual dispatch it runs BEFORE the tag is created, so a red suite never even mints the tag
-5. Run `just build-all` (cross-compiles all 12 targets: 3 fab-kit-owned binaries x 4 platforms)
+5. Run `just build-all '-X main.telemetryRelease=true'` (cross-compiles all 12 targets: 3 fab-kit-owned binaries x 4 platforms). The argument is the release stamp: `fab-go` and `fab-kit` record usage only when built with it, and this step is the only place that passes it (see [kit-architecture.md](/distribution/kit-architecture.md) § Usage Telemetry)
 6. Run `just package-kit` (creates the 4 per-platform `kit-*` archives with `fab-go` — `fab` router and `fab-kit` are Homebrew-distributed via `package-brew`; `wt` and `idea` are separate sibling formulas released independently, not part of this workflow)
 7. Generate `SHA256SUMS` over the four `kit-*` archives (`cd dist && sha256sum kit-*.tar.gz > SHA256SUMS`) — verified by the shim's `Download` before extraction; `brew-*` archives are verified by Homebrew itself (260612-dn2c, F20)
 8. Create GitHub Release via `gh release create` with the 8 archives (4 `kit-*` + 4 `brew-*`) plus `SHA256SUMS` and commit-level changelog (minor releases cumulate all commits since the previous minor; patch releases show commits since the previous release)
@@ -447,7 +447,7 @@ The repository is named `fab-kit` (formerly `docs-sddr`), reflecting its role as
 
 ## Design Decisions
 
-- **CI/local parity via justfile (260307-ma7o-1)**: Build recipes live in the `justfile` so CI and local development use identical commands (`just build-all`, `just package-kit`). No CI-only build scripts or logic. This makes CI behavior fully reproducible locally.
+- **CI/local parity via justfile (260307-ma7o-1)**: Build recipes live in the `justfile` so CI and local development use identical commands (`just build-all`, `just package-kit`). No CI-only build scripts or logic. This makes CI behavior fully reproducible locally. The one difference is an argument, not logic: the release workflow passes `build-all` the release stamp that turns usage recording on, and a local `just dist` does not.
 - **Three-way release split (260307-ma7o-1)**: `release.sh` owns version/tag/push, `justfile` owns build/package, `.github/workflows/release.yml` owns orchestration. Each component has a single responsibility and can be tested independently.
 - **GitHub semver ordering replaces `--no-latest` (260307-ma7o-1)**: GitHub automatically determines "latest" release based on semver. Backport releases (e.g., `v0.34.2` when `v0.35.0` exists) are not marked latest. The `--no-latest` flag was removed from `release.sh` — no flag to remember, no CI mechanism to pass it through. For edge cases, `gh release edit` can be used post-creation.
 - **Commit-level release notes with minor cumulation**: CI generates release notes from `git log --oneline` with linked commit SHAs. Minor releases (x.y.0) cumulate all commits since the previous minor tag, giving a complete picture of the release cycle. Patch releases show commits since the previous release only. Major releases use the same patch-style diff (manual curation expected for milestone releases).

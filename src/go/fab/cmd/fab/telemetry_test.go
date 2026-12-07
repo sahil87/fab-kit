@@ -5,6 +5,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,6 +24,7 @@ const releaseVersion = "2.40.1"
 type pingSeen struct {
 	Tool    string `json:"tool"`
 	Version string `json:"version"`
+	Channel string `json:"channel"`
 }
 
 // collector is a local stand-in for the usage collector. telemetrytest.Isolate
@@ -32,7 +37,8 @@ type collector struct {
 }
 
 // newCollector isolates the sender (temporary HOME, CI and DO_NOT_TRACK
-// cleared, notice long since shown) and stamps this binary as a release.
+// cleared, notice long since shown, the upload run inside this process) and
+// stamps this binary as a release build with a release version.
 func newCollector(t *testing.T) *collector {
 	t.Helper()
 	c := &collector{arrived: make(chan struct{}, 16), release: make(chan struct{})}
@@ -51,7 +57,32 @@ func newCollector(t *testing.T) *collector {
 	t.Cleanup(server.Close)
 	telemetrytest.Isolate(t, server.URL)
 	stampVersion(t, releaseVersion)
+	stampRelease(t, "true")
 	return c
+}
+
+// stampRelease stands in for the release workflow's
+// -X main.telemetryRelease=true, or with "" for a build without it.
+func stampRelease(t testing.TB, stamp string) {
+	t.Helper()
+	orig := telemetryRelease
+	telemetryRelease = stamp
+	t.Cleanup(func() { telemetryRelease = orig })
+}
+
+// recorded reports whether a use of fab-kit has been written to the isolated
+// home's state file.
+func recorded(t *testing.T) bool {
+	t.Helper()
+	dir, err := telemetry.StateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = os.Stat(filepath.Join(dir, telemetryTool+".json"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return err == nil
 }
 
 func stampVersion(t *testing.T, v string) {
@@ -126,6 +157,121 @@ func TestRunCountedPingsOncePerDay(t *testing.T) {
 	}
 }
 
+// Only a binary the release workflow built records. `just build` and `just
+// install` stamp the same plain x.y.z version a release carries, so the
+// version alone cannot keep a contributor's local build out: without the
+// release stamp runCounted never calls into the library.
+func TestRunCountedRecordsOnlyFromAReleaseBuild(t *testing.T) {
+	for _, stamp := range []string{"", "false", "1"} {
+		t.Run("unstamped "+stamp, func(t *testing.T) {
+			c := newCollector(t)
+			stampRelease(t, stamp)
+			if code := runCounted([]string{"status", "current-stage"}, func() int { return 7 }); code != 7 {
+				t.Errorf("runCounted returned %d, want the command's 7", code)
+			}
+			if ping != nil {
+				t.Error("a build without the release stamp started the usage library")
+			}
+			if recorded(t) {
+				t.Error("a build without the release stamp recorded a use")
+			}
+			if got := c.count(); got != 0 {
+				t.Errorf("a build without the release stamp sent %d pings, want 0", got)
+			}
+		})
+	}
+	t.Run("stamped", func(t *testing.T) {
+		c := newCollector(t)
+		runCounted([]string{"status", "current-stage"}, c.used(t))
+		if !recorded(t) {
+			t.Error("a release build recorded no use")
+		}
+		if got := c.count(); got != 1 {
+			t.Errorf("a release build sent %d pings, want 1", got)
+		}
+	})
+	if telemetryRelease != "" {
+		t.Errorf("telemetryRelease defaults to %q; only the release workflow may set it", telemetryRelease)
+	}
+}
+
+// The runtime lives in the ~/.fab-kit cache, so its own path never looks like
+// a Homebrew install. The router that started it hands over its own path, and
+// the install channel is read from that. Without it (an older router, or the
+// runtime run directly) the channel is this binary's own.
+func TestRunCountedReadsTheChannelFromTheRoutersPath(t *testing.T) {
+	t.Run("router installed by Homebrew", func(t *testing.T) {
+		c := newCollector(t)
+		t.Setenv(routerExeEnv, "/opt/homebrew/Cellar/fab-kit/"+releaseVersion+"/bin/fab")
+		runCounted([]string{"status"}, c.used(t))
+		if got := c.count(); got != 1 {
+			t.Fatalf("%d pings, want 1", got)
+		}
+		if got := c.pings[0].Channel; got != "brew" {
+			t.Errorf("channel %q with a Homebrew router's path handed over, want brew", got)
+		}
+	})
+	t.Run("router installed some other way", func(t *testing.T) {
+		c := newCollector(t)
+		t.Setenv(routerExeEnv, "/usr/local/bin/fab")
+		runCounted([]string{"status"}, c.used(t))
+		if got := c.count(); got != 1 {
+			t.Fatalf("%d pings, want 1", got)
+		}
+		if got := c.pings[0].Channel; got != "other" {
+			t.Errorf("channel %q with a non-Homebrew router's path handed over, want other", got)
+		}
+	})
+	for name, value := range map[string]*string{"no router path": nil, "empty router path": new(string)} {
+		t.Run(name, func(t *testing.T) {
+			c := newCollector(t)
+			if value == nil {
+				unsetenv(t, routerExeEnv)
+			} else {
+				t.Setenv(routerExeEnv, *value)
+			}
+			runCounted([]string{"status"}, c.used(t))
+			if got := c.count(); got != 1 {
+				t.Fatalf("%d pings, want 1", got)
+			}
+			// Falls back to telemetry.Start, which reads this test binary's
+			// own path.
+			if got, want := c.pings[0].Channel, telemetry.Channel(""); got != want {
+				t.Errorf("channel %q without a router path, want this binary's own %q", got, want)
+			}
+		})
+	}
+}
+
+// unsetenv removes key for the rest of the test and restores it afterwards.
+func unsetenv(t *testing.T, key string) {
+	t.Helper()
+	t.Setenv(key, "") // registers the restore
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The usage library records to a file and leaves the upload to shll, so this
+// binary links no HTTP client and no TLS stack for it. Both together are about
+// 5 MB that every project's cached runtime would carry; nothing else in the
+// runtime needs them.
+func TestRuntimeLinksNoNetworkStack(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", ".").Output()
+	if err != nil {
+		t.Fatalf("go list -deps: %v", err)
+	}
+	deps := strings.Fields(string(out))
+	if len(deps) < 10 {
+		t.Fatalf("go list -deps printed %d packages", len(deps))
+	}
+	for _, dep := range deps {
+		if dep == "net/http" || dep == "crypto/tls" {
+			t.Errorf("fab-go links %s (run `go list -deps ./cmd/fab` and `go mod why` to find the importer)", dep)
+		}
+	}
+}
+
 // The ping never touches the command: it runs exactly once and its exit code
 // comes back unchanged, on the run that pings and on the ones that do not.
 func TestRunCountedReturnsTheCommandsExitCode(t *testing.T) {
@@ -185,6 +331,11 @@ func TestRunCountedSkipsHousekeeping(t *testing.T) {
 		{"shell-init", "zsh"},
 		{"completion", "zsh"},
 		{"__complete", "sta"},
+		// Agents read the kit's usage page with `fab skill`; that is the
+		// tool describing itself, like help.
+		{"skill"},
+		{"skill", "topics"},
+		{"-v"},
 	} {
 		var plainOut, plainErr, countedOut, countedErr bytes.Buffer
 		want := run(args, &plainOut, &plainErr)
@@ -278,7 +429,7 @@ func TestExitWaitsForThePing(t *testing.T) {
 }
 
 // The hot path: fab runs many times a minute, and on a day already reported
-// the sender reads two small files and starts nothing.
+// the library reads two small files, writes nothing and starts nothing.
 func BenchmarkRunCountedAlreadySentToday(b *testing.B) {
 	arrived := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -290,6 +441,7 @@ func BenchmarkRunCountedAlreadySentToday(b *testing.B) {
 	orig := version
 	version = releaseVersion
 	defer func() { version = orig }()
+	stampRelease(b, "true")
 
 	args := []string{"status", "current-stage"}
 	runCounted(args, func() int {

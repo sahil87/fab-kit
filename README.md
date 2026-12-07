@@ -673,7 +673,9 @@ See [companions.md](https://github.com/sahil87/fab-kit/blob/main/docs/specs/comp
 
 ## Telemetry
 
-On each UTC day you use it, fab-kit reports once that it ran: its name and version, the machine's OS and CPU type, how it was installed, and a random ID shared by the HexoKit tools on that machine. It sends no names, paths, commands, or content, and nothing at all from CI. A one-time notice is printed before the first report, and nothing is sent for 24 hours after it.
+On each UTC day you use it, fab-kit is counted once. The report carries its name and version, the machine's OS and CPU type, how it was installed, and a random ID shared by the HexoKit tools on that machine. No names, paths, commands, or content are recorded or sent, and nothing at all from CI. A one-time notice is printed before the first report, and nothing is recorded or sent for 24 hours after it.
+
+fab itself makes no network request for this. It records the use in a small local file (`~/.local/state/shll/telemetry/fab-kit.json`) and starts `shll telemetry flush` in the background, which sends the report. On a machine without `shll` (or a running HexoKit daemon) the use is recorded and never sent. Only official release builds record: a build from source (`just build`, `just install`) records nothing.
 
 Turn it off with `shll telemetry disable`, or set `DO_NOT_TRACK=1`.
 
