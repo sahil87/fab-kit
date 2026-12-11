@@ -261,11 +261,11 @@ func TestSync_FullRunProducesExpectedTree(t *testing.T) {
 	}
 
 	// Generated manifests: both enabled directory targets get a
-	// whole-file-owned .gitignore listing exactly the deployed skills.
-	wantManifest := manifestHeaderSkills + "/.gitignore\n/fab-help/\n/fab-new/\n"
-	for _, target := range []string{
-		filepath.Join(repo, ".claude", "skills", ".gitignore"),
-		filepath.Join(repo, ".agents", "skills", ".gitignore"),
+	// whole-file-owned .gitignore listing exactly the deployed skills; the
+	// .agents/skills target also lists its generated .ignore override.
+	for target, wantManifest := range map[string]string{
+		filepath.Join(repo, ".claude", "skills", ".gitignore"): manifestHeaderSkills + "/.gitignore\n/fab-help/\n/fab-new/\n",
+		filepath.Join(repo, ".agents", "skills", ".gitignore"): manifestHeaderSkills + "/.gitignore\n/.ignore\n/fab-help/\n/fab-new/\n",
 	} {
 		manifest, err := os.ReadFile(target)
 		if err != nil {
@@ -536,7 +536,7 @@ func TestSync_WithoutClaude(t *testing.T) {
 				}
 			}
 			manifest, err := os.ReadFile(filepath.Join(repo, ".agents", "skills", ".gitignore"))
-			if err != nil || string(manifest) != manifestHeaderSkills+"/.gitignore\n/fab-help/\n/fab-new/\n" {
+			if err != nil || string(manifest) != manifestHeaderSkills+"/.gitignore\n/.ignore\n/fab-help/\n/fab-new/\n" {
 				t.Errorf("portable manifest: %q, %v", manifest, err)
 			}
 			_, err = os.Stat(filepath.Join(repo, ".opencode", "commands", "fab-new.md"))

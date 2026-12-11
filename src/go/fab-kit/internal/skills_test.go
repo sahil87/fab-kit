@@ -652,3 +652,110 @@ func TestCleanRetiredUserOperatorSkills_RemovalFailureOnlyWarns(t *testing.T) {
 		t.Errorf("failed cleanup must leave the file in place: %v", err)
 	}
 }
+
+// newIgnoreOverrideKit returns a kit dir holding one skill, for the
+// ignore-override deploy tests.
+func newIgnoreOverrideKit(t *testing.T) string {
+	t.Helper()
+	kitDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(kitDir, "skills"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kitDir, "skills", "fab-new.md"), []byte("# New\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	return kitDir
+}
+
+// TestDeploySkills_AgentsDirIgnoreOverride: the .agents/skills target gets a
+// generated .ignore that re-includes everything (so CLIs like Pi that honor
+// in-directory ignore files still see the skills), the manifest git-ignores
+// it, the run is byte-stable, and other targets get no .ignore.
+func TestDeploySkills_AgentsDirIgnoreOverride(t *testing.T) {
+	kitDir := newIgnoreOverrideKit(t)
+	repoRoot := t.TempDir()
+	t.Setenv("FAB_AGENTS", "claude")
+
+	for i := 0; i < 2; i++ {
+		captureStdout(t, func() {
+			if err := deploySkills(repoRoot, kitDir, true); err != nil {
+				t.Errorf("deploySkills: %v", err)
+			}
+		})
+	}
+
+	agentsDir := filepath.Join(repoRoot, ".agents", "skills")
+	data, err := os.ReadFile(filepath.Join(agentsDir, ".ignore"))
+	if err != nil {
+		t.Fatalf(".agents/skills/.ignore not written: %v", err)
+	}
+	if string(data) != ignoreOverrideContent {
+		t.Errorf(".ignore content mismatch:\n%s", data)
+	}
+	for _, rule := range []string{"\n!*\n", "\n!*/\n"} {
+		if !strings.Contains(string(data), rule) {
+			t.Errorf(".ignore missing re-include rule %q", strings.TrimSpace(rule))
+		}
+	}
+
+	manifest, _ := os.ReadFile(filepath.Join(agentsDir, ".gitignore"))
+	want := manifestHeaderSkills + "/.gitignore\n/.ignore\n/fab-new/\n"
+	if string(manifest) != want {
+		t.Errorf("manifest mismatch:\n--- want ---\n%s\n--- got ---\n%s", want, manifest)
+	}
+	owned, _ := readSkillManifest(agentsDir, "directory")
+	if len(owned) != 1 || !owned["fab-new"] {
+		t.Errorf("the /.ignore entry must not parse as an owned skill, owned = %v", owned)
+	}
+
+	claudeDir := filepath.Join(repoRoot, ".claude", "skills")
+	if _, err := os.Stat(filepath.Join(claudeDir, ".ignore")); !os.IsNotExist(err) {
+		t.Errorf(".claude/skills must not get an ignore override: %v", err)
+	}
+}
+
+// TestDeploySkills_UserIgnorePreserved: a pre-existing .ignore without the
+// generated marker belongs to the user — sync leaves it byte-for-byte and the
+// manifest does not git-ignore it.
+func TestDeploySkills_UserIgnorePreserved(t *testing.T) {
+	kitDir := newIgnoreOverrideKit(t)
+	repoRoot := t.TempDir()
+	agentsDir := filepath.Join(repoRoot, ".agents", "skills")
+	if err := os.MkdirAll(agentsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	userIgnore := "scratch/\n"
+	if err := os.WriteFile(filepath.Join(agentsDir, ".ignore"), []byte(userIgnore), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	captureStdout(t, func() {
+		if err := deploySkills(repoRoot, kitDir, false); err != nil {
+			t.Errorf("deploySkills: %v", err)
+		}
+	})
+
+	data, _ := os.ReadFile(filepath.Join(agentsDir, ".ignore"))
+	if string(data) != userIgnore {
+		t.Errorf("user .ignore was modified:\n%s", data)
+	}
+	manifest, _ := os.ReadFile(filepath.Join(agentsDir, ".gitignore"))
+	if strings.Contains(string(manifest), "/.ignore") {
+		t.Errorf("manifest must not git-ignore a user-owned .ignore:\n%s", manifest)
+	}
+}
+
+// TestCleanStaleSkills_NoManifestIgnoresOverrideFile: fab's own .ignore is
+// not a stray user entry — a kit-only directory holding it prints no note.
+func TestCleanStaleSkills_NoManifestIgnoresOverrideFile(t *testing.T) {
+	baseDir := t.TempDir()
+	os.MkdirAll(filepath.Join(baseDir, "fab-new"), 0755)
+	os.WriteFile(filepath.Join(baseDir, ".ignore"), []byte(ignoreOverrideContent), 0644)
+
+	out := captureStdout(t, func() {
+		cleanStaleSkills(baseDir, "directory", nil, []string{"fab-new"}, false, filepath.Dir(baseDir))
+	})
+	if strings.Contains(out, "no fab manifest") {
+		t.Errorf("fab's .ignore must not trigger the no-manifest note, got:\n%s", out)
+	}
+}
