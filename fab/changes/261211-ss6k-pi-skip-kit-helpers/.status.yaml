@@ -1,0 +1,57 @@
+id: ss6k
+name: 261211-ss6k-pi-skip-kit-helpers
+created: 2026-12-11T08:00:16Z
+created_by: sahil-noon
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 3
+    acceptance_count: 9
+    acceptance_completed: 9
+confidence:
+    certain: 8
+    confident: 2
+    tentative: 0
+    unresolved: 0
+    score: 4.8
+    fuzzy: true
+    dimensions:
+        signal: 82.5
+        reversibility: 89.5
+        competence: 86.5
+        disambiguation: 79.5
+stage_metrics:
+    intake: {started_at: "2026-12-11T08:00:16Z", driver: fab-proceed, iterations: 1, completed_at: "2026-12-11T08:02:22Z", first_started_at: "2026-12-11T08:00:16Z", active_s: 94}
+    apply: {started_at: "2026-12-11T08:02:22Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T08:04:07Z", first_started_at: "2026-12-11T08:02:22Z", active_s: 105}
+    review: {started_at: "2026-12-11T08:04:07Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T08:06:53Z", first_started_at: "2026-12-11T08:04:07Z", active_s: 166}
+    hydrate: {started_at: "2026-12-11T08:06:53Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T08:07:32Z", first_started_at: "2026-12-11T08:06:53Z", active_s: 39}
+    ship: {started_at: "2026-12-11T08:07:32Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-11T08:10:49Z", first_started_at: "2026-12-11T08:07:32Z", active_s: 197}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/769
+base_branch: main
+true_impact:
+    added: 416
+    deleted: 19
+    net: 397
+    excluding:
+        added: 110
+        deleted: 18
+        net: 92
+    tests:
+        added: 77
+        deleted: 9
+        net: 68
+    computed_at: "2026-12-11T08:10:49Z"
+    computed_at_stage: ship
+summary: generated .agents/skills/.ignore hides deployed _-prefixed kit helpers from Pi
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-11T08:10:49Z

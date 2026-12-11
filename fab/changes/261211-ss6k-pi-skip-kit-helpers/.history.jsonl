@@ -1,0 +1,16 @@
+{"action":"enter","driver":"fab-proceed","event":"stage-transition","stage":"intake","ts":"2026-12-11T08:00:16Z"}
+{"args":"Extend the generated .agents/skills/.ignore so Pi skips fab's underscore-prefixed kit helper skills (anchored per-helper entries after the !* / !*/ re-includes), silencing Pi 1.9.0's invalid-name [Skill warnings]","cmd":"fab-proceed","event":"command","ts":"2026-12-11T08:00:16Z"}
+{"delta":"+0.0","event":"confidence","score":4.8,"trigger":"calc-score","ts":"2026-12-11T08:01:46Z"}
+{"action":"exit","duration_s":94,"event":"stage-transition","stage":"intake","state":"ready","ts":"2026-12-11T08:01:50Z"}
+{"cmd":"fab-fff","event":"command","ts":"2026-12-11T08:02:16Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-11T08:02:22Z"}
+{"action":"exit","driver":"fab-fff","duration_s":105,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-11T08:04:07Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-11T08:04:07Z"}
+{"action":"start","cli":"claude","effort":"high","event":"dispatch","kind":"fresh","model":"opus","run":"b856c9c4","rung":"pane","stage":"review","ts":"2026-12-11T08:04:52Z"}
+{"action":"end","cli":"claude","duration_s":112,"effort":"high","event":"dispatch","kind":"fresh","model":"opus","run":"b856c9c4","rung":"pane","stage":"review","state":"done","ts":"2026-12-11T08:06:44Z"}
+{"action":"exit","driver":"fab-fff","duration_s":166,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-11T08:06:53Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-11T08:06:53Z"}
+{"event":"review","result":"passed","ts":"2026-12-11T08:06:53Z"}
+{"action":"exit","driver":"fab-fff","duration_s":39,"event":"stage-transition","stage":"hydrate","state":"done","ts":"2026-12-11T08:07:32Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"ship","ts":"2026-12-11T08:07:32Z"}
+{"action":"exit","driver":"git-pr","duration_s":197,"event":"stage-transition","stage":"ship","state":"done","ts":"2026-12-11T08:10:49Z"}
