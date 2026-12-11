@@ -9,7 +9,7 @@ progress:
     apply: skipped
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {iterations: 1, first_started_at: "2026-12-11T07:31:48Z", active_s: 13}
     review: {started_at: "2026-12-11T07:32:01Z", driver: fab-adopt, iterations: 1, completed_at: "2026-12-11T07:35:20Z", first_started_at: "2026-12-11T07:32:01Z", active_s: 199}
     hydrate: {started_at: "2026-12-11T07:35:20Z", driver: fab-adopt, iterations: 1, completed_at: "2026-12-11T07:36:21Z", first_started_at: "2026-12-11T07:35:20Z", active_s: 61}
-    ship: {started_at: "2026-12-11T07:36:21Z", driver: fab-adopt, iterations: 1, first_started_at: "2026-12-11T07:36:21Z"}
-prs: []
+    ship: {started_at: "2026-12-11T07:36:21Z", driver: fab-adopt, iterations: 1, completed_at: "2026-12-11T07:37:15Z", first_started_at: "2026-12-11T07:36:21Z", active_s: 54}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/767
 base_branch: main
 summary: 'Pi sees deployed skills: fab sync writes a generated .agents/skills/.ignore (re-include) beside the .gitignore manifest'
 true_impact:
-    added: 167
-    deleted: 13
-    net: 154
+    added: 358
+    deleted: 14
+    net: 344
     excluding:
         added: 167
         deleted: 13
@@ -49,8 +50,8 @@ true_impact:
         added: 113
         deleted: 6
         net: 107
-    computed_at: "2026-12-11T07:36:21Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-11T07:37:15Z"
+    computed_at_stage: ship
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-11T07:36:21Z
+last_updated: 2026-12-11T07:37:15Z
