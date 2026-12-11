@@ -1,0 +1,56 @@
+id: 1iwj
+name: 261211-1iwj-pi-agents-skills-ignore
+created: 2026-12-11T07:29:39Z
+created_by: sahil-noon
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: skipped
+    review: done
+    hydrate: done
+    ship: active
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 1
+    acceptance_count: 1
+    acceptance_completed: 1
+confidence:
+    certain: 2
+    confident: 3
+    tentative: 0
+    unresolved: 0
+    score: 4.7
+    fuzzy: true
+    dimensions:
+        signal: 67.0
+        reversibility: 83.0
+        competence: 81.0
+        disambiguation: 79.0
+stage_metrics:
+    intake: {started_at: "2026-12-11T07:29:39Z", driver: fab-new, iterations: 1, completed_at: "2026-12-11T07:31:48Z", first_started_at: "2026-12-11T07:29:39Z", active_s: 129}
+    apply: {iterations: 1, first_started_at: "2026-12-11T07:31:48Z", active_s: 13}
+    review: {started_at: "2026-12-11T07:32:01Z", driver: fab-adopt, iterations: 1, completed_at: "2026-12-11T07:35:20Z", first_started_at: "2026-12-11T07:32:01Z", active_s: 199}
+    hydrate: {started_at: "2026-12-11T07:35:20Z", driver: fab-adopt, iterations: 1, completed_at: "2026-12-11T07:36:21Z", first_started_at: "2026-12-11T07:35:20Z", active_s: 61}
+    ship: {started_at: "2026-12-11T07:36:21Z", driver: fab-adopt, iterations: 1, first_started_at: "2026-12-11T07:36:21Z"}
+prs: []
+base_branch: main
+summary: 'Pi sees deployed skills: fab sync writes a generated .agents/skills/.ignore (re-include) beside the .gitignore manifest'
+true_impact:
+    added: 167
+    deleted: 13
+    net: 154
+    excluding:
+        added: 167
+        deleted: 13
+        net: 154
+    tests:
+        added: 113
+        deleted: 6
+        net: 107
+    computed_at: "2026-12-11T07:36:21Z"
+    computed_at_stage: hydrate
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-11T07:36:21Z
