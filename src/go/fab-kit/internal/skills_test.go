@@ -653,16 +653,21 @@ func TestCleanRetiredUserOperatorSkills_RemovalFailureOnlyWarns(t *testing.T) {
 	}
 }
 
-// newIgnoreOverrideKit returns a kit dir holding one skill, for the
-// ignore-override deploy tests.
-func newIgnoreOverrideKit(t *testing.T) string {
+// newIgnoreOverrideKit returns a kit dir holding the given skills (fab-new
+// alone when none are given), for the ignore-override deploy tests.
+func newIgnoreOverrideKit(t *testing.T, skills ...string) string {
 	t.Helper()
+	if len(skills) == 0 {
+		skills = []string{"fab-new"}
+	}
 	kitDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(kitDir, "skills"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(kitDir, "skills", "fab-new.md"), []byte("# New\n"), 0644); err != nil {
-		t.Fatal(err)
+	for _, name := range skills {
+		if err := os.WriteFile(filepath.Join(kitDir, "skills", name+".md"), []byte("# "+name+"\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return kitDir
 }
@@ -689,8 +694,8 @@ func TestDeploySkills_AgentsDirIgnoreOverride(t *testing.T) {
 	if err != nil {
 		t.Fatalf(".agents/skills/.ignore not written: %v", err)
 	}
-	if string(data) != ignoreOverrideContent {
-		t.Errorf(".ignore content mismatch:\n%s", data)
+	if want := ignoreOverrideHeader + "!*\n!*/\n"; string(data) != want {
+		t.Errorf(".ignore content mismatch (a helper-free kit lists no helpers):\n%s", data)
 	}
 	for _, rule := range []string{"\n!*\n", "\n!*/\n"} {
 		if !strings.Contains(string(data), rule) {
@@ -718,7 +723,7 @@ func TestDeploySkills_AgentsDirIgnoreOverride(t *testing.T) {
 // generated marker belongs to the user — sync leaves it byte-for-byte and the
 // manifest does not git-ignore it.
 func TestDeploySkills_UserIgnorePreserved(t *testing.T) {
-	kitDir := newIgnoreOverrideKit(t)
+	kitDir := newIgnoreOverrideKit(t, "_preamble", "fab-new")
 	repoRoot := t.TempDir()
 	agentsDir := filepath.Join(repoRoot, ".agents", "skills")
 	if err := os.MkdirAll(agentsDir, 0755); err != nil {
@@ -750,12 +755,75 @@ func TestDeploySkills_UserIgnorePreserved(t *testing.T) {
 func TestCleanStaleSkills_NoManifestIgnoresOverrideFile(t *testing.T) {
 	baseDir := t.TempDir()
 	os.MkdirAll(filepath.Join(baseDir, "fab-new"), 0755)
-	os.WriteFile(filepath.Join(baseDir, ".ignore"), []byte(ignoreOverrideContent), 0644)
+	os.WriteFile(filepath.Join(baseDir, ".ignore"), []byte(renderIgnoreOverride([]string{"fab-new"})), 0644)
 
 	out := captureStdout(t, func() {
 		cleanStaleSkills(baseDir, "directory", nil, []string{"fab-new"}, false, filepath.Dir(baseDir))
 	})
 	if strings.Contains(out, "no fab manifest") {
 		t.Errorf("fab's .ignore must not trigger the no-manifest note, got:\n%s", out)
+	}
+}
+
+// TestDeploySkills_IgnoreOverrideHidesKitHelpers: after the `!*` / `!*/`
+// re-include lines, the generated .ignore lists each deployed `_` kit helper
+// (in kit-list order) so scanners like Pi skip them; non-helper skills and a
+// user's own `_` skill are never listed, the bytes are stable across syncs,
+// the manifest is unchanged, and a 2.34.0-format generated .ignore (marker,
+// no helper lines) is upgraded.
+func TestDeploySkills_IgnoreOverrideHidesKitHelpers(t *testing.T) {
+	kitDir := newIgnoreOverrideKit(t, "_preamble", "_srad", "fab-new")
+	repoRoot := t.TempDir()
+	agentsDir := filepath.Join(repoRoot, ".agents", "skills")
+	if err := os.MkdirAll(filepath.Join(agentsDir, "_mine"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	oldFormat := generatedMarker + " — re-includes the skills .gitignore lists. Do not edit.\n!*\n!*/\n"
+	if err := os.WriteFile(filepath.Join(agentsDir, ".ignore"), []byte(oldFormat), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	want := ignoreOverrideHeader + "!*\n!*/\n/_preamble/\n/_srad/\n"
+	for i := 0; i < 2; i++ {
+		captureStdout(t, func() {
+			if err := deploySkills(repoRoot, kitDir, false); err != nil {
+				t.Errorf("deploySkills: %v", err)
+			}
+		})
+		data, err := os.ReadFile(filepath.Join(agentsDir, ".ignore"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != want {
+			t.Errorf("sync %d: .ignore mismatch:\n--- want ---\n%s\n--- got ---\n%s", i+1, want, data)
+		}
+	}
+
+	manifest, _ := os.ReadFile(filepath.Join(agentsDir, ".gitignore"))
+	wantManifest := manifestHeaderSkills + "/.gitignore\n/.ignore\n/_preamble/\n/_srad/\n/fab-new/\n"
+	if string(manifest) != wantManifest {
+		t.Errorf("manifest mismatch:\n--- want ---\n%s\n--- got ---\n%s", wantManifest, manifest)
+	}
+}
+
+// TestRenderIgnoreOverride: an empty or helper-free list renders the header
+// and re-include lines only; helper entries follow the input order and come
+// after the negations.
+func TestRenderIgnoreOverride(t *testing.T) {
+	base := ignoreOverrideHeader + "!*\n!*/\n"
+	for _, tc := range []struct {
+		deployed []string
+		want     string
+	}{
+		{nil, base},
+		{[]string{"fab-new", "git-pr"}, base},
+		{[]string{"_srad", "fab-new", "_cli-fab-docs", "_cli-fab"}, base + "/_srad/\n/_cli-fab-docs/\n/_cli-fab/\n"},
+	} {
+		if got := renderIgnoreOverride(tc.deployed); got != tc.want {
+			t.Errorf("renderIgnoreOverride(%v):\n--- want ---\n%s\n--- got ---\n%s", tc.deployed, tc.want, got)
+		}
+	}
+	if !strings.HasPrefix(base, generatedMarker) {
+		t.Error("the header must start with the generated marker, or the ownership check stops recognizing fab's file")
 	}
 }
