@@ -52,25 +52,29 @@ Repeated syncs with the same deployed list MUST produce identical `.ignore` byte
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `.agents/skills/.ignore` lists one `/{name}/` line per deployed `_`-prefixed kit skill, after `!*` and `!*/`, in kit-list order
-- [ ] A-002 R2: Entries come from the deployed list via a named prefix constant; non-`_` skills and user skills are never listed; a helper-free kit yields header + negations only
-- [ ] A-003 R3: Output is byte-stable; user-owned `.ignore` preserved and unlisted; 2.34.0-format generated `.ignore` upgraded; manifest bytes and other targets unchanged
+- [x] A-001 R1: `.agents/skills/.ignore` lists one `/{name}/` line per deployed `_`-prefixed kit skill, after `!*` and `!*/`, in kit-list order — verified: `renderIgnoreOverride` (skills.go:469) writes header, `!*`, `!*/`, then `/{name}/` per `_` name in input order; a real `fab-kit sync` of kit 2.34.0 wrote all 15 helpers after the negations
+- [x] A-002 R2: Entries come from the deployed list via a named prefix constant; non-`_` skills and user skills are never listed; a helper-free kit yields header + negations only — verified: entries derive from `deployed` passed at the `deploySkills` call site; `kitHelperPrefix` constant; `TestDeploySkills_IgnoreOverrideHidesKitHelpers` (user `_mine/` unlisted, `/fab-new/` absent) and `TestRenderIgnoreOverride` (helper-free → header + negations)
+- [x] A-003 R3: Output is byte-stable; user-owned `.ignore` preserved and unlisted; 2.34.0-format generated `.ignore` upgraded; manifest bytes and other targets unchanged — verified: two-sync byte equality, old-format upgrade, and unchanged manifest asserted in `TestDeploySkills_IgnoreOverrideHidesKitHelpers`; user `.ignore` in `TestDeploySkills_UserIgnorePreserved`; other targets untouched (only `IgnoreOverride: true` path changed)
 
 ### Scenario Coverage
 
-- [ ] A-004 R1: A Go test asserts exact `.ignore` bytes for a kit with `_preamble`, `_srad`, `fab-new`
-- [ ] A-005 R3: Go tests cover user-`.ignore` preservation with helpers present and the old-format upgrade
+- [x] A-004 R1: A Go test asserts exact `.ignore` bytes for a kit with `_preamble`, `_srad`, `fab-new` — `TestDeploySkills_IgnoreOverrideHidesKitHelpers` asserts exact bytes `header + !*\n!*/\n/_preamble/\n/_srad/\n`
+- [x] A-005 R3: Go tests cover user-`.ignore` preservation with helpers present and the old-format upgrade — `TestDeploySkills_UserIgnorePreserved` now uses a `_preamble` + `fab-new` kit; old-format upgrade covered in the helper test
 
 ### Code Quality
 
-- [ ] A-006 Pattern consistency: The renderer reuses `manifestEntry` and follows the manifest writer's structure
-- [ ] A-007 No unnecessary duplication: No second copy of the entry-rendering or marker logic
-- [ ] A-008 No magic strings: The `_` helper prefix is a named constant
-- [ ] A-009 Test alongside: `go test ./...` in `src/go/fab-kit` passes with the new and updated tests
+- [x] A-006 Pattern consistency: The renderer reuses `manifestEntry` and follows the manifest writer's structure — renderer uses `manifestEntry("directory", name)` and the same `strings.Builder` header→entries shape as `writeSkillManifest`
+- [x] A-007 No unnecessary duplication: No second copy of the entry-rendering or marker logic — marker check stays in `writeIgnoreOverride` only; entry rendering reuses `manifestEntry`
+- [x] A-008 No magic strings: The `_` helper prefix is a named constant — `kitHelperPrefix = "_"` in the ignore-override const block
+- [x] A-009 Test alongside: `go test ./...` in `src/go/fab-kit` passes with the new and updated tests — `go test -count=1 ./...` in `src/go/fab-kit` passes (cmd/fab, cmd/fab-kit, internal); `go vet ./internal/` clean
 
 ## Notes
 
 - PR evidence: `just demo` cannot run `fab sync` (the rig's sealed PATH lacks `yq`; see #767), so evidence is a manual before/after transcript of `fab sync` plus Pi 1.9.0's `loadSkillsFromDir` diagnostics count.
+
+## Deletion Candidates
+
+None — this change adds new functionality without making existing code redundant (the replaced `ignoreOverrideContent` constant is already removed in the diff).
 
 ## Assumptions
 
