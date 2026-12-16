@@ -3,7 +3,9 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"strings"
 
 	"github.com/sahil87/fab-kit/src/go/fab-kit/internal"
@@ -57,13 +59,25 @@ func main() {
 }
 
 // execute runs the fab-kit command line and returns the process exit code:
-// 0, or 1 after printing the error a command returned.
+// 0 on success, the child's exit code verbatim for delegated *exec.ExitError
+// failures (whose stderr already streamed), or 1 after printing the error.
 func execute() int {
-	if err := rootCmd().Execute(); err != nil {
-		fmt.Fprintf(os.Stderr, "ERROR: %s\n", err)
-		return 1
+	return exitCodeForError(rootCmd().Execute(), os.Stderr)
+}
+
+func exitCodeForError(err error, errW io.Writer) int {
+	if err == nil {
+		return 0
 	}
-	return 0
+	// Match only a direct, unwrapped *exec.ExitError (returned verbatim by
+	// delegated `shll update fab-kit` whose stderr already streamed). Wrapped
+	// subprocess errors from other commands (e.g. git, brew, sync scripts) carry
+	// contextual messages and must still print ERROR: and exit 1.
+	if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() > 0 {
+		return exitErr.ExitCode()
+	}
+	fmt.Fprintf(errW, "ERROR: %s\n", err)
+	return 1
 }
 
 func initCmd() *cobra.Command {
@@ -115,14 +129,14 @@ func updateCmd() *cobra.Command {
 	var skipBrewUpdate bool
 	cmd := &cobra.Command{
 		Use:   "update",
-		Short: "Update fab-kit itself via Homebrew",
+		Short: "Update fab-kit itself",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			err := internal.Update(version, skipBrewUpdate)
 			if errors.Is(err, internal.ErrNotBrewInstalled) {
-				// Degrade with the already-printed guidance — not brew's to
-				// upgrade, so this is not a genuine failure (shll update
-				// standard: exit non-zero only on genuine failure). The
-				// sentinel itself stays intact inside internal for
+				// Degrade with the already-printed guidance — not managed by
+				// shll or Homebrew, so this is not a genuine failure (shll
+				// update standard: exit non-zero only on genuine failure).
+				// The sentinel itself stays intact inside internal for
 				// versionGuard's too-old-blocks-sync contract.
 				return nil
 			}
@@ -130,6 +144,6 @@ func updateCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&skipBrewUpdate, "skip-brew-update", false,
-		"Skip the brew update tap-metadata refresh (still runs brew info + brew upgrade)")
+		"Skip the brew update tap-metadata refresh on the Homebrew fallback (no-op when delegating to shll)")
 	return cmd
 }

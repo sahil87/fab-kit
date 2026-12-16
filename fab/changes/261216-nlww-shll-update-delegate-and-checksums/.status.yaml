@@ -1,0 +1,58 @@
+id: nlww
+name: 261216-nlww-shll-update-delegate-and-checksums
+created: 2026-12-16T17:41:40Z
+created_by: sahil-noon
+change_type: feat
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 16
+    acceptance_completed: 16
+confidence:
+    certain: 5
+    confident: 2
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 84.3
+        reversibility: 89.3
+        competence: 89.3
+        disambiguation: 85.7
+stage_metrics:
+    intake: {started_at: "2026-12-16T17:41:40Z", driver: fab-new, iterations: 1, completed_at: "2026-12-16T17:59:36Z", first_started_at: "2026-12-16T17:41:40Z", active_s: 121}
+    apply: {started_at: "2026-12-16T18:11:36Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-16T18:12:29Z", first_started_at: "2026-12-16T17:59:36Z", active_s: 358}
+    review: {started_at: "2026-12-16T18:12:29Z", driver: fab-fff, iterations: 2, completed_at: "2026-12-16T18:14:00Z", first_started_at: "2026-12-16T18:04:41Z", active_s: 506}
+    hydrate: {started_at: "2026-12-16T18:14:00Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T18:15:29Z", first_started_at: "2026-12-16T18:14:00Z", active_s: 89}
+    ship: {started_at: "2026-12-16T18:15:29Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T18:16:35Z", first_started_at: "2026-12-16T18:15:29Z", active_s: 66}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/771
+base_branch: main
+change_type_source: explicit
+true_impact:
+    added: 750
+    deleted: 64
+    net: 686
+    excluding:
+        added: 363
+        deleted: 53
+        net: 310
+    tests:
+        added: 254
+        deleted: 26
+        net: 228
+    computed_at: "2026-12-16T18:16:35Z"
+    computed_at_stage: ship
+summary: Delegate fab-kit update up to shll update fab-kit with /Cellar/ Homebrew fallback and publish release checksums.txt covering brew-*.tar.gz and kit-*.tar.gz
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-16T18:16:35Z

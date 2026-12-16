@@ -24,7 +24,7 @@ var LifecycleCommands = []LifecycleCommand{
 	{Name: "init", Short: "Initialize fab in the current repo"},
 	{Name: "upgrade-repo", Short: "Upgrade the repo's kit to the installed binary's version (or --latest / an explicit version)"},
 	{Name: "sync", Short: "Sync workspace (skills, directories, scaffold)"},
-	{Name: "update", Short: "Update fab-kit itself via Homebrew"},
+	{Name: "update", Short: "Update fab-kit itself"},
 	{Name: "doctor", Short: "Validate fab-kit prerequisites"},
 	{Name: "migrations-status", Short: "Report which migrations apply between the local and engine versions"},
 }

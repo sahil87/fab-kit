@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
+	"os/exec"
 	"regexp"
 	"strings"
 	"testing"
@@ -113,12 +116,13 @@ func TestUpdateHelpMentionsSkipBrewUpdate(t *testing.T) {
 }
 
 // TestUpdateNotBrewInstalledExitsZero pins the shll update standard's degrade
-// clause: on a non-brew install, `fab-kit update` prints the guidance and
-// exits 0 (RunE returns nil). Under `go test` the test binary's path never
-// contains /Cellar/, so the real isBrewInstalled guard fires naturally —
-// internal.Update returns ErrNotBrewInstalled (pinned separately by
-// internal's TestUpdate_NotBrewInstalledReturnsSentinel, which guards the
-// versionGuard contract) and updateCmd maps it to nil.
+// clause: on an unmanaged (dev / hand-placed) install outside shll and /Cellar/,
+// `fab-kit update` prints the guidance and exits 0 (RunE returns nil). Under
+// `go test` the test binary's path contains neither shll nor /Cellar/, so both
+// isShllInstalled and isBrewInstalled return false naturally — internal.Update
+// returns ErrNotBrewInstalled (pinned separately by internal's
+// TestUpdate_NotBrewInstalledReturnsSentinel, which guards the versionGuard
+// contract) and updateCmd maps it to nil.
 func TestUpdateNotBrewInstalledExitsZero(t *testing.T) {
 	root := rootCmd()
 	var out bytes.Buffer
@@ -129,6 +133,57 @@ func TestUpdateNotBrewInstalledExitsZero(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Errorf("update on a non-brew install must exit 0 (RunE nil), got: %v", err)
 	}
+}
+
+func TestExitCodeForError(t *testing.T) {
+	t.Run("nil error exits 0", func(t *testing.T) {
+		var errBuf bytes.Buffer
+		if got := exitCodeForError(nil, &errBuf); got != 0 {
+			t.Errorf("got %d, want 0", got)
+		}
+		if errBuf.Len() != 0 {
+			t.Errorf("expected empty stderr, got %q", errBuf.String())
+		}
+	})
+
+	t.Run("delegated ExitError propagates code without ERROR wrapper", func(t *testing.T) {
+		err := exec.Command("sh", "-c", "exit 2").Run()
+		if err == nil {
+			t.Fatal("expected non-nil error from sh exit 2")
+		}
+		var errBuf bytes.Buffer
+		if got := exitCodeForError(err, &errBuf); got != 2 {
+			t.Errorf("got exit code %d, want 2", got)
+		}
+		if errBuf.Len() != 0 {
+			t.Errorf("expected no duplicate ERROR wrapper on ExitError, got %q", errBuf.String())
+		}
+	})
+
+	t.Run("wrapped ExitError still prints ERROR and exits 1", func(t *testing.T) {
+		raw := exec.Command("sh", "-c", "exit 128").Run()
+		if raw == nil {
+			t.Fatal("expected non-nil error from sh exit 128")
+		}
+		wrapped := fmt.Errorf("fab init requires a git repository: %w", raw)
+		var errBuf bytes.Buffer
+		if got := exitCodeForError(wrapped, &errBuf); got != 1 {
+			t.Errorf("got exit code %d, want 1", got)
+		}
+		if !strings.Contains(errBuf.String(), "ERROR: fab init requires a git repository") {
+			t.Errorf("expected contextual ERROR on stderr, got %q", errBuf.String())
+		}
+	})
+
+	t.Run("plain error prints ERROR and exits 1", func(t *testing.T) {
+		var errBuf bytes.Buffer
+		if got := exitCodeForError(errors.New("boom"), &errBuf); got != 1 {
+			t.Errorf("got exit code %d, want 1", got)
+		}
+		if !strings.Contains(errBuf.String(), "ERROR: boom") {
+			t.Errorf("expected ERROR: boom on stderr, got %q", errBuf.String())
+		}
+	})
 }
 
 func TestDisplayVersion(t *testing.T) {

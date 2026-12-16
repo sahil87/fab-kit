@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -33,12 +34,18 @@ func TestVersionGuard_SufficientVersion(t *testing.T) {
 // re-exec call stubReexec again with their own stub.
 func overrideGuardSeams(t *testing.T, brewInstalled bool, installedVersion string, installedErr error) {
 	t.Helper()
+	origShll := isShllInstalled
 	origBrew := isBrewInstalled
+	origLook := lookPathShll
 	origInstalled := installedBinaryVersion
+	isShllInstalled = func() bool { return false }
 	isBrewInstalled = func() bool { return brewInstalled }
+	lookPathShll = func() (string, error) { return "", exec.ErrNotFound }
 	installedBinaryVersion = func() (string, error) { return installedVersion, installedErr }
 	t.Cleanup(func() {
+		isShllInstalled = origShll
 		isBrewInstalled = origBrew
+		lookPathShll = origLook
 		installedBinaryVersion = origInstalled
 	})
 	stubReexec(t, nil)
@@ -70,8 +77,8 @@ func TestVersionGuard_NotBrewInstalledFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected guard to fail for non-brew install with too-old binary")
 	}
-	if !strings.Contains(err.Error(), "manually") {
-		t.Errorf("expected actionable manual-update instructions, got: %v", err)
+	if !strings.Contains(err.Error(), "manually") || !strings.Contains(err.Error(), "shll update fab-kit") {
+		t.Errorf("expected actionable manual-update instructions mentioning shll update fab-kit, got: %v", err)
 	}
 }
 

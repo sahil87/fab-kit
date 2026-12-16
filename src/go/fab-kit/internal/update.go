@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,22 +11,48 @@ import (
 	"strings"
 )
 
-const brewFormula = "fab-kit"
+const (
+	brewFormula  = "fab-kit"
+	shllToolName = "fab-kit"
+)
 
 // ErrNotBrewInstalled is returned by Update when fab-kit was not installed
-// via Homebrew, so callers (the `fab update` command, versionGuard) can
+// via shll or Homebrew, so callers (the `fab update` command, versionGuard) can
 // distinguish "cannot self-update" from a successful update.
-var ErrNotBrewInstalled = errors.New("fab-kit was not installed via Homebrew")
+var ErrNotBrewInstalled = errors.New("fab-kit was not installed via shll or Homebrew")
 
-// Update self-updates the fab-kit binary via Homebrew.
+// Update self-updates the fab-kit binary. When shll is on PATH and the install
+// is shll-managed or Homebrew-installed, it delegates up to `shll update fab-kit`.
+// When shll is absent, Homebrew installs fall back to `brew upgrade`. Unmanaged
+// (dev / hand-placed) builds print guidance and return ErrNotBrewInstalled.
 func Update(currentVersion string, skipBrewUpdate bool) error {
-	// Guard: only works if installed via Homebrew
-	if !isBrewInstalled() {
-		fmt.Printf("fab-kit v%s was not installed via Homebrew.\n", currentVersion)
-		fmt.Println("Update manually, or reinstall with: brew install sahil87/tap/fab-kit")
+	shllManaged := isShllInstalled()
+	brewManaged := isBrewInstalled()
+
+	if !shllManaged && !brewManaged {
+		fmt.Printf("fab-kit v%s was not installed via shll or Homebrew.\n", currentVersion)
+		fmt.Println("Upgrade it however you installed it, or install the toolkit via https://hexokit.com/install")
 		return ErrNotBrewInstalled
 	}
 
+	if shllPath, err := lookPathShll(); err == nil {
+		// --skip-brew-update is intentionally a compatibility no-op when
+		// delegating to shll (shll update does not accept that flag).
+		cmd := exec.CommandContext(context.Background(), shllPath, "update", shllToolName)
+		cmd.Stdin = os.Stdin
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		return cmd.Run()
+	}
+
+	if shllManaged {
+		return fmt.Errorf("fab-kit v%s is managed by shll, but shll was not found on PATH — add ~/.local/share/shll/bin to PATH or reinstall shll", currentVersion)
+	}
+
+	return updateViaBrew(currentVersion, skipBrewUpdate)
+}
+
+func updateViaBrew(currentVersion string, skipBrewUpdate bool) error {
 	fmt.Printf("Current version: v%s\n", currentVersion)
 
 	// Refresh Homebrew index (unless skipped). Brew runs unbounded with
@@ -88,6 +115,42 @@ func brewLatestVersion() (string, error) {
 		return "", fmt.Errorf("no stable version found in brew info output")
 	}
 	return info.Formulae[0].Versions.Stable, nil
+}
+
+// isShllPath reports whether rawExe or resolvedExe resides inside a shll-managed
+// binary or libexec directory (`shll/bin/` or `shll/libexec/`).
+func isShllPath(rawExe, resolvedExe string) bool {
+	for _, p := range []string{rawExe, resolvedExe} {
+		if p == "" {
+			continue
+		}
+		slashed := filepath.ToSlash(p)
+		if strings.Contains(slashed, "/shll/libexec/") || strings.Contains(slashed, "/shll/bin/") {
+			return true
+		}
+	}
+	return false
+}
+
+// isShllInstalled checks whether fab-kit is managed by shll by examining the
+// executable path (both raw and symlink-resolved). Package-level var so tests
+// can override it (same seam pattern as isBrewInstalled).
+var isShllInstalled = func() bool {
+	self, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	real, err := filepath.EvalSymlinks(self)
+	if err != nil {
+		real = ""
+	}
+	return isShllPath(self, real)
+}
+
+// lookPathShll resolves the shll binary on PATH. Package-level var so tests
+// are isolated from whether shll happens to be installed on the host.
+var lookPathShll = func() (string, error) {
+	return exec.LookPath("shll")
 }
 
 // isBrewInstalled checks whether fab-kit was installed via Homebrew by resolving
