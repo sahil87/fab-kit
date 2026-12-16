@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -33,12 +34,18 @@ func TestVersionGuard_SufficientVersion(t *testing.T) {
 // re-exec call stubReexec again with their own stub.
 func overrideGuardSeams(t *testing.T, brewInstalled bool, installedVersion string, installedErr error) {
 	t.Helper()
+	origShll := isShllInstalled
 	origBrew := isBrewInstalled
+	origLook := lookPathShll
 	origInstalled := installedBinaryVersion
+	isShllInstalled = func() bool { return false }
 	isBrewInstalled = func() bool { return brewInstalled }
+	lookPathShll = func() (string, error) { return "", exec.ErrNotFound }
 	installedBinaryVersion = func() (string, error) { return installedVersion, installedErr }
 	t.Cleanup(func() {
+		isShllInstalled = origShll
 		isBrewInstalled = origBrew
+		lookPathShll = origLook
 		installedBinaryVersion = origInstalled
 	})
 	stubReexec(t, nil)

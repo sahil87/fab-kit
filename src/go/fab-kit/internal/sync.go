@@ -209,7 +209,7 @@ func versionGuard(fabVersion, systemVersion string) error {
 		return fmt.Errorf("fab-kit was updated to v%s — re-run 'fab sync'", installed)
 	}
 
-	manualHint := "update fab-kit manually (brew upgrade fab-kit, or reinstall: brew install sahil87/tap/fab-kit), then re-run 'fab sync'"
+	manualHint := "update fab-kit manually (shll update fab-kit, or brew upgrade fab-kit), then re-run 'fab sync'"
 	if updateErr != nil {
 		return fmt.Errorf("system fab-kit v%s is older than project fab_version %s and auto-update did not succeed (%v) — %s",
 			systemVersion, fabVersion, updateErr, manualHint)
@@ -218,7 +218,7 @@ func versionGuard(fabVersion, systemVersion string) error {
 		return fmt.Errorf("system fab-kit v%s is older than project fab_version %s and the installed version could not be verified after update (%v) — %s",
 			systemVersion, fabVersion, verErr, manualHint)
 	}
-	return fmt.Errorf("installed fab-kit v%s is still older than project fab_version %s after update — the Homebrew tap may lag the release; %s",
+	return fmt.Errorf("installed fab-kit v%s is still older than project fab_version %s after update — the release channel may lag the version pin; %s",
 		installed, fabVersion, manualHint)
 }
 

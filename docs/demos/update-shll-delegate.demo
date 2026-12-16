@@ -1,0 +1,4 @@
+# Observe fab/fab-kit update help text, compatibility flag, and unmanaged degradation.
+fab update --help
+fab-kit update
+fab update --skip-brew-update

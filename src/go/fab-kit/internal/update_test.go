@@ -3,6 +3,7 @@ package internal
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,6 +22,167 @@ if [ "$1" = "info" ]; then
 fi
 exit 0
 `
+
+// fakeShllScript logs its full argument list to $FAB_SHLL_LOG and exits with
+// $FAB_SHLL_EXIT (default 0).
+const fakeShllScript = `#!/bin/sh
+printf '%s\n' "$*" >> "$FAB_SHLL_LOG"
+exit "${FAB_SHLL_EXIT:-0}"
+`
+
+func overrideUpdateSeams(t *testing.T, shllManaged, brewManaged bool, shllPath string) {
+	t.Helper()
+	origShll := isShllInstalled
+	origBrew := isBrewInstalled
+	origLook := lookPathShll
+	isShllInstalled = func() bool { return shllManaged }
+	isBrewInstalled = func() bool { return brewManaged }
+	if shllPath == "" {
+		lookPathShll = func() (string, error) { return "", exec.ErrNotFound }
+	} else {
+		lookPathShll = func() (string, error) { return shllPath, nil }
+	}
+	t.Cleanup(func() {
+		isShllInstalled = origShll
+		isBrewInstalled = origBrew
+		lookPathShll = origLook
+	})
+}
+
+func TestIsShllPath(t *testing.T) {
+	cases := []struct {
+		name     string
+		raw      string
+		resolved string
+		want     bool
+	}{
+		{
+			name:     "shll libexec target",
+			raw:      "/home/u/.local/share/shll/bin/fab-kit",
+			resolved: "/home/u/.local/share/shll/libexec/fab-kit/2.34.0/fab-kit",
+			want:     true,
+		},
+		{
+			name:     "shll bin direct",
+			raw:      "/Users/u/.local/share/shll/bin/fab-kit",
+			resolved: "/Users/u/.local/share/shll/bin/fab-kit",
+			want:     true,
+		},
+		{
+			name:     "custom SHLL_HOME libexec",
+			raw:      "/tmp/custom/shll/libexec/fab-kit/2.34.0/fab-kit",
+			resolved: "",
+			want:     true,
+		},
+		{
+			name:     "homebrew cellar",
+			raw:      "/opt/homebrew/bin/fab-kit",
+			resolved: "/opt/homebrew/Cellar/fab-kit/2.34.0/bin/fab-kit",
+			want:     false,
+		},
+		{
+			name:     "local dev build",
+			raw:      "/home/u/code/fab-kit/dist/bin/fab-kit",
+			resolved: "/home/u/code/fab-kit/dist/bin/fab-kit",
+			want:     false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isShllPath(tc.raw, tc.resolved); got != tc.want {
+				t.Errorf("isShllPath(%q, %q) = %v, want %v", tc.raw, tc.resolved, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestUpdate_DelegatesToShllWhenPresent(t *testing.T) {
+	tests := []struct {
+		name           string
+		shllManaged    bool
+		brewManaged    bool
+		skipBrewUpdate bool
+	}{
+		{name: "shll-managed default", shllManaged: true, brewManaged: false, skipBrewUpdate: false},
+		{name: "shll-managed ignores skip-brew-update", shllManaged: true, brewManaged: false, skipBrewUpdate: true},
+		{name: "brew-managed migrates via shll", shllManaged: false, brewManaged: true, skipBrewUpdate: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+
+			shllPath := filepath.Join(tmpDir, "shll")
+			if err := os.WriteFile(shllPath, []byte(fakeShllScript), 0755); err != nil {
+				t.Fatalf("write fake shll: %v", err)
+			}
+			shllLog := filepath.Join(tmpDir, "shll.log")
+			t.Setenv("FAB_SHLL_LOG", shllLog)
+
+			// Place a failing fake brew on PATH so any unexpected brew invocation fails the test.
+			brewPath := filepath.Join(tmpDir, "brew")
+			if err := os.WriteFile(brewPath, []byte("#!/bin/sh\nexit 99\n"), 0755); err != nil {
+				t.Fatalf("write fake brew: %v", err)
+			}
+			t.Setenv("PATH", tmpDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+			overrideUpdateSeams(t, tt.shllManaged, tt.brewManaged, shllPath)
+
+			if err := Update("2.34.0", tt.skipBrewUpdate); err != nil {
+				t.Fatalf("Update returned unexpected error: %v", err)
+			}
+
+			data, err := os.ReadFile(shllLog)
+			if err != nil {
+				t.Fatalf("read shll log: %v", err)
+			}
+			got := strings.TrimSpace(string(data))
+			if got != "update fab-kit" {
+				t.Errorf("shll args = %q, want %q", got, "update fab-kit")
+			}
+		})
+	}
+}
+
+func TestUpdate_ShllExitCodePropagates(t *testing.T) {
+	tmpDir := t.TempDir()
+	shllPath := filepath.Join(tmpDir, "shll")
+	if err := os.WriteFile(shllPath, []byte(fakeShllScript), 0755); err != nil {
+		t.Fatalf("write fake shll: %v", err)
+	}
+	t.Setenv("FAB_SHLL_LOG", filepath.Join(tmpDir, "shll.log"))
+	t.Setenv("FAB_SHLL_EXIT", "2")
+
+	overrideUpdateSeams(t, true, false, shllPath)
+
+	err := Update("2.34.0", false)
+	if err == nil {
+		t.Fatal("expected non-nil error when shll exits 2")
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("expected *exec.ExitError, got %T: %v", err, err)
+	}
+	if exitErr.ExitCode() != 2 {
+		t.Errorf("exit code = %d, want 2", exitErr.ExitCode())
+	}
+}
+
+func TestUpdate_ShllManagedWithoutShllErrors(t *testing.T) {
+	overrideUpdateSeams(t, true, false, "")
+
+	err := Update("2.34.0", false)
+	if err == nil {
+		t.Fatal("expected error when shll-managed binary has no shll on PATH")
+	}
+	if errors.Is(err, ErrNotBrewInstalled) {
+		t.Errorf("shll-managed missing shll must not return unmanaged sentinel, got: %v", err)
+	}
+	if !strings.Contains(err.Error(), "shll") || !strings.Contains(err.Error(), "PATH") {
+		t.Errorf("error should mention shll and PATH, got: %v", err)
+	}
+}
 
 func TestUpdateSkipBrewUpdateGating(t *testing.T) {
 	tests := []struct {
@@ -45,12 +207,8 @@ func TestUpdateSkipBrewUpdateGating(t *testing.T) {
 			t.Setenv("FAB_BREW_LOG", logPath)
 			t.Setenv("PATH", tmpDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-			// Override the brew-install guard so Update reaches the brew sequence.
-			// Under `go test` the test binary's path never contains /Cellar/, so
-			// the real guard would short-circuit before any brew call.
-			orig := isBrewInstalled
-			isBrewInstalled = func() bool { return true }
-			defer func() { isBrewInstalled = orig }()
+			// Simulate a standalone Homebrew-only host (shll absent).
+			overrideUpdateSeams(t, false, true, "")
 
 			if err := Update("1.0.0", tt.skipBrewUpdate); err != nil {
 				t.Fatalf("Update returned error: %v", err)
@@ -91,9 +249,7 @@ func TestUpdate_AlreadyUpToDateExitsZero(t *testing.T) {
 	t.Setenv("FAB_BREW_LOG", logPath)
 	t.Setenv("PATH", tmpDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	orig := isBrewInstalled
-	isBrewInstalled = func() bool { return true }
-	defer func() { isBrewInstalled = orig }()
+	overrideUpdateSeams(t, false, true, "")
 
 	// fakeBrewScript reports stable 9.9.9 — pass the same as currentVersion
 	// so the up-to-date short-circuit fires.
@@ -115,16 +271,26 @@ func TestUpdate_AlreadyUpToDateExitsZero(t *testing.T) {
 }
 
 func TestUpdate_NotBrewInstalledReturnsSentinel(t *testing.T) {
-	orig := isBrewInstalled
-	isBrewInstalled = func() bool { return false }
-	defer func() { isBrewInstalled = orig }()
-
-	err := Update("1.0.0", true)
-	if err == nil {
-		t.Fatal("expected ErrNotBrewInstalled, got nil (fab update would exit 0 having updated nothing)")
+	tests := []struct {
+		name     string
+		shllPath string
+	}{
+		{name: "without shll on PATH", shllPath: ""},
+		{name: "even with shll on PATH", shllPath: "/usr/local/bin/shll"},
 	}
-	if !errors.Is(err, ErrNotBrewInstalled) {
-		t.Errorf("expected errors.Is(err, ErrNotBrewInstalled), got: %v", err)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			overrideUpdateSeams(t, false, false, tt.shllPath)
+
+			err := Update("1.0.0", true)
+			if err == nil {
+				t.Fatal("expected ErrNotBrewInstalled, got nil (fab update would exit 0 having updated nothing)")
+			}
+			if !errors.Is(err, ErrNotBrewInstalled) {
+				t.Errorf("expected errors.Is(err, ErrNotBrewInstalled), got: %v", err)
+			}
+		})
 	}
 }
 

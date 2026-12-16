@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"os/exec"
 	"regexp"
 	"strings"
 	"testing"
@@ -129,6 +131,42 @@ func TestUpdateNotBrewInstalledExitsZero(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Errorf("update on a non-brew install must exit 0 (RunE nil), got: %v", err)
 	}
+}
+
+func TestExitCodeForError(t *testing.T) {
+	t.Run("nil error exits 0", func(t *testing.T) {
+		var errBuf bytes.Buffer
+		if got := exitCodeForError(nil, &errBuf); got != 0 {
+			t.Errorf("got %d, want 0", got)
+		}
+		if errBuf.Len() != 0 {
+			t.Errorf("expected empty stderr, got %q", errBuf.String())
+		}
+	})
+
+	t.Run("delegated ExitError propagates code without ERROR wrapper", func(t *testing.T) {
+		err := exec.Command("sh", "-c", "exit 2").Run()
+		if err == nil {
+			t.Fatal("expected non-nil error from sh exit 2")
+		}
+		var errBuf bytes.Buffer
+		if got := exitCodeForError(err, &errBuf); got != 2 {
+			t.Errorf("got exit code %d, want 2", got)
+		}
+		if errBuf.Len() != 0 {
+			t.Errorf("expected no duplicate ERROR wrapper on ExitError, got %q", errBuf.String())
+		}
+	})
+
+	t.Run("plain error prints ERROR and exits 1", func(t *testing.T) {
+		var errBuf bytes.Buffer
+		if got := exitCodeForError(errors.New("boom"), &errBuf); got != 1 {
+			t.Errorf("got exit code %d, want 1", got)
+		}
+		if !strings.Contains(errBuf.String(), "ERROR: boom") {
+			t.Errorf("expected ERROR: boom on stderr, got %q", errBuf.String())
+		}
+	})
 }
 
 func TestDisplayVersion(t *testing.T) {
