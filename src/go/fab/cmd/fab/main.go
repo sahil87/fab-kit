@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -9,6 +11,17 @@ import (
 )
 
 var version = "dev"
+
+// exitCodeError carries an explicit CLI exit code returned from a command
+// handler without calling os.Exit, keeping every subcommand safe inside
+// `fab serve --stdio`. When msg is empty, runWithContext prints nothing
+// (the handler already wrote its output/diagnostics or is intentionally silent).
+type exitCodeError struct {
+	code int
+	msg  string
+}
+
+func (e *exitCodeError) Error() string { return e.msg }
 
 // newRootCmd assembles the fab-go root command with all subcommands
 // registered. Extracted from main() so tests can walk the live command tree
@@ -47,6 +60,7 @@ func newRootCmd() *cobra.Command {
 		skillCmd(),
 		helpDumpCmd(),
 		setupCmd(),
+		serveCmd(),
 	)
 
 	return root
@@ -84,15 +98,27 @@ func markRunReached(cmd *cobra.Command, reached *bool) {
 // resolved command's RunE begins, so `reached` is still false. Operational
 // errors originate from inside a RunE (`reached` is true) and stay exit 1.
 //
-// Domain-specific in-handler exit codes (pane 2/3, docs-index 0/1/2) end the
-// process from within their RunE (through exit, which is os.Exit after the
-// usage ping's moment) and so bypass this mapping entirely — their codes are
-// preserved unchanged (the no-renumbering coexistence rule).
+// Domain-specific exit codes (pane open 3, docs-index 1/2) return an
+// *exitCodeError so runWithContext preserves their codes unchanged without
+// terminating the process (keeping every subcommand safe inside `fab serve --stdio`).
 func run(args []string, outW, errW io.Writer) int {
+	return runWithContext(context.Background(), args, os.Stdin, outW, errW)
+}
+
+// runWithContext executes one invocation of the fab CLI with explicit context
+// and I/O streams, returning the exact process exit code. Both main() and
+// `fab serve --stdio` share this entry point so exit-code classification is
+// identical across cold and warm invocations.
+func runWithContext(ctx context.Context, args []string, inR io.Reader, outW, errW io.Writer) int {
+	if args == nil {
+		args = []string{}
+	}
 	root := newRootCmd()
 	root.SetArgs(args)
+	root.SetIn(inR)
 	root.SetOut(outW)
 	root.SetErr(errW)
+	root.SetContext(ctx)
 
 	// Inject cobra's auto-generated help/completion commands BEFORE wrapping, so
 	// their RunE handlers participate in the reached-run-phase signal. Execute()
@@ -109,7 +135,14 @@ func run(args []string, outW, errW io.Writer) int {
 	reached := false
 	markRunReached(root, &reached)
 
-	if err := root.Execute(); err != nil {
+	if err := root.ExecuteContext(ctx); err != nil {
+		var ec *exitCodeError
+		if errors.As(err, &ec) {
+			if ec.msg != "" {
+				fmt.Fprintf(errW, "ERROR: %s\n", ec.msg)
+			}
+			return ec.code
+		}
 		fmt.Fprintf(errW, "ERROR: %s\n", err)
 		if reached {
 			return 1

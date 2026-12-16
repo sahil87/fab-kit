@@ -401,30 +401,28 @@ func TestRunCountedDoesNotRepeatTheManagersPing(t *testing.T) {
 	})
 }
 
-// A handler that ends the process itself still gives the ping its moment.
+// A handler returning an explicit non-zero exit code still gives the ping its
+// moment before runCounted returns to main.
 func TestExitWaitsForThePing(t *testing.T) {
 	c := newCollector(t)
-	exited := -1
-	orig := exitProcess
-	exitProcess = func(code int) { exited = code }
-	t.Cleanup(func() { exitProcess = orig })
 
 	code := runCounted([]string{"docs-index", "--check"}, func() int {
-		exit(2)
-		return 0
+		return 2
 	})
-	if exited != 2 || code != 0 {
-		t.Errorf("exit(2) ended the process with %d, want 2", exited)
+	if code != 2 {
+		t.Errorf("runCounted returned %d, want 2", code)
 	}
 	if got := c.count(); got != 1 {
-		t.Errorf("%d pings by the time the handler exited, want 1", got)
+		t.Errorf("%d pings by the time runCounted returned, want 1", got)
 	}
 
-	// With no ping started (run called directly) exit is plain os.Exit.
-	ping = nil
-	exit(3)
-	if exited != 3 {
-		t.Errorf("exit(3) without a ping ended the process with %d, want 3", exited)
+	// Non-zero exit codes from run() (e.g., usage error exit 2) also return
+	// cleanly through runCounted with Wait completed.
+	code = runCounted([]string{"score", "--nope"}, func() int {
+		return run([]string{"score", "--nope"}, &bytes.Buffer{}, &bytes.Buffer{})
+	})
+	if code != 2 {
+		t.Errorf("runCounted(score --nope) = %d, want 2", code)
 	}
 }
 

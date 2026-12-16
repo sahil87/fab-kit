@@ -265,11 +265,12 @@ const malformedRemediation = "→ fix the file(s) above — restore the closing 
 // source), enumerating the offending file(s) to stderr with a fix-the-file
 // pointer. Exit precedence: tier 2 (exit 2) still wins over a malformed floor,
 // but the malformed files are enumerated in either case so they are never
-// silently swallowed by a co-occurring loss. main() exits 1 on any returned
-// error, so a non-1 code must be set in-handler via os.Exit (the established
-// pane_capture pattern). With --json the report is emitted as a
-// single object on stdout and human-readable text is suppressed; the exit
-// dispatch is identical so machine consumers branch on the code, not the text.
+// silently swallowed by a co-occurring loss. main() exits 1 on any plain
+// returned error, so non-1 or silent-stderr codes return *exitCodeError
+// (handled in runWithContext without calling os.Exit). With --json the report
+// is emitted as a single object on stdout and human-readable text is suppressed;
+// the exit dispatch is identical so machine consumers branch on the code, not
+// the text.
 func emitCheckReport(cmd *cobra.Command, report memoryindex.LossReport, jsonOut bool) error {
 	if jsonOut {
 		enc := json.NewEncoder(cmd.OutOrStdout())
@@ -314,16 +315,13 @@ func emitCheckReport(cmd *cobra.Command, report memoryindex.LossReport, jsonOut 
 			}
 			fmt.Fprintln(err, lossRemediation(report))
 		}
-		exit(2)
-		return nil // unreachable — tier 2 wins over the malformed floor
+		return &exitCodeError{code: 2}
 	case memoryindex.TierBenignDrift:
 		if jsonOut {
-			// JSON already emitted to stdout above. Exit 1 directly (mirroring the
-			// tier-2 os.Exit pattern) so stdout stays the only output: returning an
-			// error here would make main() print "ERROR: ..." to stderr — main()'s
-			// unconditional print is not governed by cobra's SilenceErrors.
-			exit(1)
-			return nil // unreachable
+			// JSON already emitted to stdout above. Return a silent exitCodeError
+			// so stdout stays the only output (runWithContext skips printing
+			// "ERROR: ..." when msg is empty).
+			return &exitCodeError{code: 1}
 		}
 		// A blocking floor can co-occur with benign drift; the enumeration is
 		// already on stderr above, but the RETURNED error must also name the
@@ -339,8 +337,7 @@ func emitCheckReport(cmd *cobra.Command, report memoryindex.LossReport, jsonOut 
 		// drift (the loom case: committed garbage == regenerated garbage, tier 0).
 		if hasMalformed {
 			if jsonOut {
-				exit(1)
-				return nil // unreachable
+				return &exitCodeError{code: 1}
 			}
 			return fmt.Errorf("%s — fix the file(s) above and re-run `fab docs-index`", blockingLabel)
 		}
