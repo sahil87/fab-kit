@@ -8,8 +8,8 @@ progress:
     intake: done
     apply: done
     review: done
-    hydrate: active
-    ship: pending
+    hydrate: done
+    ship: active
     review-pr: pending
 plan:
     generated: true
@@ -32,24 +32,26 @@ stage_metrics:
     intake: {started_at: "2026-12-16T15:31:45Z", driver: fab-new, iterations: 1, completed_at: "2026-12-16T17:23:23Z", first_started_at: "2026-12-16T15:31:45Z", active_s: 124}
     apply: {started_at: "2026-12-16T17:23:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T17:31:02Z", first_started_at: "2026-12-16T17:23:23Z", active_s: 459}
     review: {started_at: "2026-12-16T17:31:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T17:37:49Z", first_started_at: "2026-12-16T17:31:02Z", active_s: 407}
-    hydrate: {started_at: "2026-12-16T17:37:49Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T17:37:49Z"}
+    hydrate: {started_at: "2026-12-16T17:37:49Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T17:39:01Z", first_started_at: "2026-12-16T17:37:49Z", active_s: 72}
+    ship: {started_at: "2026-12-16T17:39:01Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T17:39:01Z"}
 prs: []
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 0
-    deleted: 0
-    net: 0
+    added: 1367
+    deleted: 59
+    net: 1308
     excluding:
-        added: 0
-        deleted: 0
-        net: 0
+        added: 952
+        deleted: 59
+        net: 893
     tests:
-        added: 0
-        deleted: 0
-        net: 0
-    computed_at: "2026-12-16T17:31:02Z"
-    computed_at_stage: apply
+        added: 541
+        deleted: 23
+        net: 518
+    computed_at: "2026-12-16T17:39:01Z"
+    computed_at_stage: hydrate
+summary: Add hidden fab serve --stdio NDJSON v1 worker and replace in-handler exit() with exitCodeError
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-16T17:37:49Z
+last_updated: 2026-12-16T17:39:01Z
