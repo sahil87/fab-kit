@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,14 +33,15 @@ stage_metrics:
     apply: {started_at: "2026-12-16T17:23:23Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T17:31:02Z", first_started_at: "2026-12-16T17:23:23Z", active_s: 459}
     review: {started_at: "2026-12-16T17:31:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T17:37:49Z", first_started_at: "2026-12-16T17:31:02Z", active_s: 407}
     hydrate: {started_at: "2026-12-16T17:37:49Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T17:39:01Z", first_started_at: "2026-12-16T17:37:49Z", active_s: 72}
-    ship: {started_at: "2026-12-16T17:39:01Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-16T17:39:01Z"}
-prs: []
+    ship: {started_at: "2026-12-16T17:39:01Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-16T17:39:54Z", first_started_at: "2026-12-16T17:39:01Z", active_s: 53}
+prs:
+    - https://github.com/sahil87/fab-kit/pull/770
 change_type_source: explicit
 base_branch: main
 true_impact:
-    added: 1367
-    deleted: 59
-    net: 1308
+    added: 1383
+    deleted: 73
+    net: 1310
     excluding:
         added: 952
         deleted: 59
@@ -49,9 +50,9 @@ true_impact:
         added: 541
         deleted: 23
         net: 518
-    computed_at: "2026-12-16T17:39:01Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-16T17:39:54Z"
+    computed_at_stage: ship
 summary: Add hidden fab serve --stdio NDJSON v1 worker and replace in-handler exit() with exitCodeError
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-16T17:39:01Z
+last_updated: 2026-12-16T17:39:54Z
