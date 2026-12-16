@@ -104,39 +104,47 @@ The owning CLI reference partial `src/kit/skills/_cli-fab.md` (§ Other Commands
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `fab serve --stdio` is registered as a hidden Cobra command (`Hidden: true`), excluded from `fab --help` and `fab help-dump`, rejects missing `--stdio` with exit code `2`, redirects `os.Stdout` to `os.Stderr` outside requests, and immediately flushes `{"protocol":1,"tool":"fab","version":"<version>"}\n` on startup
-- [ ] A-002 R2: `fab serve --stdio` executes sequential NDJSON v1 requests against a fresh `newRootCmd()` with full `os.Pipe()` stdio capture (16 MiB cap), `dir` switching + restore, `env_unset` save/restore, `timeout_ms` context cancellation, base64 `[]byte` payloads, and exact CLI exit-code parity
-- [ ] A-003 R3: `fab serve --stdio` ignores blank lines, returns `id: 0, exit_code: 2` on malformed or >16 MiB lines without crashing, recovers panics by emitting `exit_code: 1` and exiting the worker with code `1`, and exits `0` on clean stdin EOF
-- [ ] A-004 R4: Zero non-test `os.Exit` or `exit(code)` calls remain outside `main()` in `src/go/fab/`; all 5 previous sites in `memory_index.go` and `pane_open.go` return `*exitCodeError` with unchanged stdout, stderr, and exit codes (`0`/`1`/`2`/`3`)
-- [ ] A-005 R5: `src/kit/skills/_cli-fab.md` § Other Commands documents `fab serve --stdio`, and `go test -race ./...` passes in both `src/go/fab` and `src/go/fab-kit` (including `TestRuntimeLinksNoNetworkStack`, `TestNoTopLevelCommandCollidesWithRouterAllowlist`, `TestRouterDocMatchesLifecycleCommands`, and `kit_portability_test.go`)
+- [x] A-001 R1: `fab serve --stdio` is registered as a hidden Cobra command (`Hidden: true`), excluded from `fab --help` and `fab help-dump`, rejects missing `--stdio` with exit code `2`, redirects `os.Stdout` to `os.Stderr` outside requests, and immediately flushes `{"protocol":1,"tool":"fab","version":"<version>"}\n` on startup
+- [x] A-002 R2: `fab serve --stdio` executes sequential NDJSON v1 requests against a fresh `newRootCmd()` with full `os.Pipe()` stdio capture (16 MiB cap), `dir` switching + restore, `env_unset` save/restore, `timeout_ms` context cancellation, base64 `[]byte` payloads, and exact CLI exit-code parity
+- [x] A-003 R3: `fab serve --stdio` ignores blank lines, returns `id: 0, exit_code: 2` on malformed or >16 MiB lines without crashing, recovers panics by emitting `exit_code: 1` and exiting the worker with code `1`, and exits `0` on clean stdin EOF
+- [x] A-004 R4: Zero non-test `os.Exit` or `exit(code)` calls remain outside `main()` in `src/go/fab/`; all 5 previous sites in `memory_index.go` and `pane_open.go` return `*exitCodeError` with unchanged stdout, stderr, and exit codes (`0`/`1`/`2`/`3`)
+- [x] A-005 R5: `src/kit/skills/_cli-fab.md` § Other Commands documents `fab serve --stdio`, and `go test -race ./...` passes in both `src/go/fab` and `src/go/fab-kit` (including `TestRuntimeLinksNoNetworkStack`, `TestNoTopLevelCommandCollidesWithRouterAllowlist`, `TestRouterDocMatchesLifecycleCommands`, and `kit_portability_test.go`)
 
 ### Behavioral Correctness
 
-- [ ] A-006 R4: `docs-index --check --json` tier-1 (exit `1`) and tier-2 (exit `2`) and `pane open` unreachable tmux (exit `3`) preserve exact CLI exit codes and stdout/stderr bytes both standalone and inside `fab serve --stdio` (where the worker stays alive afterward)
-- [ ] A-007 R2: `config show --origin --json`, `config explain --json`, `--version`, and `resolve --folder` (with `dir` pointing at a temp fab repo) succeed round-trip over `fab serve --stdio`
+- [x] A-006 R4: `docs-index --check --json` tier-1 (exit `1`) and tier-2 (exit `2`) and `pane open` unreachable tmux (exit `3`) preserve exact CLI exit codes and stdout/stderr bytes both standalone and inside `fab serve --stdio` (where the worker stays alive afterward)
+- [x] A-007 R2: `config show --origin --json`, `config explain --json`, `--version`, and `resolve --folder` (with `dir` pointing at a temp fab repo) succeed round-trip over `fab serve --stdio`
 
 ### Scenario Coverage
 
-- [ ] A-008 R2: `serve_stdio_test.go` exercises `env_unset`, `stdin_b64`, nonexistent `dir`, >128 KiB payload, `timeout_ms`, and `BenchmarkServeStdioRoundTrip`
-- [ ] A-009 R3: `serve_stdio_test.go` exercises recursive `serve` rejection (`exit_code: 2`, exact stderr `"serve cannot be invoked recursively"`), malformed JSON handling, panic containment (worker response + exit `1`), and EOF exit `0`
+- [x] A-008 R2: `serve_stdio_test.go` exercises `env_unset`, `stdin_b64`, nonexistent `dir`, >128 KiB payload, `timeout_ms`, and `BenchmarkServeStdioRoundTrip`
+- [x] A-009 R3: `serve_stdio_test.go` exercises recursive `serve` rejection (`exit_code: 2`, exact stderr `"serve cannot be invoked recursively"`), malformed JSON handling, panic containment (worker response + exit `1`), and EOF exit `0`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-010 R2: Stdout/stderr pipe draining discards bytes beyond the 16 MiB capture cap without deadlocking the child/handler goroutine
-- [ ] A-011 R4: `runCounted` in `telemetry.go` still calls `ping.Wait()` before process exit when a command exits via `exitCodeError`
+- [x] A-010 R2: Stdout/stderr pipe draining discards bytes beyond the 16 MiB capture cap without deadlocking the child/handler goroutine
+- [x] A-011 R4: `runCounted` in `telemetry.go` still calls `ping.Wait()` before process exit when a command exits via `exitCodeError`
 
 ### Code Quality
 
-- [ ] A-012 Pattern consistency: New code in `serve_stdio.go` and `serve_stdio_test.go` follows existing `cmd/fab` naming, error-handling, and Cobra command-constructor conventions
-- [ ] A-013 No unnecessary duplication: `serve_stdio.go` reuses `runWithContext()` / `newRootCmd()` from `main.go` rather than duplicating Cobra setup or exit-code classification
-- [ ] A-014 Focused functions & named constants: Functions stay focused (avoiding god functions >50 lines without clear reason) and wire limits (16 MiB, 64 KiB buffer, protocol version 1) use named constants (`fab/project/code-quality.md`)
-- [ ] A-015 Canonical skill source only: Documentation edits touch `src/kit/skills/_cli-fab.md`, never deployed copies under `.agents/skills/` or `.claude/skills/`, and cite no fab-kit-only paths
+- [x] A-012 Pattern consistency: New code in `serve_stdio.go` and `serve_stdio_test.go` follows existing `cmd/fab` naming, error-handling, and Cobra command-constructor conventions
+- [x] A-013 No unnecessary duplication: `serve_stdio.go` reuses `runWithContext()` / `newRootCmd()` from `main.go` rather than duplicating Cobra setup or exit-code classification
+- [x] A-014 Focused functions & named constants: Functions stay focused (avoiding god functions >50 lines without clear reason) and wire limits (16 MiB, 64 KiB buffer, protocol version 1) use named constants (`fab/project/code-quality.md`)
+- [x] A-015 Canonical skill source only: Documentation edits touch `src/kit/skills/_cli-fab.md`, never deployed copies under `.agents/skills/` or `.claude/skills/`, and cite no fab-kit-only paths
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
+
+## Deferred Findings
+
+- should-fix — `src/go/fab/cmd/fab/telemetry_test.go:421-426` — `TestExitWaitsForThePing` exercises `run([]string{"score", "--nope"}, ...)` (a Cobra pre-RunE usage error) rather than an actual `*exitCodeError` path such as `run([]string{"serve"}, ...)` when verifying `runCounted` waits for the telemetry ping.
 
 ## Assumptions
 
