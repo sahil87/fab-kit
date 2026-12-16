@@ -87,14 +87,8 @@ func TestDocsIndexMachineHelper(t *testing.T) {
 	if os.Getenv("FAB_DOCS_INDEX_TEST_CHILD") != "1" {
 		return
 	}
-	c := docsIndexCmd()
-	c.SetArgs(strings.Fields(os.Getenv("FAB_DOCS_INDEX_TEST_ARGS")))
-	c.SetOut(os.Stdout)
-	c.SetErr(os.Stderr)
-	if err := c.Execute(); err != nil {
-		os.Exit(1)
-	}
-	os.Exit(0)
+	args := append([]string{"docs-index"}, strings.Fields(os.Getenv("FAB_DOCS_INDEX_TEST_ARGS"))...)
+	os.Exit(run(args, os.Stdout, os.Stderr))
 }
 func TestDocsIndexCheckExitTiersPerRoot(t *testing.T) {
 	repo := setupFabRepo(t)

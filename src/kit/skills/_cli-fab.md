@@ -267,6 +267,7 @@ The token is exactly `(none)` — not `none` (a legal 4-char change ID, so it wo
 | `fab skill [topics]` | Prints the static shll-standard skill bundle as raw Markdown. The reserved `topics` argument lists available topics. See `fab skill --help`. |
 | `fab fab-help` | Renders the workflow and grouped command overview shown by `/fab-help`. See `fab fab-help --help`. |
 | `fab help-dump` | Hidden command that emits the shll.ai command-reference JSON (`schema_version: 1`). See `fab help-dump --help`. |
+| `fab serve --stdio` | Hidden NDJSON v1 stdio worker for persistent IPC clients (`--stdio` required; exit 2 otherwise). |
 
 ### fab batch
 

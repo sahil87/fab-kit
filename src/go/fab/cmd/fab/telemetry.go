@@ -30,9 +30,6 @@ const routerExeEnv = "FAB_ROUTER_EXE"
 // Wait on a nil ping returns at once.
 var ping *telemetry.Run
 
-// exitProcess is os.Exit behind a seam, so a test can follow exit to its end.
-var exitProcess = os.Exit
-
 // runCounted runs one invocation with the toolkit's usage record around it.
 // This process makes no network request: the shared library writes the use to
 // a small local file and starts `shll telemetry flush` in the background,
@@ -68,12 +65,4 @@ func startPing(args []string) *telemetry.Run {
 		return telemetry.StartFrom(telemetryTool, version, routerExe, args)
 	}
 	return telemetry.Start(telemetryTool, version, args)
-}
-
-// exit ends the process from inside a handler that picks its own exit code
-// (docs-index's 1 and 2, pane open's 3). Those endings never return to main,
-// so the ping's Wait is called here.
-func exit(code int) {
-	ping.Wait()
-	exitProcess(code)
 }

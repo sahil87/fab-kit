@@ -63,9 +63,9 @@ func paneOpenCmd() *cobra.Command {
 // CLI table, so `fab pane open --cli kimi` works from a scratch dir.
 //
 // The resolution/validation errors are RunE errors (exit 1); the two tmux
-// failures — an unreachable server and a refused spawn — exit 3 via the
-// pane-family in-handler os.Exit pattern, because nothing was spawned and the
-// caller should not confuse them with a resolution problem.
+// failures — an unreachable server and a refused spawn — return exit 3 via
+// *exitCodeError, because nothing was spawned and the caller should not
+// confuse them with a resolution problem.
 func runPaneOpen(cmd *cobra.Command, cli, role, dir string, jsonFlag bool) error {
 	server, _ := cmd.Flags().GetString("server")
 	serverSet := cmd.Flags().Changed("server")
@@ -101,7 +101,7 @@ func runPaneOpen(cmd *cobra.Command, cli, role, dir string, jsonFlag bool) error
 	// Reachability before spawn: a dead socket must never half-launch.
 	if err := pane.ServerReachable(server); err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "Error: %s\n", err)
-		exit(3)
+		return &exitCodeError{code: 3}
 	}
 
 	// A pane ID belongs to its own server. With --server, open a new window.
@@ -112,7 +112,7 @@ func runPaneOpen(cmd *cobra.Command, cli, role, dir string, jsonFlag bool) error
 	paneID, err := pane.OpenPlainPane(server, target, absDir, spawn.WithInteractiveShell(resolvedCmd))
 	if err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "Error: %s\n", err)
-		exit(3)
+		return &exitCodeError{code: 3}
 	}
 
 	out := cmd.OutOrStdout()
