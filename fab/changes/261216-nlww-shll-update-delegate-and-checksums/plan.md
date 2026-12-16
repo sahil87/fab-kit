@@ -111,40 +111,44 @@ When neither `isShllInstalled()` nor `isBrewInstalled()` holds (regardless of wh
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `internal.Update` delegates to `shll update fab-kit` with inherited stdio (and without passing `--skip-brew-update`) whenever `shll` is on `PATH` and the binary is shll-managed (`shll/libexec` or `shll/bin`) or Homebrew-installed (`/Cellar/`)
-- [ ] A-002 R2: When `shll` is absent from `PATH`, `/Cellar/` installs execute the existing unbounded Homebrew fallback honoring `skipBrewUpdate`, while shll-managed installs return a non-zero operational error naming `shll` and `PATH`
-- [ ] A-003 R3: Unmanaged/dev binaries print manual-update guidance naming `shll` and Homebrew, return `ErrNotBrewInstalled` from `internal.Update` (blocking `versionGuard`), and exit `0` from `fab-kit update`
-- [ ] A-004 R4: `LifecycleCommands` and `updateCmd` share `Short: "Update fab-kit itself"`, `--skip-brew-update` stays accepted and present in `update --help`, and `execute()` propagates `*exec.ExitError` exit codes verbatim without duplicate `ERROR:` noise
-- [ ] A-005 R5: `.github/workflows/release.yml` generates `dist/checksums.txt` (`LC_ALL=C sha256sum *.tar.gz > checksums.txt`) and `dist/SHA256SUMS` covering both `brew-*.tar.gz` and `kit-*.tar.gz` and uploads both in `gh release create`
-- [ ] A-006 R6: `src/kit/skills/_cli-fab-lifecycle.md` accurately documents the updated `fab update [--skip-brew-update]` contract
+- [x] A-001 R1: `internal.Update` delegates to `shll update fab-kit` with inherited stdio (and without passing `--skip-brew-update`) whenever `shll` is on `PATH` and the binary is shll-managed (`shll/libexec` or `shll/bin`) or Homebrew-installed (`/Cellar/`)
+- [x] A-002 R2: When `shll` is absent from `PATH`, `/Cellar/` installs execute the existing unbounded Homebrew fallback honoring `skipBrewUpdate`, while shll-managed installs return a non-zero operational error naming `shll` and `PATH`
+- [x] A-003 R3: Unmanaged/dev binaries print manual-update guidance naming `shll` and Homebrew, return `ErrNotBrewInstalled` from `internal.Update` (blocking `versionGuard`), and exit `0` from `fab-kit update`
+- [x] A-004 R4: `LifecycleCommands` and `updateCmd` share `Short: "Update fab-kit itself"`, `--skip-brew-update` stays accepted and present in `update --help`, and `execute()` propagates `*exec.ExitError` exit codes verbatim without duplicate `ERROR:` noise
+- [x] A-005 R5: `.github/workflows/release.yml` generates `dist/checksums.txt` (`LC_ALL=C sha256sum *.tar.gz > checksums.txt`) and `dist/SHA256SUMS` covering both `brew-*.tar.gz` and `kit-*.tar.gz` and uploads both in `gh release create`
+- [x] A-006 R6: `src/kit/skills/_cli-fab-lifecycle.md` accurately documents the updated `fab update [--skip-brew-update]` contract
 
 ### Behavioral Correctness
 
-- [ ] A-007 R1: A Homebrew-installed binary with `shll` on `PATH` delegates to `shll update fab-kit` instead of calling `brew`, enabling migration off Homebrew
-- [ ] A-008 R3: An unmanaged/dev binary never delegates to `shll update fab-kit` even when `shll` is on `PATH`
+- [x] A-007 R1: A Homebrew-installed binary with `shll` on `PATH` delegates to `shll update fab-kit` instead of calling `brew`, enabling migration off Homebrew
+- [x] A-008 R3: An unmanaged/dev binary never delegates to `shll update fab-kit` even when `shll` is on `PATH`
 
 ### Scenario Coverage
 
-- [ ] A-009 R1: Unit tests exercise `isShllPath` across `shll/libexec`, `shll/bin`, `/Cellar/`, and dev paths, plus `shll` delegation for both shll-managed and brew-managed installs
-- [ ] A-010 R2: Unit tests exercise `/Cellar/` Homebrew fallback (`skipBrewUpdate` true/false and already-up-to-date) and shll-managed missing-`shll` operational error
-- [ ] A-011 R4: Unit tests verify `shll` non-zero exit code propagation (e.g., exit `2`), `update --help` containing `--skip-brew-update`, and `TestRegisteredCommandsMatchLifecycleTable`
+- [x] A-009 R1: Unit tests exercise `isShllPath` across `shll/libexec`, `shll/bin`, `/Cellar/`, and dev paths, plus `shll` delegation for both shll-managed and brew-managed installs
+- [x] A-010 R2: Unit tests exercise `/Cellar/` Homebrew fallback (`skipBrewUpdate` true/false and already-up-to-date) and shll-managed missing-`shll` operational error
+- [x] A-011 R4: Unit tests verify `shll` non-zero exit code propagation (e.g., exit `2`), `update --help` containing `--skip-brew-update`, and `TestRegisteredCommandsMatchLifecycleTable`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-012 R3: `versionGuard` unit tests (`sync_test.go`) isolate `isShllInstalled` and `lookPathShll` so host `shll` presence never leaks into tests, and confirm unmanaged too-old binaries fail with updated guidance
+- [x] A-012 R3: `versionGuard` unit tests (`sync_test.go`) isolate `isShllInstalled` and `lookPathShll` so host `shll` presence never leaks into tests, and confirm unmanaged too-old binaries fail with updated guidance
 
 ### Code Quality
 
-- [ ] A-013 Pattern consistency: New package-var seams (`isShllInstalled`, `lookPathShll`) follow the existing `isBrewInstalled` / `installedBinaryVersion` pattern in `src/go/fab-kit/internal/update.go`
-- [ ] A-014 No unnecessary duplication: Existing Homebrew fallback logic and `ErrNotBrewInstalled` / `versionGuard` contracts are reused rather than duplicated
-- [ ] A-015 Canonical source only: Only `src/kit/skills/_cli-fab-lifecycle.md` is edited (no edits to deployed `.agents/skills/` or `.claude/skills/` copies)
-- [ ] A-016 Test integrity & passing suite: `just test` passes across both Go modules (`src/go/fab` and `src/go/fab-kit`) with no implementation hacks to accommodate fixtures
+- [x] A-013 Pattern consistency: New package-var seams (`isShllInstalled`, `lookPathShll`) follow the existing `isBrewInstalled` / `installedBinaryVersion` pattern in `src/go/fab-kit/internal/update.go`
+- [x] A-014 No unnecessary duplication: Existing Homebrew fallback logic and `ErrNotBrewInstalled` / `versionGuard` contracts are reused rather than duplicated
+- [x] A-015 Canonical source only: Only `src/kit/skills/_cli-fab-lifecycle.md` is edited (no edits to deployed `.agents/skills/` or `.claude/skills/` copies)
+- [x] A-016 Test integrity & passing suite: `just test` passes across both Go modules (`src/go/fab` and `src/go/fab-kit`) with no implementation hacks to accommodate fixtures
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 

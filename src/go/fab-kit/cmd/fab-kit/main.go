@@ -69,8 +69,11 @@ func exitCodeForError(err error, errW io.Writer) int {
 	if err == nil {
 		return 0
 	}
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) && exitErr.ExitCode() > 0 {
+	// Match only a direct, unwrapped *exec.ExitError (returned verbatim by
+	// delegated `shll update fab-kit` whose stderr already streamed). Wrapped
+	// subprocess errors from other commands (e.g. git, brew, sync scripts) carry
+	// contextual messages and must still print ERROR: and exit 1.
+	if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() > 0 {
 		return exitErr.ExitCode()
 	}
 	fmt.Fprintf(errW, "ERROR: %s\n", err)

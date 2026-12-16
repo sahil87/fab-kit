@@ -11,3 +11,16 @@
 {"action":"done","event":"task","task":"T005","ts":"2026-12-16T18:04:41Z"}
 {"action":"exit","driver":"fab-fff","duration_s":305,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-16T18:04:41Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-16T18:04:41Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"217aa86a","rung":"pane","stage":"review","ts":"2026-12-16T18:06:13Z"}
+{"action":"end","cli":"pi","duration_s":301,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"217aa86a","rung":"pane","stage":"review","state":"done","ts":"2026-12-16T18:11:14Z"}
+{"action":"exit","duration_s":415,"event":"stage-transition","stage":"review","state":"failed","ts":"2026-12-16T18:11:36Z"}
+{"event":"review","result":"failed","ts":"2026-12-16T18:11:36Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"apply","ts":"2026-12-16T18:11:36Z"}
+{"action":"done","event":"task","task":"T002","ts":"2026-12-16T18:12:29Z"}
+{"action":"exit","driver":"fab-fff","duration_s":53,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-16T18:12:29Z"}
+{"action":"re-entry","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-16T18:12:29Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"continuation","model":"google-vertex/gemini-4-neon","run":"b2de81e0","rung":"pane","stage":"review","ts":"2026-12-16T18:12:44Z"}
+{"action":"end","cli":"pi","duration_s":62,"effort":"high","event":"dispatch","kind":"continuation","model":"google-vertex/gemini-4-neon","run":"b2de81e0","rung":"pane","stage":"review","state":"done","ts":"2026-12-16T18:13:46Z"}
+{"action":"exit","driver":"fab-fff","duration_s":91,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-16T18:14:00Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-16T18:14:00Z"}
+{"event":"review","result":"passed","ts":"2026-12-16T18:14:00Z"}

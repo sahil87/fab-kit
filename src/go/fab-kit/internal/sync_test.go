@@ -77,8 +77,8 @@ func TestVersionGuard_NotBrewInstalledFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected guard to fail for non-brew install with too-old binary")
 	}
-	if !strings.Contains(err.Error(), "manually") {
-		t.Errorf("expected actionable manual-update instructions, got: %v", err)
+	if !strings.Contains(err.Error(), "manually") || !strings.Contains(err.Error(), "shll update fab-kit") {
+		t.Errorf("expected actionable manual-update instructions mentioning shll update fab-kit, got: %v", err)
 	}
 }
 
