@@ -74,24 +74,24 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `.github/workflows/release.yml` ends at `Create GitHub Release` and preserves `Build all targets` (`'-X main.telemetryRelease=true'`), `Package brew archives`, `Generate checksums` (`checksums.txt` + `SHA256SUMS`), and all 10 release assets
-- [ ] A-002 R2: `.github/formula-template.rb` does not exist in the repository
-- [ ] A-003 R3: `justfile` omits `brew-formula`, `scripts/just/brew-formula.sh` does not exist, and `package-brew` / `scripts/just/package-brew.sh` / `dist` remain intact
-- [ ] A-004 R4: `just test` exits 0 across both `src/go/fab` and `src/go/fab-kit`
+- [x] A-001 R1: `.github/workflows/release.yml` ends at `Create GitHub Release` and preserves `Build all targets` (`'-X main.telemetryRelease=true'`), `Package brew archives`, `Generate checksums` (`checksums.txt` + `SHA256SUMS`), and all 10 release assets
+- [x] A-002 R2: `.github/formula-template.rb` does not exist in the repository
+- [x] A-003 R3: `justfile` omits `brew-formula`, `scripts/just/brew-formula.sh` does not exist, and `package-brew` / `scripts/just/package-brew.sh` / `dist` remain intact
+- [x] A-004 R4: `just test` exits 0 across both `src/go/fab` and `src/go/fab-kit`
 
 ### Removal Verification
 
-- [ ] A-005 R1: `.github/workflows/release.yml` contains no `Generate Homebrew formula` step, no `Update Homebrew tap` step, and no `HOMEBREW_TAP_TOKEN` reference
-- [ ] A-006 R4: No active repo file (outside `docs/memory/`, historical `docs/specs/findings/`, and `fab/changes/`) references `brew-formula`, `formula-template.rb`, or `HOMEBREW_TAP_TOKEN`
+- [x] A-005 R1: `.github/workflows/release.yml` contains no `Generate Homebrew formula` step, no `Update Homebrew tap` step, and no `HOMEBREW_TAP_TOKEN` reference
+- [x] A-006 R4: No active repo file (outside `docs/memory/`, historical `docs/specs/findings/`, and `fab/changes/`) references `brew-formula`, `formula-template.rb`, or `HOMEBREW_TAP_TOKEN`
 
 ### Scenario Coverage
 
-- [ ] A-007 R1: `TestOnlyTheReleaseWorkflowSetsTheReleaseStamp` passes against the updated `.github/`, `scripts/`, and `justfile`
+- [x] A-007 R1: `TestOnlyTheReleaseWorkflowSetsTheReleaseStamp` passes against the updated `.github/`, `scripts/`, and `justfile`
 
 ### Code Quality
 
-- [ ] A-008 Pattern consistency: Remaining `.github/workflows/release.yml` steps and `justfile` recipes preserve surrounding formatting, comments, and conventions
-- [ ] A-009 No unnecessary duplication: No leftover dead recipe, script, or template fragments remain
+- [x] A-008 Pattern consistency: Remaining `.github/workflows/release.yml` steps and `justfile` recipes preserve surrounding formatting, comments, and conventions
+- [x] A-009 No unnecessary duplication: No leftover dead recipe, script, or template fragments remain
 
 ## Notes
 
