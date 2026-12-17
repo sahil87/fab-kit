@@ -93,10 +93,6 @@ package-brew:
 release-notes tag="":
     {{scripts}}/release-notes.sh {{tag}}
 
-# Generate Homebrew formula from template into dist/fab-kit.rb
-brew-formula tag="":
-    {{scripts}}/brew-formula.sh {{tag}}
-
 # Full release pipeline (everything CI runs, minus token-gated uploads and the
 # release stamp, so these binaries record no usage)
 dist: dist-kit build-all package-kit package-brew

@@ -99,10 +99,7 @@ jobs:
       - name: Generate release notes
         run: just release-notes "${{ steps.version.outputs.tag }}"
 
-      - name: Generate Homebrew formula
-        run: just brew-formula "${{ steps.version.outputs.tag }}"
-
-      # Upload — these steps need tokens, so they stay CI-only
+      # Upload — this step needs a token, so it stays CI-only
       - name: Create GitHub Release
         run: |
           gh release create "${{ steps.version.outputs.tag }}" \
@@ -120,17 +117,3 @@ jobs:
             dist/brew-linux-amd64.tar.gz
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Update Homebrew tap
-        env:
-          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: |
-          version="${{ steps.version.outputs.version }}"
-          git clone "https://x-access-token:${TAP_TOKEN}@github.com/sahil87/homebrew-tap.git" /tmp/tap
-          cp dist/fab-kit.rb /tmp/tap/Formula/fab-kit.rb
-          cd /tmp/tap
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add Formula/fab-kit.rb
-          git commit -m "fab-kit ${version}"
-          git push
