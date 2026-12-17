@@ -20,7 +20,7 @@ The operator — the long-lived coordination session that tracks agents across t
 | `fab pane map`, `fab pane open` | Pane listing and record-free agent spawn. Pane interaction uses `hexokit mux`. See [pane-commands.md](/runtime/pane-commands.md) and [agent-primitives.md](/runtime/agent-primitives.md) |
 | `fab dispatch *` | The stage-dispatch machinery the operator's spawned agents run on; see [dispatch.md](/runtime/dispatch.md) |
 | `fab status set-base-branch <change> <branch>` | Records a change's dependency branch (stacked-PR topology) in `.status.yaml`; see [pipeline/schemas.md](/pipeline/schemas.md) |
-| `.status.yaml` reads, `/fab-new` and `/fab-proceed` spawn prompts | The per-change state and the prompts the operator hands the agents it spawns |
+| `.status.yaml` reads, `/fab-new` and `/fab-proceed` spawn prompts | The per-change state and the prompts the operator hands the agents it spawns. HexoKit's `fabstatus` / `operator.BuiltInCompleted` reads `.fab-status.yaml` → `.status.yaml` directly using the same 5-tier `DisplayStage` rule and treats `display_stage == "ship"` with `display_state` `done` or `skipped` as automatic-pipeline completion for default (`stop_stage: null`) items — never `prs:` or OPEN draft PR presence (draft PRs open at `apply` exit via `_pipeline.md`) (baju) |
 
 ### Removed Surfaces
 
