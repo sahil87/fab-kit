@@ -1,0 +1,5 @@
+# Attempt to start ship while intake is still active, then verify status validity.
+fab status display-stage dm01
+fab status start dm01 ship git-pr
+fab status validate-status-file dm01
+fab status display-stage dm01

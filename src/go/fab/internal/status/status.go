@@ -114,6 +114,9 @@ func validateStage(event, stage string) error {
 }
 
 // Start transitions a stage from {pending,failed} to active.
+// Rejects starting a stage when another stage is already active (preserving
+// Validate's single-active-stage invariant before running any pre hook or
+// writing to disk).
 // If a pre hook is configured for the stage, it runs before the transition.
 // A failing pre hook blocks the stage from starting.
 func Start(statusFile *sf.StatusFile, statusPath, fabRoot, stage, driver, from, reason string) error {
@@ -125,6 +128,12 @@ func Start(statusFile *sf.StatusFile, statusPath, fabRoot, stage, driver, from, 
 	targetState, err := lookupTransition("start", stage, currentState)
 	if err != nil {
 		return err
+	}
+
+	for _, s := range sf.StageOrder {
+		if s != stage && statusFile.GetProgress(s) == "active" {
+			return fmt.Errorf("Cannot start stage '%s' — stage '%s' is already active", stage, s)
+		}
 	}
 
 	// Run pre hook before transitioning

@@ -614,6 +614,12 @@ func TestStageMetrics_ActiveTimeAcrossRework(t *testing.T) {
 func TestStageMetrics_FailedIdleTimeExcluded(t *testing.T) {
 	st, path := loadFixture(t)
 	fabRoot := filepath.Dir(path)
+	if err := st.SetProgress("intake", "done"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetProgress("apply", "done"); err != nil {
+		t.Fatal(err)
+	}
 	now := useTestClock(t)
 	firstStart := now.Format(time.RFC3339)
 	if err := Start(st, path, fabRoot, "review", "initial", "", ""); err != nil {

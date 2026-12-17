@@ -45,11 +45,13 @@ Run `fab-issue.md` for `{name}` inline in both lanes, using its promptless rules
 
 ### Step 4: Ship
 
-Skip if `progress.ship` is `done`. In the light lane run `/git-pr {name}` inline per `_pipeline.md` § Light Lane. In the full lane use `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). Read the returned PR URL or error.
+Check `fab status progress-map {name} --json`. Skip Step 4 if `progress.ship` is `done` or `skipped`. If `progress.hydrate` is not `done` or `skipped`, STOP and surface `fab status display-stage {name}` — never invoke `/git-pr` or emit `Pipeline complete.` while `hydrate` is unfinished.
+
+In the light lane run `/git-pr {name}` inline per `_pipeline.md` § Light Lane. In the full lane use `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). Read the returned PR URL or error.
 
 On a ship error (including a CLI result with `status: failure`), stop and surface the reason. Ship stays active for retry via `/fab-fff <change>` or `/git-pr {name}`. For CLI dispatch failures, use `_dispatch.md` § CLI-Adapter Dispatch.
 
-On success, ship is done and the automatic pipeline ends. PR triage is manual via `/git-pr-review`.
+On success (both lanes), run **Reconcile ship status** in `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr) with `{driver} = fab-fff`. Only after `progress.ship` is verified `done` (or `skipped`) does the automatic pipeline end and emit `Pipeline complete.`. PR triage is manual via `/git-pr-review`.
 
 ---
 

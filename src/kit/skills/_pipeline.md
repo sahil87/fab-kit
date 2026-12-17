@@ -108,7 +108,7 @@ Follow `_dispatch.md` § Stage Dispatch Procedure for each fresh apply, review, 
 **Rules:**
 
 - Pushes fire at stage boundaries only. An auto-rework cycle inside review NEVER pushes; the push happens once, when review finally passes.
-- The apply-exit open is a non-stage sequencer step: it MUST NOT touch `progress.ship` or any `stage_metrics` entry. The ship stage runs `/git-pr` to finalize the PR.
+- The apply-exit open is a non-stage sequencer step: it runs ONLY `git-pr.md` Step 3c (PR creation) and `fab pr-sync` — it MUST NOT run `git-pr.md` Step 0a, Step 4a (`fab status add-pr`), Step 4b (`fab status finish`), or Step 4c, and MUST NOT touch `progress.ship`, `stage_metrics`, or `prs:`. The ship stage runs `/git-pr` to finalize the PR.
 - Sequencer-owned in both lanes. Full lane: the sequencer commits, pushes, and syncs AFTER reading the dispatched worker's result, before the next dispatch. Light lane: the same steps run inline. Stage workers gain no git/`gh`/`fab pr-sync` obligation — dispatch prompts never name them.
 - Fail fast: a failed commit, rebase-guard STOP, push, or PR create aborts the run with the git/gh error (mirroring `git-pr.md` § Rules).
 - Intermediate CI runs triggered by these pushes are deliberate signal — never suppress them.
@@ -247,6 +247,6 @@ In the **full lane**, attempt to hand `/fab-continue` Hydrate Behavior for `{id}
 
 #### Sequencer completion for `/fab-ff` and `/fab-fff`
 
-On success, run `fab status finish <change> hydrate {driver}`, follow **Worker release**, then run the **hydrate boundary** of § PR Boundary Procedure.
+On success, run `fab status finish <change> hydrate {driver}` (fail fast on non-zero exit — `progress.hydrate` MUST be `done` before advancing), follow **Worker release**, then run the **hydrate boundary** of § PR Boundary Procedure.
 
-When `{terminal}` is `hydrate`, the pipeline is complete here. When `{terminal}` is `ship`, continue with the driver's own Steps 3.5–4 (`fab-fff.md`).
+When `{terminal}` is `hydrate`, the pipeline is complete here. When `{terminal}` is `ship`, verify `progress.hydrate` is `done` (or `skipped`) and continue with the driver's own Steps 3.5–4 (`fab-fff.md`).
