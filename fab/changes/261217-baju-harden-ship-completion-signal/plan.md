@@ -114,38 +114,42 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `status.Start` in `src/go/fab/internal/status/status.go` rejects starting a stage when any other stage is `active`, returning `Cannot start stage '<stage>' — stage '<other>' is already active` without running `pre` hooks or modifying `.status.yaml`, and `src/kit/skills/_cli-fab.md` documents the refusal
-- [ ] A-002 R2: `src/kit/skills/git-pr.md` Steps 0a and 4b check `progress` explicitly, contain no `2>/dev/null || true` on `fab status start`/`finish`, contain no `"was started in Step 0a"` condition, and warn-and-skip ship transitions when an earlier stage is still `active`/`ready`/`failed`
-- [ ] A-003 R3: `src/kit/skills/git-pr.md` Step 3 enters the normal ship path (not `Nothing to do.`) when `{has_fab}` is true and `progress.ship` is `active` (or pending and unblocked), explicitly names finishing `ship` on the already-shipped path, and Step 4c stages/commits/pushes `.status.yaml` and `.history.jsonl` whenever `{has_fab}` is true and changes exist
-- [ ] A-004 R4: `src/kit/skills/fab-fff.md` Step 4, `src/kit/skills/fab-adopt.md` Step 5, and `src/kit/skills/_dispatch.md` § Self-Managed Stage Dispatch enforce the pre-ship `progress.hydrate` guard, post-ship `only-if-still-active` reconciliation with `.status.yaml` + `.history.jsonl` commit/push, and forbid emitting completion unless `progress.ship` is `done`/`skipped`
-- [ ] A-005 R5: `src/kit/skills/_pipeline.md` explicitly restricts apply-exit open to `git-pr.md` Step 3c + `fab pr-sync` (excluding Steps 0a/4a/4b/4c) and requires `progress.hydrate == done` before advancing to `fab-fff.md` Steps 3.5–4
+- [x] A-001 R1: `status.Start` in `src/go/fab/internal/status/status.go` rejects starting a stage when any other stage is `active`, returning `Cannot start stage '<stage>' — stage '<other>' is already active` without running `pre` hooks or modifying `.status.yaml`, and `src/kit/skills/_cli-fab.md` documents the refusal
+- [x] A-002 R2: `src/kit/skills/git-pr.md` Steps 0a and 4b check `progress` explicitly, contain no `2>/dev/null || true` on `fab status start`/`finish`, contain no `"was started in Step 0a"` condition, and warn-and-skip ship transitions when an earlier stage is still `active`/`ready`/`failed`
+- [x] A-003 R3: `src/kit/skills/git-pr.md` Step 3 enters the normal ship path (not `Nothing to do.`) when `{has_fab}` is true and `progress.ship` is `active` (or pending and unblocked), explicitly names finishing `ship` on the already-shipped path, and Step 4c stages/commits/pushes `.status.yaml` and `.history.jsonl` whenever `{has_fab}` is true and changes exist
+- [x] A-004 R4: `src/kit/skills/fab-fff.md` Step 4, `src/kit/skills/fab-adopt.md` Step 5, and `src/kit/skills/_dispatch.md` § Self-Managed Stage Dispatch enforce the pre-ship `progress.hydrate` guard, post-ship `only-if-still-active` reconciliation with `.status.yaml` + `.history.jsonl` commit/push, and forbid emitting completion unless `progress.ship` is `done`/`skipped`
+- [x] A-005 R5: `src/kit/skills/_pipeline.md` explicitly restricts apply-exit open to `git-pr.md` Step 3c + `fab pr-sync` (excluding Steps 0a/4a/4b/4c) and requires `progress.hydrate == done` before advancing to `fab-fff.md` Steps 3.5–4
 
 ### Behavioral Correctness
 
-- [ ] A-006 R1: Existing `TestLookupTransition_ExhaustiveMatrix` and all `src/go/fab/...` and `src/go/fab-kit/...` tests pass alongside new single-active-stage tests in `src/go/fab/internal/status/status_test.go`
+- [x] A-006 R1: Existing `TestLookupTransition_ExhaustiveMatrix` and all `src/go/fab/...` and `src/go/fab-kit/...` tests pass alongside new single-active-stage tests in `src/go/fab/internal/status/status_test.go`
 
 ### Scenario Coverage
 
-- [ ] A-007 R1: Unit tests exercise `Start("ship")` while `hydrate: active` (rejected, file untouched, pre-hook not run), `Start("ship")` when `hydrate: done` (succeeds), and `Start("review")` from `failed` with no other active stage (succeeds)
-- [ ] A-008 R1: `docs/demos/status-start-single-active.demo` exists and exercises `fab status start` against an already-active change
+- [x] A-007 R1: Unit tests exercise `Start("ship")` while `hydrate: active` (rejected, file untouched, pre-hook not run), `Start("ship")` when `hydrate: done` (succeeds), and `Start("review")` from `failed` with no other active stage (succeeds)
+- [x] A-008 R1: `docs/demos/status-start-single-active.demo` exists and exercises `fab status start` against an already-active change
 
 ### Edge Cases & Error Handling
 
-- [ ] A-009 R2: Standalone manual `/git-pr` invoked while `apply` or `hydrate` is still `active` leaves `.status.yaml` valid (no second active stage) and prints an explicit warning rather than silently failing
-- [ ] A-010 R4: A `/fab-fff` run where `/git-pr` left `progress.ship: active` reconciles via `fab status finish`, commits and pushes `.status.yaml` and `.history.jsonl`, and STOPs (never emits `Pipeline complete.`) if `progress.ship` still is not `done`/`skipped`
+- [x] A-009 R2: Standalone manual `/git-pr` invoked while `apply` or `hydrate` is still `active` leaves `.status.yaml` valid (no second active stage) and prints an explicit warning rather than silently failing
+- [x] A-010 R4: A `/fab-fff` run where `/git-pr` left `progress.ship: active` reconciles via `fab status finish`, commits and pushes `.status.yaml` and `.history.jsonl`, and STOPs (never emits `Pipeline complete.`) if `progress.ship` still is not `done`/`skipped`
 
 ### Code Quality
 
-- [ ] A-011 Pattern consistency: Go and Markdown edits follow surrounding conventions, owner-or-pointer rules (`fab/project/code-quality.md`), and CommonMark syntax
-- [ ] A-012 No unnecessary duplication: Reuses `sf.StageOrder` and existing `status` helpers in Go; skill files cross-reference rather than duplicate owned procedures
-- [ ] A-013 Canonical source & portability (Constitution V): Edits target `src/kit/skills/` (never `.agents/skills/` or `.claude/skills/` directly), and no deployed `src/kit/**` file cites fab-kit-only paths (`docs/specs/*`, `docs/memory/*`, `docs/site/*`, `src/go/*`)
-- [ ] A-014 CLI reference & tests (Constitution Additional Constraints): `src/go/fab/internal/status/status.go` change ships with test updates and `_cli-fab.md` update
+- [x] A-011 Pattern consistency: Go and Markdown edits follow surrounding conventions, owner-or-pointer rules (`fab/project/code-quality.md`), and CommonMark syntax
+- [x] A-012 No unnecessary duplication: Reuses `sf.StageOrder` and existing `status` helpers in Go; skill files cross-reference rather than duplicate owned procedures
+- [x] A-013 Canonical source & portability (Constitution V): Edits target `src/kit/skills/` (never `.agents/skills/` or `.claude/skills/` directly), and no deployed `src/kit/**` file cites fab-kit-only paths (`docs/specs/*`, `docs/memory/*`, `docs/site/*`, `src/go/*`)
+- [x] A-014 CLI reference & tests (Constitution Additional Constraints): `src/go/fab/internal/status/status.go` change ships with test updates and `_cli-fab.md` update
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - Memory updates (`docs/memory/pipeline/schemas.md`, `docs/memory/pipeline/execution-skills.md`, `docs/memory/runtime/operator.md`) execute in the hydrate stage, not apply
+
+## Deletion Candidates
+
+None — this change hardens status transitions and skill orchestration without making existing code redundant.
 
 ## Assumptions
 

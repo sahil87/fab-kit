@@ -13,3 +13,8 @@
 {"action":"done","event":"task","task":"T005","ts":"2026-12-17T17:06:25Z"}
 {"action":"exit","driver":"fab-fff","duration_s":783,"event":"stage-transition","stage":"apply","state":"done","ts":"2026-12-17T17:06:36Z"}
 {"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"review","ts":"2026-12-17T17:06:36Z"}
+{"action":"start","cli":"pi","effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"b8e125ed","rung":"pane","stage":"review","ts":"2026-12-17T17:08:03Z"}
+{"action":"end","cli":"pi","duration_s":233,"effort":"high","event":"dispatch","kind":"fresh","model":"google-vertex/gemini-4-neon","run":"b8e125ed","rung":"pane","stage":"review","state":"done","ts":"2026-12-17T17:11:56Z"}
+{"action":"exit","driver":"fab-fff","duration_s":340,"event":"stage-transition","stage":"review","state":"done","ts":"2026-12-17T17:12:16Z"}
+{"action":"enter","driver":"fab-fff","event":"stage-transition","stage":"hydrate","ts":"2026-12-17T17:12:16Z"}
+{"event":"review","result":"passed","ts":"2026-12-17T17:12:16Z"}
