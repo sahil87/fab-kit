@@ -9,7 +9,7 @@ progress:
     apply: done
     review: done
     hydrate: done
-    ship: active
+    ship: done
     review-pr: pending
 plan:
     generated: true
@@ -33,13 +33,14 @@ stage_metrics:
     apply: {started_at: "2026-12-18T15:46:19Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T15:50:06Z", first_started_at: "2026-12-18T15:46:19Z", active_s: 227}
     review: {started_at: "2026-12-18T15:50:06Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T15:56:20Z", first_started_at: "2026-12-18T15:50:06Z", active_s: 374}
     hydrate: {started_at: "2026-12-18T15:56:20Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T15:57:03Z", first_started_at: "2026-12-18T15:56:20Z", active_s: 43}
-    ship: {started_at: "2026-12-18T15:57:03Z", driver: fab-fff, iterations: 1, first_started_at: "2026-12-18T15:57:03Z"}
-prs: []
+    ship: {started_at: "2026-12-18T15:57:03Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T15:58:25Z", first_started_at: "2026-12-18T15:57:03Z", active_s: 82}
+prs:
+    - https://github.com/shllai/fab-kit/pull/776
 base_branch: main
 true_impact:
-    added: 501
-    deleted: 26
-    net: 475
+    added: 514
+    deleted: 29
+    net: 485
     excluding:
         added: 186
         deleted: 26
@@ -48,9 +49,9 @@ true_impact:
         added: 160
         deleted: 14
         net: 146
-    computed_at: "2026-12-18T15:57:03Z"
-    computed_at_stage: hydrate
+    computed_at: "2026-12-18T15:58:25Z"
+    computed_at_stage: ship
 summary: Accept gig boolean toggle literals (0, 1, true, false) alongside $NAME refs in ValidateEnv with secret-redacted errors
 # base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
 # true_impact: lazily created on first stage-finish that computes it (no placeholder here).
-last_updated: 2026-12-18T15:57:03Z
+last_updated: 2026-12-18T15:58:25Z
