@@ -27,7 +27,7 @@ Three ideas make the workflow worth the structure:
   how safe each planning decision is to assume (Signal · Reversibility · Agent competence ·
   Disambiguation). Grades aggregate into a confidence score that gates the fast-forward commands:
   if ambiguity is too high, the pipeline refuses to run and tells you what to clarify. For the full
-  framework, see the [SRAD spec](https://github.com/sahil87/fab-kit/blob/main/docs/specs/srad.md).
+  framework, see the [SRAD spec](https://github.com/shllai/fab-kit/blob/main/docs/specs/srad.md).
 
 ## Driving a single change, stage by stage
 
@@ -111,14 +111,14 @@ Because each change is its own folder with its own intake, plan, and status — 
 worktree — parallel sessions never step on each other. `/fab-new` auto-activates the change, so you
 can start working immediately. Use `/fab-draft` to queue a change without switching to it. For the
 batch scripts and the full numbers behind parallel development, see
-[The Assembly Line](https://github.com/sahil87/fab-kit/blob/main/docs/specs/assembly-line.md).
+[The Assembly Line](https://github.com/shllai/fab-kit/blob/main/docs/specs/assembly-line.md).
 
 ## Where to go next
 
 - New to the terminology? See the
-  [Glossary](https://github.com/sahil87/fab-kit/blob/main/docs/specs/glossary.md).
+  [Glossary](https://github.com/shllai/fab-kit/blob/main/docs/specs/glossary.md).
 - Want every skill's detailed behavior? See the
-  [full command reference](https://github.com/sahil87/fab-kit/blob/main/docs/specs/skills.md).
+  [full command reference](https://github.com/shllai/fab-kit/blob/main/docs/specs/skills.md).
 - Running `hexokit operator autopilot` on a multi-change queue? See
   [Merge topologies](merge-topologies.md) for how the three merge modes
   (`cherry-pick-ladder`, `merge-auto`, `stacked-prs`) shape the resulting PRs.

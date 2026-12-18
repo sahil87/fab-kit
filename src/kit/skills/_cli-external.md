@@ -39,7 +39,7 @@ The gated command prints a single JSON envelope with `tool`, `version`, `schema_
 
 ### Functional entry points
 
-The missing-`wt` diagnostic for batch launches includes `install it via: brew install sahil87/tap/wt`. See `_cli-fab.md` § fab batch for launch prerequisites and list paths.
+The missing-`wt` diagnostic for batch launches includes `install it via: shll install wt (see https://shll.ai/install)`. See `_cli-fab.md` § fab batch for launch prerequisites and list paths.
 
 ## wt (Worktree Manager)
 

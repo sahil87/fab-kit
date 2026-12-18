@@ -86,7 +86,7 @@ func TestRunBatchSwitch_WtMissingUpfrontError(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected upfront error when wt is absent from PATH, got nil")
 	}
-	if want := "wt is required for 'fab batch switch' — install it via: brew install sahil87/tap/wt"; err.Error() != want {
+	if want := "wt is required for 'fab batch switch' — install it via: shll install wt (see https://shll.ai/install)"; err.Error() != want {
 		t.Errorf("error = %q, want %q", err.Error(), want)
 	}
 	// The guard sits before any per-change work.

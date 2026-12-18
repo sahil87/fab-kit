@@ -220,8 +220,7 @@ func TestRunBatchNew_NoPendingItems(t *testing.T) {
 // TestRunBatchNew_WtMissingUpfrontError verifies the upfront exec.LookPath("wt")
 // guard: with wt absent from PATH, the command returns one actionable install
 // error before any per-item work (no item line, no per-item FAILED output) —
-// never N cryptic per-item exec failures. wt ships as a standalone formula,
-// no longer a fab-kit Homebrew depends_on.
+// never N cryptic per-item exec failures. wt ships as a standalone companion.
 func TestRunBatchNew_WtMissingUpfrontError(t *testing.T) {
 	chdirBatchNewFixture(t, testBacklog)
 	t.Setenv("TMUX", "/tmp/tmux-fake/default,123,0")
@@ -231,7 +230,7 @@ func TestRunBatchNew_WtMissingUpfrontError(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected upfront error when wt is absent from PATH, got nil")
 	}
-	if want := "wt is required for 'fab batch new' — install it via: brew install sahil87/tap/wt"; err.Error() != want {
+	if want := "wt is required for 'fab batch new' — install it via: shll install wt (see https://shll.ai/install)"; err.Error() != want {
 		t.Errorf("error = %q, want %q", err.Error(), want)
 	}
 	// The guard sits before any per-item work.

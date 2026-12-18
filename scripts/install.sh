@@ -4,13 +4,13 @@ set -euo pipefail
 # install.sh — One-liner installer for Fab Kit
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/sahil87/fab-kit/main/scripts/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/shllai/fab-kit/main/scripts/install.sh | bash
 #
 # Downloads the latest kit archive from GitHub Releases into the system cache
 # at ~/.fab-kit/versions/{version}/. The kit content and fab-go binary are
 # extracted to the cache; user projects no longer contain fab/.kit/.
 
-REPO="sahil87/fab-kit"
+REPO="shllai/fab-kit"
 BASE_URL="https://github.com/$REPO/releases/latest/download"
 CACHE_BASE="$HOME/.fab-kit/versions"
 
@@ -28,7 +28,7 @@ platform_archive="kit-${os}-${arch}.tar.gz"
 # ── Resolve latest version ─────────────────────────────────────────
 
 echo "Resolving latest version..."
-latest_tag=$(curl -fsSL -o /dev/null -w '%{redirect_url}' "https://github.com/$REPO/releases/latest" | grep -oP 'v\K[0-9]+\.[0-9]+\.[0-9]+' || true)
+latest_tag=$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" | sed -n 's|.*/releases/tag/v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*|\1|p' || true)
 
 if [ -z "$latest_tag" ]; then
   echo "ERROR: Could not resolve latest version from GitHub."

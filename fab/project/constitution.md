@@ -36,7 +36,7 @@ Tests MUST conform to the implementation spec — never the other way around. Wh
 
 ### Toolkit Standards
 
-This tool is part of the shll toolkit and MUST conform to the toolkit's published standards. The standards are enumerated by running `shll standards` — each entry names what it governs; read one with `shll standards <name>`. Before changing the CLI surface, help output, README.md, or docs/site/, the change MUST be checked against the standards governing that surface. If shll is unavailable, the canonical sources are the sahil87/shll repository's docs/site/standards/ tree (rendered on https://shll.ai). Standards added or revised there bind this repo without further amendment to this constitution.
+This tool is part of the shll toolkit and MUST conform to the toolkit's published standards. The standards are enumerated by running `shll standards` — each entry names what it governs; read one with `shll standards <name>`. Before changing the CLI surface, help output, README.md, or docs/site/, the change MUST be checked against the standards governing that surface. If shll is unavailable, the canonical sources are the shllai/shll-cli repository's docs/site/standards/ tree (rendered on https://shll.ai). Standards added or revised there bind this repo without further amendment to this constitution.
 
 ## Governance
 
@@ -160,3 +160,8 @@ This tool is part of the shll toolkit and MUST conform to the toolkit's publishe
 <!-- 2026-12-04 (261204-jmr3): Amended Principle IV to permit JSONL for append-only
      machine logs. This covers per-change history and the archive ledger.
      Minor version bump from 1.9.0 to 1.10.0. -->
+
+<!-- 2026-12-18 (261218-robd): Updated the canonical standards repository pointer
+     in `### Toolkit Standards` from `sahil87/shll` to `shllai/shll-cli`, tracking
+     the GitHub organization migration and repo rename. Wording-only; no normative
+     MUST-rule added or changed, so no version bump (stays 1.10.0; udwv precedent). -->
