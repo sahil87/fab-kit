@@ -30,7 +30,7 @@ fab SHALL reach gig only through `internal/gig`, invoking the `gig` binary on `P
 - `Who(dir, role, overrides)` runs `gig who <role> [--preset P] [--cli C] [--model M] [--effort E] --json` with the working directory set to `dir` (gig's `{dir}` and repo-file lookup follow it). An override is forwarded only when its flag was **supplied** (cobra `Flag.Changed`), so an explicitly empty `--model=` still reaches gig. `who` is the only gig query fab makes; every resolution and launch path (`fab dispatch resolve|start|restart|open`, `fab pane open`, `fab batch`, the `fab doctor` probes) is one `who` call.
 - A non-zero gig exit becomes a fab error carrying gig's `error.message` (else its stderr). A `schema` other than `1`, an unparseable stdout, or a result that does not match the schema is an error that names the version problem ("update gig or fab").
 - gig's stderr and `warnings[]` are passed through to fab's stderr (a warning already present in gig's stderr is not printed twice).
-- gig's `env` must map shell-identifier names to `$NAME` references; `Who` refuses any other answer, and the env renderer single-quotes (never expands) a non-reference as defense in depth.
+- gig's `env` must map shell-identifier names to either `$NAME` references (`^\$[A-Za-z_][A-Za-z0-9_]*$`) or one of the four closed lowercase boolean toggle literals (`"0"`, `"1"`, `"true"`, `"false"`). `Who` refuses any other value with an error naming only the variable key and allowed grammar (never echoing the rejected value so arbitrary secrets stay redacted). `EnvPrefix` renders `$NAME` references double-quoted (`NAME="$REF" `) for expansion in the inner interactive shell and single-quotes all non-reference values (`NAME='1' `) via `shellquote.Single` so toggle literals pass without shell expansion and arbitrary non-references stay unexpanded as defense in depth. (8t21)
 - The package's tests run under a shared fake `gig` on a temp `PATH` (`internal/gig/gigtest`: records argv, cwd and stdin, returns canned envelopes, shadows any real `gig`) with `$HOME` in a temp dir; no test touches `~/.config/gig/`, `~/.config/fab-kit/` or `~/.fab-kit/`.
 
 #### Scenario: gig fails
@@ -182,6 +182,12 @@ No resolution or launch path reads `agent.*`, `agent_presets`, `clis`, `provider
 **Why**: Every dispatch site makes one structured resolution call and branches on `dispatch:`; a second override channel would need its own precedence and visibility contract. Moving a stage between native and CLI dispatch is a `gig preset` or `dispatch.mode` change.
 **Rejected**: Plumbing the flags through `fab dispatch start`; per-stage override config keys.
 *Introduced by*: 260805-j3cm-builtin-provider-templates-and-fill
+
+### Closed Four-Value Boolean Toggle Allowlist with Value Redaction on Rejection
+**Decision**: `internal/gig.ValidateEnv` accepts the closed lowercase boolean toggle set `{"0", "1", "true", "false"}` alongside `$NAME` references, `EnvPrefix` single-quotes all non-`$NAME` values via `shellquote.Single`, and value-mismatch errors omit the rejected value (naming only the env key and allowed grammar).
+**Why**: Keeps fab aligned with gig's `clis.IsEnvToggle` / `clis.IsEnvRef` contract so 1-bit feature flags (such as `pi`'s `PI_CLIPBOARD_OSC52: "1"`) work across every dispatch, pane, batch, and setup probe without admitting hardcoded secrets or shell-injection payloads; omitting the raw value prevents secret leakage into stderr/logs if a misconfigured gig emits a secret literal, while single-quoting preserves defense in depth inside `WithInteractiveShell`.
+**Rejected**: Accepting arbitrary literal strings (admits hardcoded secrets); relaxing matching to case-insensitive booleans or arbitrary numbers (diverges from gig's closed set); echoing `%q` of the rejected value in stderr (risks leaking a secret).
+*Introduced by*: 261218-8t21-accept-gig-env-toggles
 
 ### Exec Contract for CLIs
 **Decision**: A CLI's `start` command must exec its binary, so the binary — not a wrapper shell — owns the pane's foreground. The contract is stated once in the CLI-authoring guidance (`_cli-agents.md`).
