@@ -107,7 +107,7 @@ As an alternative to manual `cp -r`, new projects can use the one-liner bootstra
 curl -sL https://github.com/{repo}/releases/latest/download/kit.tar.gz | tar xz -C fab/
 ```
 
-Where `{repo}` is `sahil87/fab-kit`.
+Where `{repo}` is `shllai/fab-kit` (robd).
 
 After extraction, run `fab-kit sync` then `/fab-setup` as usual.
 

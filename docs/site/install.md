@@ -4,7 +4,7 @@ This guide covers installing the Fab Kit CLIs and their companion utilities, plu
 install-specific notes worth knowing before you set up a project.
 
 For the conceptual overview and the 6-stage pipeline, see the
-[project README](https://github.com/sahil87/fab-kit/blob/main/README.md). Once you are installed,
+[project README](https://github.com/shllai/fab-kit/blob/main/README.md). Once you are installed,
 head to the [Workflows guide](./workflows.md) to learn how to drive the pipeline.
 
 ## Install the CLI
@@ -15,7 +15,7 @@ Fab Kit installs via the [shll toolkit](https://shll.ai) bootstrap (macOS and Li
 curl -fsSL https://shll.ai/install | sh -s -- fab-kit
 ```
 
-Installs fab-kit (plus the `shll` meta-CLI) via Homebrew, handling tap trust automatically. To
+Installs fab-kit (plus the `shll` meta-CLI). To
 install the entire shll toolkit instead:
 
 ```sh
@@ -44,10 +44,10 @@ shll install wt idea
 
 They are recommended, not required: fab degrades gracefully when they are absent. `wt` is needed
 for the worktree flows — `fab batch new`/`switch` and the operator's agent spawning stop upfront
-with an install hint (`wt is required for 'fab batch new' — install it via: brew install sahil87/tap/wt`)
+with an install hint (`wt is required for 'fab batch new' — install it via: shll install wt (see https://shll.ai/install)`)
 rather than failing mid-run — while an absent `idea` costs nothing (`/fab-new`
 reads `fab/backlog.md` directly). See their repos at
-[sahil87/wt](https://github.com/sahil87/wt) and [sahil87/idea](https://github.com/sahil87/idea).
+[shllai/wt](https://github.com/shllai/wt) and [shllai/idea](https://github.com/shllai/idea).
 
 ## Install the companion utilities
 
@@ -102,7 +102,7 @@ brew install go just
 | [just](https://just.systems/) | Task runner for the build, test, and release recipes |
 
 Contributor setup and release mechanics live in the repo's
-[CONTRIBUTING.md](https://github.com/sahil87/fab-kit/blob/main/CONTRIBUTING.md).
+[CONTRIBUTING.md](https://github.com/shllai/fab-kit/blob/main/CONTRIBUTING.md).
 
 ## Set up a project
 
@@ -110,7 +110,7 @@ Once the CLIs and utilities above are on your `PATH`, the project-setup flow its
 for a new project, `fab init`/`fab sync` + `/docs-hydrate-memory` to onboard an existing repo with
 prior docs, and `fab upgrade-repo` + `/fab-setup migrations` to update — is covered step-by-step in
 the README's
-[Quick Start → Install](https://github.com/sahil87/fab-kit/blob/main/README.md#quick-start). This
+[Quick Start → Install](https://github.com/shllai/fab-kit/blob/main/README.md#quick-start). This
 page deliberately does not restate it: the same content is pulled to the site from the README, so
 duplicating it here would render twice.
 
@@ -135,7 +135,7 @@ fab doctor
 
 For runtime troubleshooting beyond install (a stage failing mid-way, a `/fab-setup` not recognized,
 agent producing bad code), see the README's
-[Troubleshooting](https://github.com/sahil87/fab-kit/blob/main/README.md#troubleshooting) section.
+[Troubleshooting](https://github.com/shllai/fab-kit/blob/main/README.md#troubleshooting) section.
 
 Once `fab doctor` is green, continue to the [Workflows guide](./workflows.md) to run your first
 change through the pipeline.

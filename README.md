@@ -2,13 +2,13 @@
 
 > Part of [HexoKit](https://hexokit.com) — see all projects there.
 
-[![Latest release](https://img.shields.io/github/v/release/sahil87/fab-kit)](https://github.com/sahil87/fab-kit/releases) [![Downloads](https://img.shields.io/github/downloads/sahil87/fab-kit/total)](https://github.com/sahil87/fab-kit/releases) [![Stars](https://img.shields.io/github/stars/sahil87/fab-kit?style=social)](https://github.com/sahil87/fab-kit/stargazers) [![BundleDex](https://bundledex.net/badge/fab-kit.svg)](https://bundledex.net/bundles/fab-kit/) [![OKF BundleDex](https://bundledex.net/static-badge.svg)](https://bundledex.net)
+[![Latest release](https://img.shields.io/github/v/release/shllai/fab-kit)](https://github.com/shllai/fab-kit/releases) [![Downloads](https://img.shields.io/github/downloads/shllai/fab-kit/total)](https://github.com/shllai/fab-kit/releases) [![Stars](https://img.shields.io/github/stars/shllai/fab-kit?style=social)](https://github.com/shllai/fab-kit/stargazers) [![BundleDex](https://bundledex.net/badge/fab-kit.svg)](https://bundledex.net/bundles/fab-kit/) [![OKF BundleDex](https://bundledex.net/static-badge.svg)](https://bundledex.net)
 
-A development toolkit for AI-assisted coding. It includes a 6-stage pipeline (intake → apply → review → hydrate → ship → review-PR), standalone CLI tools for [git worktree management](https://github.com/sahil87/fab-kit/blob/main/docs/specs/companions.md) (`wt`) and [idea backlogs](https://github.com/sahil87/fab-kit/blob/main/docs/specs/companions.md) (`idea`), and batch orchestration for running multiple AI agents in parallel. Plain markdown prompts, no SDK, no vendor lock-in. Works with Claude Code, Codex, Cursor, and Windsurf.
+A development toolkit for AI-assisted coding. It includes a 6-stage pipeline (intake → apply → review → hydrate → ship → review-PR), standalone CLI tools for [git worktree management](https://github.com/shllai/fab-kit/blob/main/docs/specs/companions.md) (`wt`) and [idea backlogs](https://github.com/shllai/fab-kit/blob/main/docs/specs/companions.md) (`idea`), and batch orchestration for running multiple AI agents in parallel. Plain markdown prompts, no SDK, no vendor lock-in. Works with Claude Code, Codex, Cursor, and Windsurf.
 
 AI agents write code fast. The bottleneck is now your clarity: did you define the problem well enough? Fab Kit sits at that bottleneck — it forces structured thinking before implementation, grounds every session in your project's actual context, and gets cheaper to run as agents improve.
 
-> **[Try it now](#quick-start)** | **[Understand the concepts](#why-fab-kit)** | **[Install guide](docs/site/install.md)** | **[Workflows guide](docs/site/workflows.md)** | **[Glossary](https://github.com/sahil87/fab-kit/blob/main/docs/specs/glossary.md)** (new to Fab terminology?)
+> **[Try it now](#quick-start)** | **[Understand the concepts](#why-fab-kit)** | **[Install guide](docs/site/install.md)** | **[Workflows guide](docs/site/workflows.md)** | **[Glossary](https://github.com/shllai/fab-kit/blob/main/docs/specs/glossary.md)** (new to Fab terminology?)
 
 **Contents:** [The 6 Stages](#the-6-stages) · [Prerequisites](#prerequisites) · [Quick Start](#quick-start) · [Why Fab Kit](#why-fab-kit) · [The 5 Cs](#the-5-cs-of-quality) · [Commands](#command-quick-reference)
 
@@ -18,14 +18,14 @@ AI agents write code fast. The bottleneck is now your clarity: did you define th
 curl -fsSL https://shll.ai/install | sh
 ```
 
-Installs the entire shll toolkit via Homebrew, handling tap trust automatically. fab-kit relies on its sibling tools (`wt` for worktrees, `idea` for the backlog), so the full-toolkit install is the supported path.
+Installs the entire shll toolkit. fab-kit relies on its sibling tools (`wt` for worktrees, `idea` for the backlog), so the full-toolkit install is the supported path.
 
 
 ## The 6 Stages
 
 Every change (a self-contained feature or fix with its own folder) moves through six stages:
 
-![Fab Kit 6-stage pipeline: 1 Intake → Execution (2 Apply → 3 Review) → Completion (4 Hydrate) → Shipping (5 Ship → 6 Review-PR)](https://raw.githubusercontent.com/sahil87/fab-kit/main/docs/img/pipeline-stages.svg)
+![Fab Kit 6-stage pipeline: 1 Intake → Execution (2 Apply → 3 Review) → Completion (4 Hydrate) → Shipping (5 Ship → 6 Review-PR)](https://raw.githubusercontent.com/shllai/fab-kit/main/docs/img/pipeline-stages.svg)
 
 <details>
 <summary>Mermaid source</summary>
@@ -104,8 +104,8 @@ brew install yq jq gh direnv
 
 | Tool | Purpose |
 |------|---------|
-| [fab-kit](https://github.com/sahil87/fab-kit) | The `fab` CLI router and workspace lifecycle (`init`/`upgrade-repo`/`sync`) |
-| [wt](https://github.com/sahil87/wt), [idea](https://github.com/sahil87/idea) | Recommended companions (`shll install wt idea` — see [shll.ai](https://shll.ai)) — worktree isolation and the idea backlog; see [Companion tools](#companion-tools) |
+| [fab-kit](https://github.com/shllai/fab-kit) | The `fab` CLI router and workspace lifecycle (`init`/`upgrade-repo`/`sync`) |
+| [wt](https://github.com/shllai/wt), [idea](https://github.com/shllai/idea) | Recommended companions (`shll install wt idea` — see [shll.ai](https://shll.ai)) — worktree isolation and the idea backlog; see [Companion tools](#companion-tools) |
 | [yq](https://github.com/mikefarah/yq) | YAML processing for status files and schemas |
 | [jq](https://jqlang.github.io/jq/) | JSON processing for settings merge during sync |
 | [gh](https://cli.github.com/) | GitHub CLI - used for releases and PR workflows |
@@ -202,7 +202,7 @@ Two steps — one in the terminal, one in your AI agent:
 
    `fab upgrade-repo` tells you whether step 2 is needed. If a data migration is pending, the output ends with a highlighted line — `Run '/fab-setup migrations' to update project files` — and **that** step runs in your AI agent, not the terminal. No highlighted line means you're already up to date: skip step 2.
 
-   ![Terminal output of `fab upgrade-repo` upgrading 2.6.6 → 2.7.1, ending with a highlighted line that reads "Run '/fab-setup migrations' to update project files (2.6.6 -> 2.7.1)"](https://raw.githubusercontent.com/sahil87/fab-kit/main/docs/img/upgrade-repo-output.png)
+   ![Terminal output of `fab upgrade-repo` upgrading 2.6.6 → 2.7.1, ending with a highlighted line that reads "Run '/fab-setup migrations' to update project files (2.6.6 -> 2.7.1)"](https://raw.githubusercontent.com/shllai/fab-kit/main/docs/img/upgrade-repo-output.png)
 
 2. **In your AI agent** (only if step 1 flagged a migration) — apply it:
 
@@ -213,7 +213,7 @@ Two steps — one in the terminal, one in your AI agent:
 
    Safe to re-run — no-op if no migrations are pending.
 
-   ![Claude Code running the /fab-setup migrations slash command, replying that it will follow the fab-setup migrations flow](https://raw.githubusercontent.com/sahil87/fab-kit/main/docs/img/fab-setup-migrations.png)
+   ![Claude Code running the /fab-setup migrations slash command, replying that it will follow the fab-setup migrations flow](https://raw.githubusercontent.com/shllai/fab-kit/main/docs/img/fab-setup-migrations.png)
 
 To re-deploy skills, scaffold structure, and sync hooks without changing the pinned version (useful after cloning):
 
@@ -222,7 +222,7 @@ fab sync
 ```
 
 
-> **Note:** `fab sync` runs automatically in every new worktree created by [`wt create`](https://github.com/sahil87/fab-kit/blob/main/docs/specs/companions.md#wt--worktree-isolation).
+> **Note:** `fab sync` runs automatically in every new worktree created by [`wt create`](https://github.com/shllai/fab-kit/blob/main/docs/specs/companions.md#wt--worktree-isolation).
 
 ### 2. Your first change
 
@@ -275,7 +275,7 @@ wt create                # creates an isolated worktree with a random name
 /fab-new Add error toast for failed submissions
 ```
 
-Each change is a self-contained folder - multiple AI sessions run in parallel without conflicts. `/fab-new` auto-activates, so you can start working immediately. Use `/fab-draft` to queue a change without switching to it. [How the assembly line works →](https://github.com/sahil87/fab-kit/blob/main/docs/specs/assembly-line.md)
+Each change is a self-contained folder - multiple AI sessions run in parallel without conflicts. `/fab-new` auto-activates, so you can start working immediately. Use `/fab-draft` to queue a change without switching to it. [How the assembly line works →](https://github.com/shllai/fab-kit/blob/main/docs/specs/assembly-line.md)
 
 ### Troubleshooting
 
@@ -414,7 +414,7 @@ Each dimension scores how safe it is to assume. The scores aggregate into a conf
 | **Tentative** | Proceeds with marker - resolvable via `/fab-clarify` |
 | **Unresolved** | Blocks and asks - too ambiguous to guess |
 
-Grades aggregate into a **confidence score** that gates `/fab-ff`. If ambiguity is too high, the pipeline refuses to run and tells you what to clarify - no silent guesswork, no unnecessary interruption. [How SRAD works →](https://github.com/sahil87/fab-kit/blob/main/docs/specs/srad.md)
+Grades aggregate into a **confidence score** that gates `/fab-ff`. If ambiguity is too high, the pipeline refuses to run and tells you what to clarify - no silent guesswork, no unnecessary interruption. [How SRAD works →](https://github.com/shllai/fab-kit/blob/main/docs/specs/srad.md)
 
 ## Command Quick Reference
 
@@ -475,7 +475,7 @@ HexoKit's operator (`hexokit operator`) is a long-running coordination layer tha
 |---------|---------|
 | `hexokit operator` | Multi-agent coordination — monitoring, auto-answering, autopilot queues, dependency-aware spawning |
 
-[Operator ownership →](https://github.com/sahil87/fab-kit/blob/main/docs/specs/operator.md)
+[Operator ownership →](https://github.com/shllai/fab-kit/blob/main/docs/specs/operator.md)
 
 ### CLI Subcommands
 
@@ -504,7 +504,7 @@ Which pipeline stages each command covers. Taller bars = more automation. Read l
 | ◻️ Grey | Fab pipeline stage (row label) | intake, change active, apply, review, hydrate |
 | ▶ | Typical entry point | `/fab-discuss`, `/fab-incognito`, `/fab-new` |
 
-![Stage coverage by command: a matrix of pipeline stages (rows) by command (columns), color-coded — cyan Explore, amber Manual, blue-grey dashed Git utilities, green Automated pipeline, hatched grey Stage skipped. fab-discuss covers context; fab-draft intake; fab-switch change active; git-branch branch name; fab-new intake/change active/branch name; fab-continue, fab-ff, fab-fff, fab-proceed each cover apply/review/hydrate; fab-fff and fab-proceed also ship and review-pr; git-pr ship; git-pr-review review-pr; fab-adopt enters mid-flight covering intake/review/hydrate/ship/review-pr with apply skipped](https://raw.githubusercontent.com/sahil87/fab-kit/main/docs/img/stage-coverage.svg)
+![Stage coverage by command: a matrix of pipeline stages (rows) by command (columns), color-coded — cyan Explore, amber Manual, blue-grey dashed Git utilities, green Automated pipeline, hatched grey Stage skipped. fab-discuss covers context; fab-draft intake; fab-switch change active; git-branch branch name; fab-new intake/change active/branch name; fab-continue, fab-ff, fab-fff, fab-proceed each cover apply/review/hydrate; fab-fff and fab-proceed also ship and review-pr; git-pr ship; git-pr-review review-pr; fab-adopt enters mid-flight covering intake/review/hydrate/ship/review-pr with apply skipped](https://raw.githubusercontent.com/shllai/fab-kit/main/docs/img/stage-coverage.svg)
 
 > `/fab-adopt` (rightmost column) enters the pipeline mid-flight on an existing branch/PR: it reconstructs intake from the diff and skips `apply` since the code already exists.
 
@@ -655,21 +655,21 @@ They are recommended, not required — fab degrades gracefully when they are abs
 
 | Tool | Role in the fab workflow | Repo |
 |------|--------------------------|------|
-| **wt** | Worktree isolation — each change runs in its own worktree (the foundation of [parallel changes](#parallel-by-default)). Used by `fab batch new` and `fab batch switch`. | [sahil87/wt](https://github.com/sahil87/wt) |
-| **idea** | Per-repo backlog (`fab/backlog.md`) that feeds `/fab-new`. `fab batch new` reads open ideas and creates a worktree per item. | [sahil87/idea](https://github.com/sahil87/idea) |
+| **wt** | Worktree isolation — each change runs in its own worktree (the foundation of [parallel changes](#parallel-by-default)). Used by `fab batch new` and `fab batch switch`. | [shllai/wt](https://github.com/shllai/wt) |
+| **idea** | Per-repo backlog (`fab/backlog.md`) that feeds `/fab-new`. `fab batch new` reads open ideas and creates a worktree per item. | [shllai/idea](https://github.com/shllai/idea) |
 
-See [companions.md](https://github.com/sahil87/fab-kit/blob/main/docs/specs/companions.md) for the integration architecture.
+See [companions.md](https://github.com/shllai/fab-kit/blob/main/docs/specs/companions.md) for the integration architecture.
 
 ## Learn More
 
-- **[The Assembly Line](https://github.com/sahil87/fab-kit/blob/main/docs/specs/assembly-line.md)** - batch scripts, Gantt charts, and the full numbers behind parallel development
-- **[Design & Workflow Details](https://github.com/sahil87/fab-kit/blob/main/docs/specs/overview.md)** - principles, detailed stage descriptions, example workflows
-- **[User Flow Diagrams](https://github.com/sahil87/fab-kit/blob/main/docs/specs/user-flow.md)** - visual maps of the full pipeline, shortcuts, rework paths, and state machine
-- **[Full Command Reference](https://github.com/sahil87/fab-kit/blob/main/docs/specs/skills.md)** - detailed behavior for every `/fab-*` skill
+- **[The Assembly Line](https://github.com/shllai/fab-kit/blob/main/docs/specs/assembly-line.md)** - batch scripts, Gantt charts, and the full numbers behind parallel development
+- **[Design & Workflow Details](https://github.com/shllai/fab-kit/blob/main/docs/specs/overview.md)** - principles, detailed stage descriptions, example workflows
+- **[User Flow Diagrams](https://github.com/shllai/fab-kit/blob/main/docs/specs/user-flow.md)** - visual maps of the full pipeline, shortcuts, rework paths, and state machine
+- **[Full Command Reference](https://github.com/shllai/fab-kit/blob/main/docs/specs/skills.md)** - detailed behavior for every `/fab-*` skill
 - **[FKF — Fab Knowledge Format](docs/site/fkf.md)** - the standard for the `docs/memory/` knowledge tree: frontmatter, generated indexes and logs, present-truth body style
-- **[SRAD Autonomy Framework](https://github.com/sahil87/fab-kit/blob/main/docs/specs/srad.md)** - how the pipeline handles ambiguity, confidence scoring, and autonomous execution gates
-- **[Glossary](https://github.com/sahil87/fab-kit/blob/main/docs/specs/glossary.md)** - all Fab terminology defined
-- **[Contributing](https://github.com/sahil87/fab-kit/blob/main/CONTRIBUTING.md)** - developing, extending, and releasing Fab Kit
+- **[SRAD Autonomy Framework](https://github.com/shllai/fab-kit/blob/main/docs/specs/srad.md)** - how the pipeline handles ambiguity, confidence scoring, and autonomous execution gates
+- **[Glossary](https://github.com/shllai/fab-kit/blob/main/docs/specs/glossary.md)** - all Fab terminology defined
+- **[Contributing](https://github.com/shllai/fab-kit/blob/main/CONTRIBUTING.md)** - developing, extending, and releasing Fab Kit
 
 ## Telemetry
 
@@ -679,7 +679,7 @@ fab itself makes no network request for this. It records the use in a small loca
 
 Turn it off with `shll telemetry disable`, or set `DO_NOT_TRACK=1`.
 
-The public numbers are at [telemetry.hexokit.com](https://telemetry.hexokit.com). The exact payload is in the [telemetry contract](https://github.com/sahil87/shll/blob/main/src/telemetry/contract-v1.md).
+The public numbers are at [telemetry.hexokit.com](https://telemetry.hexokit.com). The exact payload is in the [telemetry contract](https://github.com/shllai/shll-cli/blob/main/src/telemetry/contract-v1.md).
 
 ## Development
 

@@ -1,7 +1,9 @@
 package internal
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -283,12 +285,34 @@ func TestUpdate_NotBrewInstalledReturnsSentinel(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			overrideUpdateSeams(t, false, false, tt.shllPath)
 
+			origStdout := os.Stdout
+			r, w, pipeErr := os.Pipe()
+			if pipeErr != nil {
+				t.Fatalf("os.Pipe: %v", pipeErr)
+			}
+			os.Stdout = w
 			err := Update("1.0.0", true)
+			w.Close()
+			os.Stdout = origStdout
+
+			var buf bytes.Buffer
+			if _, copyErr := io.Copy(&buf, r); copyErr != nil {
+				t.Fatalf("read captured stdout: %v", copyErr)
+			}
+			r.Close()
+
 			if err == nil {
 				t.Fatal("expected ErrNotBrewInstalled, got nil (fab update would exit 0 having updated nothing)")
 			}
 			if !errors.Is(err, ErrNotBrewInstalled) {
 				t.Errorf("expected errors.Is(err, ErrNotBrewInstalled), got: %v", err)
+			}
+			out := buf.String()
+			if !strings.Contains(out, "https://shll.ai/install") {
+				t.Errorf("stdout = %q, want it to contain %q", out, "https://shll.ai/install")
+			}
+			if strings.Contains(out, "hexokit.com/install") {
+				t.Errorf("stdout = %q, must not reference legacy hexokit.com/install", out)
 			}
 		})
 	}

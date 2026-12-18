@@ -1,0 +1,57 @@
+id: robd
+name: 261218-robd-shllai-org-migration
+created: 2026-12-18T06:16:50Z
+created_by: sahil-noon
+change_type: fix
+issues: []
+progress:
+    intake: done
+    apply: done
+    review: done
+    hydrate: done
+    ship: done
+    review-pr: pending
+plan:
+    generated: true
+    task_count: 5
+    acceptance_count: 14
+    acceptance_completed: 14
+confidence:
+    certain: 5
+    confident: 1
+    tentative: 0
+    unresolved: 0
+    score: 5.0
+    fuzzy: true
+    dimensions:
+        signal: 87.5
+        reversibility: 92.5
+        competence: 91.7
+        disambiguation: 85.8
+stage_metrics:
+    intake: {started_at: "2026-12-18T06:16:50Z", driver: fab-new, iterations: 1, completed_at: "2026-12-18T06:21:48Z", first_started_at: "2026-12-18T06:16:50Z", active_s: 120}
+    apply: {started_at: "2026-12-18T06:21:48Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T06:27:02Z", first_started_at: "2026-12-18T06:21:48Z", active_s: 314}
+    review: {started_at: "2026-12-18T06:27:02Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T06:34:03Z", first_started_at: "2026-12-18T06:27:02Z", active_s: 421}
+    hydrate: {started_at: "2026-12-18T06:34:03Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T06:35:40Z", first_started_at: "2026-12-18T06:34:03Z", active_s: 97}
+    ship: {started_at: "2026-12-18T06:35:40Z", driver: fab-fff, iterations: 1, completed_at: "2026-12-18T06:37:08Z", first_started_at: "2026-12-18T06:35:40Z", active_s: 88}
+prs:
+    - https://github.com/shllai/fab-kit/pull/775
+base_branch: main
+true_impact:
+    added: 479
+    deleted: 84
+    net: 395
+    excluding:
+        added: 76
+        deleted: 46
+        net: 30
+    tests:
+        added: 33
+        deleted: 4
+        net: 29
+    computed_at: "2026-12-18T06:37:08Z"
+    computed_at_stage: ship
+summary: Migrate fab-kit download repo, standalone installer, update/wt hints, and docs to shllai/* and https://shll.ai/install
+# base_branch: written by /git-branch or /fab-new when the change's branch is created (no placeholder here).
+# true_impact: lazily created on first stage-finish that computes it (no placeholder here).
+last_updated: 2026-12-18T06:37:08Z

@@ -126,8 +126,9 @@ the change folder deletion and records it in the archive ledger.
   are the many pipeline prompts.
 - **`<change>` is flexible everywhere.** Any command taking a change accepts a 4-char ID
   (`yobi`), a folder substring (`fix-kit`), or the full folder name — not a bare path.
-- **Skills go stale after an upgrade.** After `brew upgrade fab-kit`, run `fab sync` (or
-  `fab upgrade-repo`) so deployed copies match the new engine; preflight warns on skew.
+- **Skills go stale after an upgrade.** After upgrading fab-kit (`shll update fab-kit` or
+  `fab update`), run `fab sync` (or `fab upgrade-repo`) so deployed copies match the new engine;
+  preflight warns on skew.
 - **This bundle is static.** `fab skill` prints byte-identical bytes on every machine for a
   release — no environment or session state. For live, environment-derived context use the
   dedicated query commands above (`fab preflight`, `fab pane map`), not this page.

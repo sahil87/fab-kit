@@ -11,12 +11,12 @@
 > a fab-kit design principle (specs are human-curated).
 
 > **Canonical standard.** This file is the canonical, authoritative FKF standard. It is maintained
-> as `docs/site/fkf.md` in the [fab-kit repository](https://github.com/sahil87/fab-kit), published
+> as `docs/site/fkf.md` in the [fab-kit repository](https://github.com/shllai/fab-kit), published
 > at <https://shll.ai/fab-kit/fkf>, and shipped verbatim into the kit cache as
 > `$(fab kit-path)/reference/fkf.md` — the copy deployed skills cite; both homes carry identical
 > bytes. Design rationale, OKF lineage, non-scope discussion, adoption/migration history, and the
 > glossary live in the non-normative design companion:
-> <https://github.com/sahil87/fab-kit/blob/main/docs/specs/fkf.md>. Section numbering is preserved
+> <https://github.com/shllai/fab-kit/blob/main/docs/specs/fkf.md>. Section numbering is preserved
 > from the original design doc — the gaps (§1, §4, §9–§11 are companion-only) are intentional, so
 > every existing "FKF §N" citation resolves identically here.
 >

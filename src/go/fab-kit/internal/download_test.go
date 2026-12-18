@@ -357,6 +357,12 @@ func TestHTTPClientsAreBounded(t *testing.T) {
 	}
 }
 
+func TestGithubRepoTarget(t *testing.T) {
+	if githubRepo != "shllai/fab-kit" {
+		t.Errorf("githubRepo = %q, want %q", githubRepo, "shllai/fab-kit")
+	}
+}
+
 func TestLatestVersion_HTTPTestServer(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/repos/"+githubRepo+"/releases/latest" {

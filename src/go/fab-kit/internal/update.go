@@ -31,7 +31,7 @@ func Update(currentVersion string, skipBrewUpdate bool) error {
 
 	if !shllManaged && !brewManaged {
 		fmt.Printf("fab-kit v%s was not installed via shll or Homebrew.\n", currentVersion)
-		fmt.Println("Upgrade it however you installed it, or install the toolkit via https://hexokit.com/install")
+		fmt.Println("Upgrade it however you installed it, or install the toolkit via https://shll.ai/install")
 		return ErrNotBrewInstalled
 	}
 

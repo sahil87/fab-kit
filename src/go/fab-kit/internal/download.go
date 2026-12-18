@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const githubRepo = "sahil87/fab-kit"
+const githubRepo = "shllai/fab-kit"
 
 // URL bases are package vars so tests can point them at httptest servers.
 var (
