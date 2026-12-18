@@ -71,39 +71,43 @@ Canonical skill sources `src/kit/skills/_cli-fab-pane.md` and `src/kit/skills/_c
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `ValidateEnv` in `src/go/fab/internal/gig/compose.go` accepts `$NAME` references (`^\$[A-Za-z_][A-Za-z0-9_]*$`) and the four lowercase boolean toggle literals (`"0"`, `"1"`, `"true"`, `"false"`), while rejecting invalid env names and all other values.
-- [ ] A-002 R2: `EnvPrefix` renders `$NAME` refs as `NAME="$REF" ` and non-`$NAME` values (including boolean toggles) single-quoted via `shellquote.Single` (`NAME='1' `), with `fab dispatch resolve -o yaml` and headless `fab dispatch start` delivering toggle literals cleanly to YAML and subprocesses.
-- [ ] A-003 R3: Unit and integration tests in `src/go/fab/internal/gig/gig_test.go`, `src/go/fab/cmd/fab/dispatch_gig_test.go`, and `src/go/fab/cmd/fab/dispatch_resolve_test.go` cover `$NAME` refs, boolean toggle literals, mixed env maps, and rejected literals, and `just test` passes.
-- [ ] A-004 R4: `src/kit/skills/_cli-fab-pane.md` and `src/kit/skills/_cli-agents.md` accurately describe both `$NAME` references and boolean toggle literals without editing deployed `.agents/skills/` or `.claude/skills/`.
+- [x] A-001 R1: `ValidateEnv` in `src/go/fab/internal/gig/compose.go` accepts `$NAME` references (`^\$[A-Za-z_][A-Za-z0-9_]*$`) and the four lowercase boolean toggle literals (`"0"`, `"1"`, `"true"`, `"false"`), while rejecting invalid env names and all other values.
+- [x] A-002 R2: `EnvPrefix` renders `$NAME` refs as `NAME="$REF" ` and non-`$NAME` values (including boolean toggles) single-quoted via `shellquote.Single` (`NAME='1' `), with `fab dispatch resolve -o yaml` and headless `fab dispatch start` delivering toggle literals cleanly to YAML and subprocesses.
+- [x] A-003 R3: Unit and integration tests in `src/go/fab/internal/gig/gig_test.go`, `src/go/fab/cmd/fab/dispatch_gig_test.go`, and `src/go/fab/cmd/fab/dispatch_resolve_test.go` cover `$NAME` refs, boolean toggle literals, mixed env maps, and rejected literals, and `just test` passes.
+- [x] A-004 R4: `src/kit/skills/_cli-fab-pane.md` and `src/kit/skills/_cli-agents.md` accurately describe both `$NAME` references and boolean toggle literals without editing deployed `.agents/skills/` or `.claude/skills/`.
 
 ### Behavioral Correctness
 
-- [ ] A-005 R2: Built `fab` resolves `fab dispatch resolve session -o yaml` and `fab dispatch resolve fast -o yaml` cleanly (exit `0`) under gig v0.5.22 (`pi-gemini` / `PI_CLIPBOARD_OSC52="1"`).
+- [x] A-005 R2: Built `fab` resolves `fab dispatch resolve session -o yaml` and `fab dispatch resolve fast -o yaml` cleanly (exit `0`) under gig v0.5.22 (`pi-gemini` / `PI_CLIPBOARD_OSC52="1"`).
 
 ### Scenario Coverage
 
-- [ ] A-006 R1: `Client.Who` accepts a canned gig envelope with `PI_CLIPBOARD_OSC52: "1"` and rejects envelopes with arbitrary or shell-injection literals.
-- [ ] A-007 R2: A headless subprocess launched through `fab dispatch start` observes both an expanded `$NAME` variable and a toggle literal (`PI_CLIPBOARD_OSC52=1`) inside `spawn.WithInteractiveShell`.
+- [x] A-006 R1: `Client.Who` accepts a canned gig envelope with `PI_CLIPBOARD_OSC52: "1"` and rejects envelopes with arbitrary or shell-injection literals.
+- [x] A-007 R2: A headless subprocess launched through `fab dispatch start` observes both an expanded `$NAME` variable and a toggle literal (`PI_CLIPBOARD_OSC52=1`) inside `spawn.WithInteractiveShell`.
 
 ### Edge Cases & Error Handling
 
-- [ ] A-008 R1: `ValidateEnv` rejects case variants (`"TRUE"`, `"True"`, `"FALSE"`), non-boolean numbers (`"2"`), `"yes"`/`"no"`, empty strings `""`, braced `"${B}"`, and command substitutions (`"$(touch pwned)"`), naming only the key and allowed grammar without echoing the rejected value.
+- [x] A-008 R1: `ValidateEnv` rejects case variants (`"TRUE"`, `"True"`, `"FALSE"`), non-boolean numbers (`"2"`), `"yes"`/`"no"`, empty strings `""`, braced `"${B}"`, and command substitutions (`"$(touch pwned)"`), naming only the key and allowed grammar without echoing the rejected value.
 
 ### Security
 
-- [ ] A-009 R1: Arbitrary secret strings in gig's `env` map remain rejected by `ValidateEnv`, never appear in the returned error message, and non-`$NAME` values in `EnvPrefix` remain single-quoted to prevent shell expansion.
+- [x] A-009 R1: Arbitrary secret strings in gig's `env` map remain rejected by `ValidateEnv`, never appear in the returned error message, and non-`$NAME` values in `EnvPrefix` remain single-quoted to prevent shell expansion.
 
 ### Code Quality
 
-- [ ] A-010 Pattern consistency: New code follows naming, comment, and test patterns of `internal/gig` and `cmd/fab`.
-- [ ] A-011 No unnecessary duplication: Existing `shellquote.Single`, `envValueRE`, and `gigtest` helpers are reused without duplicating logic.
-- [ ] A-012 Canonical source & CLI-reference rule: Only canonical `src/kit/skills/*.md` files are modified (no edits under `.agents/skills/` or `.claude/skills/`), owning CLI-reference partial `_cli-fab-pane.md` is updated alongside Go changes, and no fab-kit-only paths are cited from deployed kit content.
+- [x] A-010 Pattern consistency: New code follows naming, comment, and test patterns of `internal/gig` and `cmd/fab`.
+- [x] A-011 No unnecessary duplication: Existing `shellquote.Single`, `envValueRE`, and `gigtest` helpers are reused without duplicating logic.
+- [x] A-012 Canonical source & CLI-reference rule: Only canonical `src/kit/skills/*.md` files are modified (no edits under `.agents/skills/` or `.claude/skills/`), owning CLI-reference partial `_cli-fab-pane.md` is updated alongside Go changes, and no fab-kit-only paths are cited from deployed kit content.
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+- None — this change adds new functionality without making existing code redundant
 
 ## Assumptions
 
