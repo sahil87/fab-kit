@@ -107,8 +107,8 @@ func TestDispatchStart_HeadlessPromptModes(t *testing.T) {
 
 func TestDispatchStart_GigEnvPrefixesTheCommand(t *testing.T) {
 	repoRoot, id, fake := setupDispatchRepoGig(t, "", "")
-	a := shRunAnswer("worker", `printf '%s' "$TOKEN" > "$OUT"`)
-	a.Env = map[string]string{"TOKEN": "$OUT_SRC"}
+	a := shRunAnswer("worker", `printf '%s|%s' "$TOKEN" "$PI_CLIPBOARD_OSC52" > "$OUT"`)
+	a.Env = map[string]string{"TOKEN": "$OUT_SRC", "PI_CLIPBOARD_OSC52": "1"}
 	out := filepath.Join(t.TempDir(), "env-out")
 	t.Setenv("OUT", out)
 	t.Setenv("OUT_SRC", "secret")
@@ -120,11 +120,11 @@ func TestDispatchStart_GigEnvPrefixesTheCommand(t *testing.T) {
 	dir := dispatch.DirFor(repoRoot, id)
 	waitDispatchDone(t, dir, "apply")
 	rec, _ := dispatch.Load(dir, "apply")
-	if !strings.HasPrefix(rec.SpawnCmd, `TOKEN="$OUT_SRC" sh -c `) {
-		t.Errorf("spawn_cmd = %q, want the env prefix", rec.SpawnCmd)
+	if !strings.HasPrefix(rec.SpawnCmd, `PI_CLIPBOARD_OSC52='1' TOKEN="$OUT_SRC" sh -c `) {
+		t.Errorf("spawn_cmd = %q, want toggle and ref env prefixes", rec.SpawnCmd)
 	}
-	if got, _ := os.ReadFile(out); string(got) != "secret" {
-		t.Errorf("env reference did not resolve inside the wrap: %q", got)
+	if got, _ := os.ReadFile(out); string(got) != "secret|1" {
+		t.Errorf("env values did not resolve cleanly inside the wrap: %q", got)
 	}
 }
 

@@ -25,9 +25,21 @@ var (
 	envValueRE = regexp.MustCompile(`^\$[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
+// isEnvToggle reports whether val is one of gig's four closed lowercase boolean
+// toggle literals ("0", "1", "true", "false"), non-secret by construction.
+func isEnvToggle(val string) bool {
+	switch val {
+	case "0", "1", "true", "false":
+		return true
+	}
+	return false
+}
+
 // ValidateEnv checks gig's env contract: names are shell identifiers and values
-// are `$NAME` references. Anything else is refused, because the value is later
-// expanded by a shell.
+// are either `$NAME` references or one of the four closed boolean toggle
+// literals ("0", "1", "true", "false"). Anything else is refused so arbitrary
+// literal secrets and shell-injection payloads stay blocked; the rejected value
+// is never echoed in the error.
 func ValidateEnv(env map[string]string) error {
 	names := make([]string, 0, len(env))
 	for n := range env {
@@ -38,18 +50,20 @@ func ValidateEnv(env map[string]string) error {
 		if !envNameRE.MatchString(n) {
 			return fmt.Errorf("gig answered with env name %q, which is not a shell identifier; update gig or fab", n)
 		}
-		if !envValueRE.MatchString(env[n]) {
-			return fmt.Errorf("gig answered with env %s=%q, which is not a $NAME reference; update gig or fab", n, env[n])
+		if !envValueRE.MatchString(env[n]) && !isEnvToggle(env[n]) {
+			return fmt.Errorf("gig answered with env %s, which is not a $NAME reference or boolean toggle (\"0\", \"1\", \"true\", \"false\"); update gig or fab", n)
 		}
 	}
 	return nil
 }
 
-// EnvPrefix renders env as `NAME="$REF" ` assignments (sorted), each reference
-// kept inside double quotes so it expands in the shell that runs the command —
-// after its rc files loaded. Empty env renders as "". A value that is not a
-// `$NAME` reference is never left to expand: it is single-quoted literally (the
-// client refuses such answers before they get here — see ValidateEnv).
+// EnvPrefix renders env as sorted shell assignments: `$NAME` references as
+// `NAME="$REF" ` (double-quoted so they expand in the inner interactive shell
+// after rc files load) and every non-reference value — including boolean toggle
+// literals ("0", "1", "true", "false") — single-quoted via shellquote.Single
+// (`NAME='1' `) so it is never expanded. Empty env renders as "". ValidateEnv
+// refuses non-toggle literals before they reach EnvPrefix; single-quoting
+// arbitrary non-references stays as defense in depth.
 func EnvPrefix(env map[string]string) string {
 	if len(env) == 0 {
 		return ""

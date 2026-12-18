@@ -409,3 +409,53 @@ func TestDispatchResolve_DescendsWithoutCapableRK(t *testing.T) {
 		t.Errorf("dispatch = %v, want headless with the missing hexokit reason", landing)
 	}
 }
+
+func TestDispatchResolve_AcceptsBooleanToggleEnv(t *testing.T) {
+	_, fake := agentGigRepo(t, "project:\n  name: test\n")
+	t.Setenv("TMUX", "")
+
+	a := gigtest.CodexAnswer("session")
+	a.CLI = "pi"
+	a.Preset = "pi-gemini"
+	a.Model = "google-vertex/gemini-4-neon"
+	a.Command.Start = []string{"pi", "--model", "google-vertex/gemini-4-neon", "--thinking", "high"}
+	a.Command.Run = []string{"pi", "-p", "--model", "google-vertex/gemini-4-neon", "--thinking", "high"}
+	a.Env = map[string]string{"PI_CLIPBOARD_OSC52": "1", "API_TOKEN": "$SRC_TOKEN"}
+	fake.Who(t, "session", a)
+
+	_, doc := resolveYAML(t, "session")
+	res, ok := doc["result"].(map[string]any)
+	if !ok {
+		t.Fatalf("result = %T, want map", doc["result"])
+	}
+	envMap, ok := res["env"].(map[string]any)
+	if !ok {
+		t.Fatalf("result.env = %T, want map", res["env"])
+	}
+	if envMap["PI_CLIPBOARD_OSC52"] != "1" || envMap["API_TOKEN"] != "$SRC_TOKEN" {
+		t.Errorf("result.env = %#v, want string values 1 and $SRC_TOKEN", envMap)
+	}
+	d := dispatchBlock(t, doc)
+	wantCmd := `API_TOKEN="$SRC_TOKEN" PI_CLIPBOARD_OSC52='1' pi -p --model google-vertex/gemini-4-neon --thinking high`
+	if d["command"] != wantCmd {
+		t.Errorf("dispatch.command = %q, want %q", d["command"], wantCmd)
+	}
+}
+
+func TestDispatchResolve_RejectsArbitraryLiteralEnv(t *testing.T) {
+	_, fake := agentGigRepo(t, "project:\n  name: test\n")
+	a := gigtest.CodexAnswer("session")
+	a.Env = map[string]string{"API_KEY": "sk-live-secret"}
+	fake.Who(t, "session", a)
+
+	_, stderr, code := runFabCLI(t, "dispatch", "resolve", "session", "-o", "yaml")
+	if code != 1 {
+		t.Fatalf("exit = %d, want 1\nstderr: %s", code, stderr)
+	}
+	if !strings.Contains(stderr, "API_KEY") || !strings.Contains(stderr, "boolean toggle") {
+		t.Errorf("stderr = %q, want key name and boolean toggle contract", stderr)
+	}
+	if strings.Contains(stderr, "sk-live-secret") {
+		t.Errorf("stderr = %q must not echo rejected secret literal", stderr)
+	}
+}
