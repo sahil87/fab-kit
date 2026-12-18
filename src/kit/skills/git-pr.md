@@ -43,13 +43,25 @@ Resolve the change **once**. Reuse these four variables throughout the skill.
 
 ### Step 0a: Start Ship Stage
 
-If `{has_fab}` and `progress.ship` is not `done`, attempt to start the `ship` stage:
+If `{has_fab}` is false, skip entirely.
 
-```bash
-fab status start {name} ship git-pr 2>/dev/null || true
-```
+Otherwise inspect current stage progress via `fab status progress-map {name} --json`. Initialize `{ship_blocked_by} = ""` and resolve `progress.ship` (first match wins):
 
-This is best-effort — failures are silently ignored. If the stage is already `active`, the call is a no-op. If `{has_fab}` is false, skip entirely.
+1. `progress.ship` is `done` or `skipped` — already finished; no-op (`{ship_state}` stays `done`/`skipped`).
+2. `progress.ship` is `active` — already active (the normal state after `fab status finish <change> hydrate` auto-activates `ship`); no-op (`{ship_state} = active`).
+3. `progress.ship` is `pending` AND an earlier stage (`intake`, `apply`, `review`, `hydrate`) is `active`, `ready`, or `failed` (e.g., standalone manual WIP `/git-pr` mid-pipeline) — do NOT run `fab status start`; set `{ship_blocked_by} = "{stage}:{state}"`, keep `{ship_state} = pending`, and print:
+
+   ```
+     ⚠ status — stage '{stage}' is still {state}; ship stage will not be started or finished
+   ```
+
+4. `progress.ship` is `pending` AND no earlier stage is `active`, `ready`, or `failed` — run:
+
+   ```bash
+   fab status start {name} ship git-pr
+   ```
+
+   If it exits non-zero, report stderr and STOP. On success, `{ship_state} = active`.
 
 ### Step 0b: Resolve PR Type
 
@@ -139,7 +151,7 @@ New work needs a new change/branch. Run /fab-new to start one (or /git-branch <n
 
 If the MERGED STOP did not fire, run each step in order, skipping steps that aren't needed.
 
-**If nothing to do** (no uncommitted changes, no unpushed commits, an **OPEN** PR exists):
+**If nothing to do** (no uncommitted changes, no unpushed commits, an **OPEN** PR exists, AND either `{has_fab}` is false OR `{ship_state}` is already `done`/`skipped`):
 ```
 /git-pr — already shipped
 
@@ -147,7 +159,9 @@ If the MERGED STOP did not fire, run each step in order, skipping steps that are
 
 Nothing to do.
 ```
-Before stopping, run **Step 3b-bis** and then **Step 3d**, then attempt to record the existing PR URL per Steps 4a–4c (silently, no errors). Then STOP.
+Before stopping, run **Step 3b-bis** and **Step 3d**, then run **Steps 4a–4c** (record PR URL, finish `ship` if still `active`, and commit/push status updates if dirty). Then STOP.
+
+*(When `{has_fab}` is true and `{ship_state}` is `active` — the normal `/fab-fff` entry after the hydrate boundary already committed and pushed an OPEN draft PR — do NOT take the short-circuit above; continue to the normal path below so evidence, Meta sync, and ship completion run.)*
 
 **Otherwise**, print the header and execute:
 
@@ -475,17 +489,28 @@ This step MUST NOT block or fail the PR workflow. Any error is silently ignored.
 
 ### Step 4b: Finish Ship Stage
 
-If `{has_fab}` (Step 0) and `progress.ship` was started in Step 0a (not already `done`):
+If `{has_fab}` is false, skip silently.
 
-```bash
-fab status finish {name} ship git-pr 2>/dev/null || true
-```
+Otherwise act on `{ship_state}` / `{ship_blocked_by}` from Step 0a (re-read `fab status progress-map {name} --json` if uncertain):
 
-This marks `ship` as `done` — the pipeline's terminal stage. Best-effort — failures silently ignored.
+- `progress.ship` is `done` or `skipped` — no-op.
+- `{ship_blocked_by}` is non-empty (an earlier stage is still `active`, `ready`, or `failed`) — skip `finish` and print:
+
+  ```
+    ⚠ status — ship not finished because '{stage}' is still {state}
+  ```
+
+- Otherwise (`progress.ship` is `active`) — run:
+
+  ```bash
+  fab status finish {name} ship git-pr
+  ```
+
+  This marks `ship` as `done` — the automatic pipeline's terminal stage. If it exits non-zero, report stderr and STOP.
 
 ### Step 4c: Commit and Push Status Update
 
-If Step 4a successfully recorded a PR URL (`{has_fab}` is true and `fab status add-pr` ran):
+If `{has_fab}` is true (even if `prs:` already held the PR URL prior to Step 4a — Step 4b may have just transitioned `ship` to `done`):
 
 1. Stage the status and history files: `git add fab/changes/{name}/.status.yaml fab/changes/{name}/.history.jsonl`
 2. Check for changes: `git diff --cached --quiet`
@@ -494,7 +519,7 @@ If Step 4a successfully recorded a PR URL (`{has_fab}` is true and `fab status a
 
 Print (if committed): `  ✓ status — committed and pushed status updates (.status.yaml, .history.jsonl)`
 
-If Step 4a was skipped (`{has_fab}` is false — no active change), skip this step silently.
+If `{has_fab}` is false, skip this step silently.
 
 ### Step 5: Report
 

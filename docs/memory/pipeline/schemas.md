@@ -52,6 +52,7 @@ There is no declarative schema artifact (no `src/kit/schemas/workflow.yaml`) (c5
    - `skip` event: `{pending,active} → skipped` with forward cascade (all downstream pending → skipped). No auto-activate
    - `finish` auto-activates the next pending stage — **except at the auto-advance terminal**: the auto-activation block in `status.Finish` is guarded by the exported `statusfile.AutoAdvanceTerminal = "ship"` (a named constant beside `StageOrder`), so finishing `ship` marks it `done` and leaves `review-pr` `pending`. `review-pr` stays a fully valid stage — the `start` row's `pending → active` covers it, and `/git-pr-review`'s Step 0 runs exactly that on every manual invocation — but no automatic path reaches it. `NextStage` is untouched (a pure stage-order lookup; `NextStage("ship")` still returns `"review-pr"`) — the guard lives at the `Finish` call site (see [change-lifecycle.md](/pipeline/change-lifecycle.md) § Design Decisions)
    - `reset` accepts `skipped` as a source state (`skipped → active` with downstream cascade to `pending`)
+   - **Single-active-stage guard on `start` (baju)**: `status.Start` checks all stages in `StageOrder` before running any `pre` hook or mutating `.status.yaml`. If another stage is already `active`, it rejects the transition with `Cannot start stage '{stage}' — stage '{other}' is already active` and writes nothing, preserving `Validate`'s single-active-stage invariant (`activeCount <= 1`) at write time.
    - **Target-state validation (k4ge)**: `lookupTransition` validates the resolved target state against the stage's allowed states (a `validateTarget` helper applied to both the stage-override and the default resolution path). A schema-forbidden combination — `advance ship`/`advance review-pr` (target `ready`) or `skip intake` (target `skipped`) — exits non-zero with `Cannot {event} stage '{stage}' — target state '{state}' is not allowed for this stage` and writes nothing, instead of writing a state that permanently bricks `fab preflight` ("State 'ready' not allowed for stage ship"). The schema is the single constraint source, so any future forbidden combo is closed automatically. The now-unreachable `stageTransitions["review-pr"]["advance"]` override row in `status.go` is a recorded deletion candidate per the change plan (k4ge) — removing it is byte-identical behavior since the default `advance` row produces the same rejection. review widened the candidate (tb6f): the `advance`/`finish`/`reset` rows in *both* the review and review-pr overrides duplicate `defaultTransitions` byte-for-byte (only `start`/`fail` genuinely differ; `lookupTransition` falls through to the default table for events absent from a stage override), and the exhaustive matrix test now proves any such removal behavior-neutral
    - **Stage timing**. `applyMetricsSideEffect` opens the interval on entry to `active` and closes it on exit from that state, including `advance` and `fail`. It adds the exit duration to `active_s` when the start is usable. `fail` leaves `completed_at` empty. [Stage metrics](/pipeline/change-lifecycle.md#status-tracking-statusyaml)
    - **Cascade preserves stage totals**. Resetting or skipping a stage to `pending` or `skipped` preserves `iterations`, `first_started_at`, and `active_s` when `iterations > 0`, and clears the latest pass's `started_at`, `driver`, and `completed_at`. Entries with zero iterations are deleted. The same rules apply to every stage (k4ge, tb6f).
@@ -63,7 +64,8 @@ There is no declarative schema artifact (no `src/kit/schemas/workflow.yaml`) (c5
 4. **Progression** — How to navigate the workflow
    - Current stage detection: first `active` or `ready` stage, or first `pending` after last `done`/`skipped`, or `review-pr` if all done/skipped (`CurrentStage`'s all-done fallback) (k4ge)
    - Next stage calculation: first `pending` stage with satisfied dependencies (prerequisites `done` or `skipped`)
-   - Completion check: `hydrate` is `done` or `skipped`
+   - Automatic pipeline completion: `ship` is `done` or `skipped`, yielding `display_stage: "ship"` and `display_state: "done"` or `"skipped"` (matching `AutoAdvanceTerminal = "ship"`, `fab status progress-line`, `fab pane map`, and HexoKit autopilot) (baju)
+   - Archive eligibility: `hydrate` is `done` or `skipped` (`isArchivable` in `fab batch archive` and `/fab-archive` — distinct from pipeline completion; archiving does not require `ship: done`) (baju)
 
 5. **Validation** — Rules for `.status.yaml` correctness
    - Exactly 0-1 active stages
@@ -485,6 +487,13 @@ The top-of-body check and exact marker rules restrict replacement to the generat
 Heuristic fence parsing, detection of enclosing HTML or Markdown contexts, and recognition of legacy sections by heading or table shape. These checks can confuse examples or author-owned sections with generated Meta.
 
 *Introduced by*: 261206-i0gq-harden-pr-meta-splice
+
+### Single-Active-Stage Enforcement in `status.Start`
+
+**Decision**: `status.Start` rejects starting a stage when any other stage in `StageOrder` is already `active`, before running any `pre` hook or persisting `.status.yaml`.
+**Why**: `status.Validate` forbids more than one active stage; enforcing the invariant at write time prevents calls such as `fab status start <change> ship` while `hydrate` is `active` from writing a schema-invalid `.status.yaml` that fails `fab preflight`.
+**Rejected**: Relying solely on skill prose to guard `start` calls (manual or errant invocations still corrupt `.status.yaml`); auto-finishing the prior active stage (violates explicit stage-ownership boundaries).
+*Introduced by*: 261217-baju-harden-ship-completion-signal
 
 ## Future Enhancements
 

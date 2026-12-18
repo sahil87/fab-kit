@@ -90,11 +90,12 @@ Use `fab status <subcommand> --help` for positional forms. Transition refusals l
 
 - A disallowed source state returns `Cannot {event} stage '{stage}' — current state is '{state}', no valid transition`. See § stage_hooks for the failed post-hook case.
 - A forbidden target state returns `Cannot {event} stage '{stage}' — target state '{state}' is not allowed for this stage`.
+- Starting a stage while another stage is already active returns `Cannot start stage '{stage}' — stage '{other}' is already active` before running any pre hook or writing `.status.yaml`.
 
 | Event | Transition and side effects |
 |-------|----------------------------|
 | `finish <change> <stage> [driver]` | Marks the stage done and activates the next pending stage through `ship`. `finish ship` leaves `review-pr` pending for manual start. After `finish`, proceed with the stage it activated. |
-| `start <change> <stage> [driver] [from] [reason]` | Pending → active. Also accepts failed → active for review and review-pr. |
+| `start <change> <stage> [driver] [from] [reason]` | Pending → active. Also accepts failed → active for review and review-pr. Refuses if another stage is already active. |
 | `advance <change> <stage> [driver]` | Active → ready. Ship and review-pr refuse this event. |
 | `reset <change> <stage> [driver] [from] [reason]` | Done, ready, or skipped → active. Resets downstream stages to pending. Entries with non-zero iterations retain their iteration count, first start, and cumulative active time while clearing the latest pass's timestamps and driver. |
 | `skip <change> <stage> [driver]` | Pending or active → skipped and cascades to pending downstream stages. Intake refuses this event. |

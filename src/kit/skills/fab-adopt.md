@@ -117,7 +117,9 @@ Use the full-lane worker handoff and fallback from `_pipeline.md` Step 3. Adopti
 
 ### Step 5 — Ship (refresh Meta on the existing PR)
 
-Dispatch `/git-pr {name}` per `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). The worker owns commits, pushes, and the ship finish. It uses `git-pr.md` Step 3b-bis for PR evidence, Step 3c to create a PR when needed, and Step 3d to sync Meta and evidence on an existing PR. Complete the self-managed dispatch procedure before moving to Step 6.
+Check `fab status progress-map {name} --json`. If `progress.hydrate` is not `done` or `skipped`, STOP and surface `fab status display-stage {name}` before shipping.
+
+Dispatch `/git-pr {name}` per `_dispatch.md` § Self-Managed Stage Dispatch (ship/review-pr). The worker owns commits, pushes, and the ship finish. It uses `git-pr.md` Step 3b-bis for PR evidence, Step 3c to create a PR when needed, and Step 3d to sync Meta and evidence on an existing PR. Complete the self-managed dispatch procedure — including **Reconcile ship status** with `{driver} = fab-adopt` — and proceed to Step 6 only once `progress.ship` is verified `done` (or `skipped`).
 
 ### Step 6 — Land at ship done
 

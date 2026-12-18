@@ -898,3 +898,142 @@ func TestConcurrentLockedMutatorsNoLostUpdates(t *testing.T) {
 		t.Errorf("lost updates: expected %d PRs, got %d (%v)", writers, len(reloaded.PRs), reloaded.PRs)
 	}
 }
+
+// --- Single-active-stage guard on Start ---
+
+func TestStart_RejectsWhenAnotherStageActive(t *testing.T) {
+	dir := t.TempDir()
+	projectDir := filepath.Join(dir, "project")
+	if err := os.MkdirAll(projectDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(dir, "pre-hook-ran")
+	cfg := fmt.Sprintf("stage_hooks:\n  ship:\n    pre: \"touch %s\"\n", marker)
+	if err := os.WriteFile(filepath.Join(projectDir, "config.yaml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	statusYAML := `id: ab12
+name: 261217-ab12-single-active
+created: "2026-12-17T00:00:00Z"
+created_by: test
+change_type: fix
+issues: []
+progress:
+  intake: done
+  apply: done
+  review: done
+  hydrate: active
+  ship: pending
+  review-pr: pending
+plan:
+  generated: true
+  task_count: 1
+  acceptance_count: 1
+  acceptance_completed: 1
+confidence:
+  certain: 1
+  confident: 0
+  tentative: 0
+  unresolved: 0
+  score: 5.0
+stage_metrics: {}
+prs: []
+last_updated: "2026-12-17T00:00:00Z"
+`
+	path := filepath.Join(dir, ".status.yaml")
+	if err := os.WriteFile(path, []byte(statusYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := sf.Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = Start(st, path, dir, "ship", "git-pr", "", "")
+	if err == nil {
+		t.Fatal("expected Start(ship) to fail while hydrate is active")
+	}
+	want := "Cannot start stage 'ship' — stage 'hydrate' is already active"
+	if err.Error() != want {
+		t.Errorf("error = %q, want %q", err.Error(), want)
+	}
+	if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
+		t.Errorf("pre hook should not run when single-active-stage guard rejects Start")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Errorf(".status.yaml was mutated on rejected Start")
+	}
+	reloaded, err := sf.Load(path)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if err := Validate(reloaded); err != nil {
+		t.Errorf("Validate after rejected Start: %v", err)
+	}
+}
+
+func TestStart_AllowsWhenNoOtherStageActive(t *testing.T) {
+	cases := []struct {
+		name      string
+		progress  string
+		stage     string
+		wantState string
+	}{
+		{
+			name: "pending ship after hydrate done",
+			progress: `  intake: done
+  apply: done
+  review: done
+  hydrate: done
+  ship: pending
+  review-pr: pending`,
+			stage:     "ship",
+			wantState: "active",
+		},
+		{
+			name: "failed review recovery with no active stage",
+			progress: `  intake: done
+  apply: done
+  review: failed
+  hydrate: pending
+  ship: pending
+  review-pr: pending`,
+			stage:     "review",
+			wantState: "active",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, ".status.yaml")
+			doc := "id: ab12\nname: 261217-ab12-ok\ncreated: \"2026-12-17T00:00:00Z\"\n" +
+				"progress:\n" + tc.progress + "\nstage_metrics: {}\nprs: []\nlast_updated: \"2026-12-17T00:00:00Z\"\n"
+			if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			st, err := sf.Load(path)
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if err := Start(st, path, dir, tc.stage, "test", "", ""); err != nil {
+				t.Fatalf("Start(%s): %v", tc.stage, err)
+			}
+			if got := st.GetProgress(tc.stage); got != tc.wantState {
+				t.Errorf("%s = %q, want %q", tc.stage, got, tc.wantState)
+			}
+			if err := Validate(st); err != nil {
+				t.Errorf("Validate: %v", err)
+			}
+		})
+	}
+}

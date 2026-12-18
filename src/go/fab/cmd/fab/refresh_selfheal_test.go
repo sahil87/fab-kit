@@ -263,7 +263,7 @@ func TestPreflight_SelfHeals(t *testing.T) {
 // artifact-derived fields (R6). We start `apply` (pending → active) and assert
 // the stale change_type/plan counts are untouched.
 func TestStart_DoesNotSelfHeal(t *testing.T) {
-	changeDir := setupSelfHealFixture(t, "active")
+	changeDir := setupSelfHealFixture(t, "done")
 
 	cmd := statusStartCmd()
 	cmd.SetArgs([]string{"abcd", "apply"})

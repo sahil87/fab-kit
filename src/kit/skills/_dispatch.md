@@ -301,14 +301,21 @@ Pass the change's full folder name, as the caller already holds it, as `{name}`.
 
 Use the native or CLI launch from § Stage Dispatch Procedure. See § Worker Continuation for handle scope and § CLI-Adapter Dispatch step 3 for reap timing.
 
-Carry § Dispatch-Prompt Obligations 1–3, including the `ship-result.yaml` or `review-pr-result.yaml` result (structural return value on native) and terminal refresh. Omit the block-contract transition prohibition. On every adapter the worker performs its own stage's `fab status` start, finish, or fail as applicable under the invoked skill. The sequencer uses its caller's only-if-still-active guard where specified to reconcile a transition the worker left outstanding. A pane worker still owes its result file and terminal refresh if steered mid-stage.
+Carry § Dispatch-Prompt Obligations 1–3, including the `ship-result.yaml` or `review-pr-result.yaml` result (structural return value on native) and terminal refresh. Omit the block-contract transition prohibition. On every adapter the worker performs its own stage's `fab status` start, finish, or fail as applicable under the invoked skill. A pane worker still owes its result file and terminal refresh if steered mid-stage.
 
-**Publish the dispatch end.** After the worker returns and the end is recorded by § Worker Run History (native) or by `fab dispatch wait` / `status` (CLI), the sequencer publishes history only when both conditions hold:
+**Reconcile ship status (all ship callers, both lanes).** After `/git-pr {name}` returns `status: success` with a nonempty `pr_url` (or finishes inline in the light lane), re-read `fab status progress-map {name} --json`:
+
+1. If `progress.ship` is still `active`: run `fab status finish {name} ship {driver}` (fail fast on non-zero exit). When `git branch --show-current` equals or contains `{name}` as a literal substring, stage `"fab/changes/{name}/.status.yaml"` and `"fab/changes/{name}/.history.jsonl"`, check `git diff --cached --quiet`, and if dirty commit (`git commit --only -m "Update ship status" -- "fab/changes/{name}/.status.yaml" "fab/changes/{name}/.history.jsonl"`) and run plain `git push` (fail fast on error).
+2. Verify `progress.ship` is `done` or `skipped`. If not (for example, an earlier stage remained `active`), STOP and surface `fab status display-stage {name}` — never declare pipeline completion while `progress.ship` is unfinished.
+
+For `review-pr`, callers use their own only-if-still-active guard where specified to reconcile a transition the worker left outstanding.
+
+**Publish the dispatch end.** After the worker returns and the end is recorded by § Worker Run History (native) or by `fab dispatch wait` / `status` (CLI), the sequencer publishes any remaining uncommitted history only when both conditions hold:
 
 - Ship returned `status: success` with a nonempty `pr_url`, or review-pr returned `outcome: success` or `outcome: no-reviews`.
 - `git branch --show-current` returns `{name}` or a branch containing `{name}` as a literal substring.
 
-Check `git status --porcelain -- "fab/changes/{name}/.history.jsonl"`. If it reports a change, run `git add -- "fab/changes/{name}/.history.jsonl"`, then `git commit --only -m "Record {stage} dispatch end" -- "fab/changes/{name}/.history.jsonl"`, then plain `git push`. A clean file needs no commit or push. Unsuccessful outcomes and mismatched branches leave the end local. If a Git check, add, commit or push fails, warn and preserve the worker's outcome. Inline ship skips this step.
+Check `git status --porcelain -- "fab/changes/{name}/.history.jsonl"`. If it reports a change, run `git add -- "fab/changes/{name}/.history.jsonl"`, then `git commit --only -m "Record {stage} dispatch end" -- "fab/changes/{name}/.history.jsonl"`, then plain `git push`. A clean file needs no commit or push. Unsuccessful outcomes and mismatched branches leave the end local. If a Git check, add, commit or push fails, warn and preserve the worker's outcome. Inline ship skips this step (inline reconciliation above still runs when needed).
 
 ---
 
