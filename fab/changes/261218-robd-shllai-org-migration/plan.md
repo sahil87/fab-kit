@@ -74,38 +74,48 @@
 
 ### Functional Completeness
 
-- [ ] A-001 R1: `src/go/fab-kit/internal/download.go` sets `const githubRepo = "shllai/fab-kit"` and `download_test.go` explicitly tests it
-- [ ] A-002 R2: `scripts/install.sh` uses `REPO="shllai/fab-kit"`, updated usage URL, and `%{url_effective}` + POSIX `sed` tag extraction that resolves live against `shllai/fab-kit`
-- [ ] A-003 R3: `src/go/fab-kit/internal/update.go` prints `https://shll.ai/install` on unmanaged installs while leaving legacy Homebrew fallback (`brewFormula`, `isBrewInstalled`, `updateViaBrew`) intact, verified by `update_test.go`
-- [ ] A-004 R4: `batch_new.go`, `batch_switch.go`, `batch_new_test.go`, `batch_switch_test.go`, and `src/kit/skills/_cli-external.md` all use `install it via: shll install wt (see https://shll.ai/install)`
-- [ ] A-005 R5: `README.md`, `docs/site/{install,workflows,fkf,skill}.md`, `src/kit/reference/fkf.md`, `src/go/fab/cmd/fab/skill.md`, `scripts/sync-skill.sh`, and `fab/project/constitution.md` point to `shllai/*` (`shllai/shll-cli` for `shll`) and drop stale Homebrew toolkit install/upgrade prose
+- [x] A-001 R1: `src/go/fab-kit/internal/download.go` sets `const githubRepo = "shllai/fab-kit"` and `download_test.go` explicitly tests it
+- [x] A-002 R2: `scripts/install.sh` uses `REPO="shllai/fab-kit"`, updated usage URL, and `%{url_effective}` + POSIX `sed` tag extraction that resolves live against `shllai/fab-kit`
+- [x] A-003 R3: `src/go/fab-kit/internal/update.go` prints `https://shll.ai/install` on unmanaged installs while leaving legacy Homebrew fallback (`brewFormula`, `isBrewInstalled`, `updateViaBrew`) intact, verified by `update_test.go`
+- [x] A-004 R4: `batch_new.go`, `batch_switch.go`, `batch_new_test.go`, `batch_switch_test.go`, and `src/kit/skills/_cli-external.md` all use `install it via: shll install wt (see https://shll.ai/install)`
+- [x] A-005 R5: `README.md`, `docs/site/{install,workflows,fkf,skill}.md`, `src/kit/reference/fkf.md`, `src/go/fab/cmd/fab/skill.md`, `scripts/sync-skill.sh`, and `fab/project/constitution.md` point to `shllai/*` (`shllai/shll-cli` for `shll`) and drop stale Homebrew toolkit install/upgrade prose
 
 ### Behavioral Correctness
 
-- [ ] A-006 R1: Go module paths (`src/go/{fab,fab-kit}/go.mod`, `go.sum`) and `github.com/sahil87/shll/src/telemetry` imports remain completely unchanged
-- [ ] A-007 R5: `src/kit/reference/fkf.md` and `src/go/fab/cmd/fab/skill.md` are byte-identical to `docs/site/fkf.md` and `docs/site/skill.md` (`fkf_sync_test.go` and `skill_test.go` pass)
+- [x] A-006 R1: Go module paths (`src/go/{fab,fab-kit}/go.mod`, `go.sum`) and `github.com/sahil87/shll/src/telemetry` imports remain completely unchanged
+- [x] A-007 R5: `src/kit/reference/fkf.md` and `src/go/fab/cmd/fab/skill.md` are byte-identical to `docs/site/fkf.md` and `docs/site/skill.md` (`fkf_sync_test.go` and `skill_test.go` pass)
 
 ### Scenario Coverage
 
-- [ ] A-008 R1: `just test` passes cleanly across both `src/go/fab` and `src/go/fab-kit` modules
-- [ ] A-009 R2: `bash -n scripts/install.sh` passes and the `curl ... %{url_effective} | sed ...` pipeline returns a valid semver against `https://github.com/shllai/fab-kit/releases/latest`
+- [x] A-008 R1: `just test` passes cleanly across both `src/go/fab` and `src/go/fab-kit` modules
+- [x] A-009 R2: `bash -n scripts/install.sh` passes and the `curl ... %{url_effective} | sed ...` pipeline returns a valid semver against `https://github.com/shllai/fab-kit/releases/latest`
 
 ### Edge Cases & Error Handling
 
-- [ ] A-010 R3: Unmanaged `Update()` returns `ErrNotBrewInstalled` and stdout contains `https://shll.ai/install` without `hexokit.com/install`
-- [ ] A-011 R4: Both `fab batch new` and `fab batch switch` fail upfront with the exact updated `wt` hint when `wt` is absent from `PATH`
+- [x] A-010 R3: Unmanaged `Update()` returns `ErrNotBrewInstalled` and stdout contains `https://shll.ai/install` without `hexokit.com/install`
+- [x] A-011 R4: Both `fab batch new` and `fab batch switch` fail upfront with the exact updated `wt` hint when `wt` is absent from `PATH`
 
 ### Code Quality
 
-- [ ] A-012 Pattern consistency: Edits follow surrounding Go, Bash, and Markdown conventions with no unnecessary duplication
-- [ ] A-013 Canonical sources only: No direct edits were made under `.agents/skills/` or `.claude/skills/`; kit edits live in `src/kit/`
-- [ ] A-014 Deployed-content citation rule: `src/kit/**` edits introduce no fab-kit-only doc path citations (Constitution V)
+- [x] A-012 Pattern consistency: Edits follow surrounding Go, Bash, and Markdown conventions with no unnecessary duplication
+- [x] A-013 Canonical sources only: No direct edits were made under `.agents/skills/` or `.claude/skills/`; kit edits live in `src/kit/`
+- [x] A-014 Deployed-content citation rule: `src/kit/**` edits introduce no fab-kit-only doc path citations (Constitution V)
 
 ## Notes
 
 - Check items as you review: `- [x]`
 - All acceptance items must pass before `/fab-continue` (hydrate)
 - If an item is not applicable, mark checked and prefix with **N/A**: `- [x] A-NNN **N/A**: {reason}`
+
+## Deletion Candidates
+
+None — this change migrates repository/install URLs and updates existing diagnostics without making existing code redundant.
+
+## Deferred Findings
+
+- should-fix — `src/go/fab-kit/internal/update_test.go:288-302` — `reuse-existing-utility`: `TestUpdate_NotBrewInstalledReturnsSentinel` open-codes 15 lines of `os.Pipe()` stdout capture (without `defer` restoring `os.Stdout`) instead of reusing the package-local `captureStdout(t, fn)` helper in `src/go/fab-kit/internal/upgrade_test.go:88`.
+- scope — `docs/specs/companions.md:3-30, docs/specs/architecture.md:434-452` — `README.md` links to `docs/specs/companions.md`, which (along with `docs/specs/architecture.md`) still cites `sahil87/wt`, `sahil87/idea`, `sahil87/tap/*`, and the old `brew install sahil87/tap/wt` diagnostic; consider updating in a follow-up.
+- scope — `src/go/fab-kit/cmd/fab-kit/doctor.go:111, src/go/fab-kit/internal/init.go:185, src/go/fab/internal/pane/gate_rk.go:62-64` — Other active CLI hints still recommend `brew install fab-kit`, `brew upgrade fab-kit`, and `brew install`/`brew upgrade hexokit`; outside F1 scope, consider aligning with `shll` / `https://shll.ai/install` in a follow-up.
 
 ## Assumptions
 
