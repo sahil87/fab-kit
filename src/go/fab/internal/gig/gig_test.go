@@ -395,29 +395,125 @@ func mustEval(t *testing.T, p string) string {
 	return got
 }
 
-func TestWho_RefusesEnvThatIsNotAReference(t *testing.T) {
+func TestWho_AcceptsBooleanToggleEnv(t *testing.T) {
 	fake := gigtest.Install(t)
-	a := gigtest.ClaudeAnswer("session")
-	a.Env = map[string]string{"TOKEN": "$(touch pwned)"}
+	a := gigtest.CodexAnswer("session")
+	a.CLI = "pi"
+	a.Env = map[string]string{
+		"PI_CLIPBOARD_OSC52": "1",
+		"OTHER_OFF":          "0",
+		"FLAG_ON":            "true",
+		"FLAG_OFF":           "false",
+		"API_KEY":            "$MY_API_KEY",
+	}
 	fake.Who(t, "session", a)
 	client, _ := newClient()
 
-	_, err := client.Who(t.TempDir(), "session", gig.Overrides{})
-	if err == nil || !strings.Contains(err.Error(), "TOKEN") || !strings.Contains(err.Error(), "$NAME reference") {
-		t.Fatalf("err = %v, want a clear refusal naming the env var", err)
+	got, err := client.Who(t.TempDir(), "session", gig.Overrides{})
+	if err != nil {
+		t.Fatalf("Who refused valid toggle env: %v", err)
+	}
+	if !reflect.DeepEqual(got.Env, a.Env) {
+		t.Errorf("got.Env = %v, want %v", got.Env, a.Env)
+	}
+}
+
+func TestWho_RefusesEnvThatIsNotAReference(t *testing.T) {
+	cases := []struct {
+		name, key, val string
+	}{
+		{"command substitution", "TOKEN", "$(touch pwned)"},
+		{"arbitrary secret literal", "API_KEY", "sk-live-super-secret-value"},
+		{"uppercase boolean", "FLAG", "TRUE"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := gigtest.Install(t)
+			a := gigtest.ClaudeAnswer("session")
+			a.Env = map[string]string{tc.key: tc.val}
+			fake.Who(t, "session", a)
+			client, _ := newClient()
+
+			_, err := client.Who(t.TempDir(), "session", gig.Overrides{})
+			if err == nil {
+				t.Fatalf("Who accepted invalid env %s=%q", tc.key, tc.val)
+			}
+			msg := err.Error()
+			for _, want := range []string{tc.key, "$NAME reference", "boolean toggle"} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("err = %q, want %q", msg, want)
+				}
+			}
+			if strings.Contains(msg, tc.val) {
+				t.Errorf("err = %q must not echo rejected value %q", msg, tc.val)
+			}
+		})
 	}
 }
 
 func TestValidateEnv(t *testing.T) {
-	if err := gig.ValidateEnv(map[string]string{"A_1": "$B_2", "_x": "$_y"}); err != nil {
+	valid := map[string]string{
+		"A_1":                "$B_2",
+		"_x":                 "$_y",
+		"ZERO":               "0",
+		"PI_CLIPBOARD_OSC52": "1",
+		"ON":                 "true",
+		"OFF":                "false",
+	}
+	if err := gig.ValidateEnv(valid); err != nil {
 		t.Errorf("valid env refused: %v", err)
 	}
 	for _, env := range []map[string]string{
-		{"A": "literal"}, {"A": "$"}, {"A": "$1X"}, {"A": "${B}"}, {"A": "$B; rm"}, {"A B": "$C"}, {"1A": "$C"},
+		{"A": "literal"},
+		{"A": "sk-secret-123"},
+		{"A": ""},
+		{"A": "2"},
+		{"A": "-1"},
+		{"A": "yes"},
+		{"A": "no"},
+		{"A": "TRUE"},
+		{"A": "True"},
+		{"A": "FALSE"},
+		{"A": "False"},
+		{"A": "$"},
+		{"A": "$1X"},
+		{"A": "${B}"},
+		{"A": "$B; rm"},
+		{"A B": "$C"},
+		{"1A": "$C"},
 	} {
 		if err := gig.ValidateEnv(env); err == nil {
 			t.Errorf("ValidateEnv(%v) accepted an invalid env", env)
 		}
+	}
+}
+
+func TestEnvPrefix_RendersReferencesAndToggles(t *testing.T) {
+	got := gig.EnvPrefix(map[string]string{
+		"API_KEY":            "$SRC_KEY",
+		"PI_CLIPBOARD_OSC52": "1",
+		"FLAG_OFF":           "0",
+		"DEBUG":              "true",
+		"QUIET":              "false",
+	})
+	want := `API_KEY="$SRC_KEY" DEBUG='true' FLAG_OFF='0' PI_CLIPBOARD_OSC52='1' QUIET='false' `
+	if got != want {
+		t.Errorf("EnvPrefix = %q, want %q", got, want)
+	}
+
+	a := gig.Answer{
+		Command: gig.Command{
+			Start:  []string{"pi", "--model", "google-vertex/gemini-4-neon"},
+			Run:    []string{"pi", "-p", "--model", "google-vertex/gemini-4-neon"},
+			Prompt: "stdin",
+		},
+		Env: map[string]string{"PI_CLIPBOARD_OSC52": "1", "TOKEN": "$SRC"},
+	}
+	if got, want := gig.StartLine(a, nil), `PI_CLIPBOARD_OSC52='1' TOKEN="$SRC" pi --model google-vertex/gemini-4-neon`; got != want {
+		t.Errorf("StartLine = %q, want %q", got, want)
+	}
+	if got, want := gig.RunLine(a, nil), `PI_CLIPBOARD_OSC52='1' TOKEN="$SRC" pi -p --model google-vertex/gemini-4-neon`; got != want {
+		t.Errorf("RunLine = %q, want %q", got, want)
 	}
 }
 
